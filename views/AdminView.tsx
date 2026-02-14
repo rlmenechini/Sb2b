@@ -1,0 +1,1914 @@
+
+import React, { useState, useMemo } from 'react';
+import { User, Order, OrderStatus, Category, Commission, Product, UserRole, CommissionTier, SiteCustomization, Coupon, UserAddress, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, TrackingEvent, PaymentConfig } from '../types';
+import {
+  Users, TrendingUp, XCircle, DollarSign, Settings, LayoutGrid, Trash2, PlusCircle,
+  LayoutList, Package, Edit, X, Trophy, Wallet, CheckCircle, Ticket,
+  ShoppingBag, Droplets, Palette, Calculator, Search, ExternalLink,
+  Calendar, Fingerprint, Mail, User as UserIcon, Image as ImageIcon,
+  Tag, Info, List as ListIcon, ChevronLeft, MapPin, Landmark, Building2,
+  Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle,
+  Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
+  ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard
+} from 'lucide-react';
+import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
+import { supabase } from '../src/lib/supabase';
+
+interface AdminViewProps {
+  users: User[];
+  onAddUser: (user: User) => void;
+  onUpdateUser: (id: string, updates: Partial<User>) => void;
+  orders: Order[];
+  commissions: Commission[];
+  onUpdateCommission: (id: string, updates: Partial<Commission>) => void;
+  categories: Category[];
+  products: Product[];
+  coupons: Coupon[];
+  onUpdateCoupons: (coupons: Coupon[]) => void;
+  testimonials: Testimonial[];
+  onUpdateTestimonials: (testimonials: Testimonial[]) => void;
+  onAddProduct: (product: Product) => void;
+  onDeleteProduct: (id: string) => void;
+  onUpdateProduct: (product: Product) => void;
+  onUpdateCategories: (categories: Category[]) => void;
+  onUpdateTestimonialStatus?: (id: string, status: 'PENDING' | 'APPROVED' | 'REJECTED') => void;
+  rules: any;
+  onUpdateRules: (rules: any) => void;
+  onUpdateOrderStatus: (id: string, status: OrderStatus) => void;
+  tiers: CommissionTier[];
+  onUpdateTiers: (tiers: CommissionTier[]) => void;
+  globalPaymentDays: number;
+  onUpdateGlobalPaymentDays: (days: number) => void;
+  customization: SiteCustomization;
+  onUpdateCustomization: (config: SiteCustomization) => void;
+  affiliateRequests: AffiliateRequest[];
+  onApproveAffiliate: (id: string) => void;
+  onRejectAffiliate: (id: string) => void;
+  withdrawalRequests: WithdrawalRequest[];
+  onApproveWithdrawal: (id: string) => void;
+  onRejectWithdrawal: (id: string) => void;
+  logisticsConfig: LogisticsConfig;
+  onUpdateLogistics: (config: LogisticsConfig) => void;
+  onUpdateOrder: (id: string, updates: Partial<Order>) => void;
+  paymentConfig: PaymentConfig;
+  onUpdatePaymentConfig: (config: PaymentConfig) => void;
+}
+
+const AdminView: React.FC<AdminViewProps> = ({
+  users, onAddUser, onUpdateUser, orders, commissions, onUpdateCommission, categories, products,
+  coupons, onUpdateCoupons, testimonials, onUpdateTestimonials, onUpdateTestimonialStatus, onAddProduct, onDeleteProduct, onUpdateProduct,
+  onUpdateCategories, rules, onUpdateRules, onUpdateOrderStatus, tiers,
+  onUpdateTiers, globalPaymentDays, onUpdateGlobalPaymentDays, customization,
+  onUpdateCustomization, affiliateRequests, onApproveAffiliate, onRejectAffiliate,
+  withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder,
+  paymentConfig, onUpdatePaymentConfig
+}) => {
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals'>('orders');
+
+  // Filtros de Pedidos
+  const [orderSearchTerm, setOrderSearchTerm] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
+  const [orderDateStart, setOrderDateStart] = useState('');
+  const [orderDateEnd, setOrderDateEnd] = useState('');
+  const [selectedOrderForView, setSelectedOrderForView] = useState<Order | null>(null);
+
+  const [isGeneratingLabel, setIsGeneratingLabel] = useState(false);
+
+  // Estados para Usuários
+  const [showUserForm, setShowUserForm] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [userFormTab, setUserFormTab] = useState<'ident' | 'address' | 'bank'>('ident');
+  const [userForm, setUserForm] = useState<Partial<User>>({
+    name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '',
+    affiliateCode: '', managerId: '',
+    address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' },
+    bankAccount: { bankName: '', agency: '', account: '', pixKey: '' }
+  });
+
+  // Estados para Categorias
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryDesc, setNewCategoryDesc] = useState('');
+
+  // Estados para Produtos
+  const [showAddProduct, setShowAddProduct] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [productFormTab, setProductFormTab] = useState<'info' | 'tech' | 'sizes'>('info');
+  const [productForm, setProductForm] = useState({
+    name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', price: '', categoryId: '', images: [] as string[], stock: '',
+    sizes: [] as string[], sizePrices: [] as string[],
+    weight: '', width: '', height: '', length: ''
+  });
+
+  // Estados para Cupons
+  const [couponForm, setCouponForm] = useState({
+    code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: '', minOrderValue: ''
+  });
+
+  // Estados para Depoimentos
+  const [showTestimonialForm, setShowTestimonialForm] = useState(false);
+  const [editingTestimonial, setEditingTestimonial] = useState<Testimonial | null>(null);
+  const [testimonialForm, setTestimonialForm] = useState({
+    name: '', role: '', content: '', rating: 5, avatar: ''
+  });
+
+  // Estados para Tiers
+  const [showTierForm, setShowTierForm] = useState(false);
+  const [editingTier, setEditingTier] = useState<CommissionTier | null>(null);
+  const [tierForm, setTierForm] = useState({
+    name: '', minSales: '', managerBonusPercentage: ''
+  });
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'BLOCKED'>('PENDING');
+  const [dateFilterStart, setDateFilterStart] = useState<string>('');
+  const [dateFilterEnd, setDateFilterEnd] = useState<string>('');
+  const [selectedCommissionIds, setSelectedCommissionIds] = useState<Set<string>>(new Set());
+
+  // Estados para Config Logística
+  const [showToken, setShowToken] = useState(false);
+  const [tempLogistics, setTempLogistics] = useState<LogisticsConfig>(logisticsConfig);
+
+  // Estados para Config Mercado Pago
+  const [showMpToken, setShowMpToken] = useState(false);
+  const [tempPayment, setTempPayment] = useState<PaymentConfig>(paymentConfig);
+  useMemo(() => setTempPayment(paymentConfig), [paymentConfig]);
+
+  const formatCurrency = (value: number) => {
+    return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const handleGenerateLabel = async (orderId: string) => {
+    const order = orders.find(o => o.id === orderId);
+    if (!order) return;
+
+    if (!logisticsConfig.enabled || !logisticsConfig.superFreteToken) {
+      alert("A integração com o Super Frete não está ativa. Configure o Token primeiro nas Configurações.");
+      return;
+    }
+
+    const admin = users.find(u => u.role === UserRole.ADMIN);
+    if (!admin || !admin.address) {
+      alert("Configure o endereço do Administrador para ser usado como Remetente.");
+      return;
+    }
+
+    setIsGeneratingLabel(true);
+
+    try {
+      // Mapear serviço
+      let serviceId = 1; // PAC default
+      if (order.carrier?.toUpperCase().includes('SEDEX') || order.carrier?.toUpperCase().includes('EXPRESSO')) {
+        serviceId = 2;
+      } else if (order.carrier?.toUpperCase().includes('MINI')) {
+        serviceId = 17;
+      }
+
+      // Preparar produtos e volume
+      let totalWeight = 0;
+      let maxHeight = 0;
+      let maxWidth = 0;
+      let maxLength = 0;
+
+      const orderProducts = order.items.map(item => {
+        const product = products.find(p => p.id === item.productId);
+        if (product) {
+          totalWeight += (product.weight || 0) * item.quantity;
+
+          // Heurística de empilhamento: Mantemos as duas maiores dimensões e somamos a menor pela quantidade
+          const dims = [(product.height || 0), (product.width || 0), (product.length || 0)].sort((a, b) => b - a);
+          maxHeight = Math.max(maxHeight, dims[0]);
+          maxWidth = Math.max(maxWidth, dims[1]);
+          maxLength += dims[2] * item.quantity;
+
+          return {
+            name: product.name,
+            quantity: Number(item.quantity),
+            unitary_value: Number(product.price),
+            weight: product.weight,
+            height: product.height,
+            width: product.width,
+            length: product.length
+          };
+        }
+        return null;
+      }).filter((p): p is any => p !== null);
+
+      const customer = users.find(u => u.id === order.customerId);
+
+      const orderData = {
+        from: {
+          name: admin.name.trim().includes(' ') ? admin.name : `Loja ${admin.name}`,
+          document: admin.cpf || '00000000000',
+          email: admin.email || 'contato@onbio.com',
+          phone: admin.phone || '11999999999',
+          address: admin.address.street,
+          number: admin.address.number || '0',
+          complement: admin.address.complement || '',
+          district: admin.address.neighborhood || 'Centro',
+          city: admin.address.city,
+          state_abbr: admin.address.state.substring(0, 2).toUpperCase(),
+          postal_code: admin.address.zipCode.replace(/\D/g, '')
+        },
+        to: {
+          name: customer?.name || 'Cliente Final',
+          document: (customer?.cpf || '00000000000').replace(/\D/g, ''),
+          email: customer?.email || 'cliente@email.com',
+          phone: customer?.phone || '11999999999',
+          address: order.shippingAddress?.street || '',
+          number: order.shippingAddress?.number || '0',
+          complement: (order.shippingAddress as any)?.complement || '',
+          district: order.shippingAddress?.neighborhood || 'Bairro',
+          city: order.shippingAddress?.city || '',
+          state_abbr: order.shippingAddress?.state.substring(0, 2).toUpperCase() || '',
+          postal_code: order.shippingAddress?.zipCode.replace(/\D/g, '') || ''
+        },
+        service: serviceId,
+        products: orderProducts,
+        volumes: [
+          {
+            height: Math.ceil(Math.max(2, maxHeight)),
+            width: Math.ceil(Math.max(11, maxWidth)),
+            length: Math.ceil(Math.max(16, maxLength)),
+            weight: Math.max(0.3, totalWeight)
+          }
+        ],
+        options: {
+          insurance_value: orderProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0),
+          receipt: false,
+          own_hand: false,
+          non_commercial: true
+        }
+      };
+
+      console.log("=== [ADMIN] Gerando Etiqueta ===");
+      console.log("Dimensões calculadas:");
+      console.log("  - Height:", Math.ceil(Math.max(2, maxHeight)), "cm");
+      console.log("  - Width:", Math.ceil(Math.max(11, maxWidth)), "cm");
+      console.log("  - Length:", Math.ceil(Math.max(16, maxLength)), "cm");
+      console.log("  - Weight:", Math.max(0.3, totalWeight), "kg");
+      console.log("OrderData completo:", JSON.stringify(orderData, null, 2));
+
+      const result = await emitShippingLabel(orderData, logisticsConfig.superFreteToken);
+
+      const updates: Partial<Order> = {
+        shippingLabelUrl: result.labelUrl,
+        trackingCode: result.tracking,
+        labelId: result.labelId,
+        trackingHistory: [
+          {
+            status: "ETIQUETA GERADA",
+            location: "Onbio - Guarulhos/SP",
+            date: new Date().toLocaleString('pt-BR'),
+            description: "Etiqueta emitida com sucesso via Super Frete."
+          }
+        ]
+      };
+
+      // Atualiza o estado local imediatamente
+      onUpdateOrder(orderId, updates);
+      if (selectedOrderForView?.id === orderId) {
+        setSelectedOrderForView({ ...selectedOrderForView, ...updates });
+      }
+
+      // Persiste no banco de dados via Supabase
+      const { error: updateError } = await supabase
+        .from('orders')
+        .update(updates)
+        .eq('id', orderId);
+
+      if (updateError) {
+        console.error("Erro ao salvar rastreio no banco:", updateError);
+        alert("Etiqueta gerada, mas houve erro ao salvar o rastreio no banco.");
+      }
+
+      alert(result.tracking ? `Etiqueta gerada! Código: ${result.tracking}` : "Etiqueta gerada com sucesso!");
+    } catch (err: any) {
+      console.error("Erro ao gerar etiqueta:", err);
+      alert(`Erro na Super Frete: ${err.message}`);
+    } finally {
+      setIsGeneratingLabel(false);
+    }
+  };
+
+  const [isSyncingTracking, setIsSyncingTracking] = useState(false);
+  const handleSyncTracking = async (order: Order) => {
+    if (!order.labelId) {
+      alert("Este pedido não possui uma etiqueta emitida pelo sistema.");
+      return;
+    }
+
+    try {
+      setIsSyncingTracking(true);
+      const result = await syncTrackingInfo(order.labelId, logisticsConfig.superFreteToken);
+
+      const updates: Partial<Order> = {
+        trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
+        trackingCode: result.tracking || order.trackingCode
+      };
+
+      onUpdateOrder(order.id, updates);
+      if (selectedOrderForView?.id === order.id) {
+        setSelectedOrderForView({ ...selectedOrderForView, ...updates });
+      }
+      alert('Rastreio sincronizado com sucesso!');
+    } catch (err: any) {
+      console.error(err);
+      alert(`Erro ao sincronizar rastreio: ${err.message}`);
+    } finally {
+      setIsSyncingTracking(false);
+    }
+  };
+
+  // Funções de Tier
+  const handleTierSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const newTier: CommissionTier = {
+      id: editingTier ? editingTier.id : `tier_${Date.now()}`,
+      name: tierForm.name,
+      minSales: parseFloat(tierForm.minSales) || 0,
+      managerBonusPercentage: parseFloat(tierForm.managerBonusPercentage) / 100
+    };
+
+    if (editingTier) {
+      onUpdateTiers(tiers.map(t => t.id === editingTier.id ? newTier : t));
+    } else {
+      onUpdateTiers([...tiers, newTier].sort((a, b) => a.minSales - b.minSales));
+    }
+    setShowTierForm(false);
+    setEditingTier(null);
+    setTierForm({ name: '', minSales: '', managerBonusPercentage: '' });
+  };
+
+  const handleDeleteTier = (id: string) => {
+    if (confirm('Deseja realmente excluir este Tier?')) {
+      onUpdateTiers(tiers.filter(t => t.id !== id));
+    }
+  };
+
+  // Funções de Categoria
+  const handleAddCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategoryName) return;
+    const newCat: Category = {
+      id: `cat_${Date.now()}`,
+      name: newCategoryName,
+      description: newCategoryDesc,
+      iconName: 'Droplets'
+    };
+    onUpdateCategories([...categories, newCat]);
+    setNewCategoryName('');
+    setNewCategoryDesc('');
+    alert('Categoria adicionada com sucesso!');
+  };
+
+  const handleDeleteCategory = (id: string) => {
+    if (confirm('Deseja excluir esta categoria? Isso pode afetar os produtos vinculados.')) {
+      onUpdateCategories(categories.filter(c => c.id !== id));
+    }
+  };
+
+  // Funções de Usuário
+  const handleUserSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    // Verificação de CPF Duplicado
+    const sanitize = (s: string) => s.replace(/\D/g, '');
+    const sanitizedCpf = sanitize(userForm.cpf || '');
+    const duplicate = users.find(u => u.id !== editingUser?.id && sanitize(u.cpf || '') === sanitizedCpf);
+
+    if (sanitizedCpf && duplicate) {
+      alert(`Este CPF já está cadastrado para o usuário: ${duplicate.name} (${duplicate.email})`);
+      return;
+    }
+
+    const userData = { ...userForm };
+
+    // Regra de Negócio: Se o usuário é promovido a GESTOR, ele não deve ter um gestor associado.
+    // Isso evita que o antigo gestor receba comissões sobre as vendas deste novo gestor.
+    if (userData.role === UserRole.MANAGER) {
+      userData.managerId = '';
+    }
+
+    if (editingUser) {
+      onUpdateUser(editingUser.id, userData);
+      alert('Usuário atualizado!');
+    } else {
+      // Para novos usuários criados manualmente pelo Admin:
+      // 1. Se não definir senha, usamos a padrão 'Onbio123'
+      // 2. Forçamos o reset de senha no primeiro login
+      const finalUser: User = {
+        ...userData as User,
+        id: `u_${Date.now()}`,
+        joinedAt: new Date().toISOString(),
+        password: userData.password || 'Onbio123',
+        mustResetPassword: true
+      };
+
+      onAddUser(finalUser);
+      alert(`Novo usuário cadastrado! Senha inicial: ${finalUser.password}`);
+    }
+    setShowUserForm(false);
+    setEditingUser(null);
+    setUserFormTab('ident');
+  };
+
+  // Funções de Produto
+  const handleAddSize = () => {
+    setProductForm(prev => ({
+      ...prev,
+      sizes: [...prev.sizes, ''],
+      sizePrices: [...prev.sizePrices, '']
+    }));
+  };
+
+  const handleRemoveSize = (index: number) => {
+    const newSizes = [...productForm.sizes];
+    const newPrices = [...productForm.sizePrices];
+    newSizes.splice(index, 1);
+    newPrices.splice(index, 1);
+    setProductForm(prev => ({ ...prev, sizes: newSizes, sizePrices: newPrices }));
+  };
+
+  const handleProductImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (productForm.images.length >= 4) {
+        alert('Limite máximo de 4 imagens atingido.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setProductForm(prev => ({
+          ...prev,
+          images: [...prev.images, reader.result as string]
+        }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleRemoveProductImage = (index: number) => {
+    setProductForm(prev => ({
+      ...prev,
+      images: prev.images.filter((_, i) => i !== index)
+    }));
+  };
+
+  const handleProductSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const data: Product = {
+      id: editingProduct ? editingProduct.id : `p_${Date.now()}`,
+      sku: productForm.sku,
+      ncm: productForm.ncm,
+      cfop: productForm.cfop,
+      cstCsosn: productForm.cstCsosn,
+      name: productForm.name,
+      description: productForm.description,
+      price: parseFloat(productForm.price) || 0,
+      categoryId: productForm.categoryId,
+      images: productForm.images.length > 0 ? productForm.images : ['https://via.placeholder.com/400'],
+      stock: parseInt(productForm.stock) || 0,
+      sizes: productForm.sizes.length > 0 ? productForm.sizes : undefined,
+      sizePrices: productForm.sizePrices.length > 0 ? productForm.sizePrices.map(p => parseFloat(p) || 0) : undefined,
+      weight: parseFloat(productForm.weight) || undefined,
+      width: parseFloat(productForm.width) || undefined,
+      height: parseFloat(productForm.height) || undefined,
+      length: parseFloat(productForm.length) || undefined
+    };
+    if (editingProduct) onUpdateProduct(data);
+    else onAddProduct(data);
+    setShowAddProduct(false);
+    setEditingProduct(null);
+    setProductFormTab('info');
+  };
+
+  // Funções de Cupom
+  const handleCouponSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const newCoupon: Coupon = {
+      id: `cpn_${Date.now()}`,
+      code: couponForm.code.toUpperCase(),
+      type: couponForm.type,
+      value: couponForm.type === 'PERCENT' ? parseFloat(couponForm.value) / 100 : parseFloat(couponForm.value),
+      minOrderValue: parseFloat(couponForm.minOrderValue) || 0,
+      usageCount: 0
+    };
+    onUpdateCoupons([...coupons, newCoupon]);
+    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '' });
+  };
+
+  // Funções de Depoimento
+  const handleTestimonialSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const data: Testimonial = {
+      id: editingTestimonial ? editingTestimonial.id : `tst_${Date.now()}`,
+      name: testimonialForm.name,
+      role: testimonialForm.role,
+      content: testimonialForm.content,
+      rating: testimonialForm.rating,
+      avatar: testimonialForm.avatar || undefined
+    };
+
+    if (editingTestimonial) {
+      onUpdateTestimonials(testimonials.map(t => t.id === editingTestimonial.id ? data : t));
+    } else {
+      onUpdateTestimonials([...testimonials, data]);
+    }
+    setShowTestimonialForm(false);
+    setEditingTestimonial(null);
+    setTestimonialForm({ name: '', role: '', content: '', rating: 5, avatar: '' });
+  };
+
+  const handleTestimonialAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setTestimonialForm(prev => ({ ...prev, avatar: reader.result as string }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Filtragem de Comissões
+  const filteredCommissions = useMemo(() => {
+    return commissions.filter(c => {
+      const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
+      const releaseDate = new Date(c.releaseDate);
+      const matchesStart = !dateFilterStart || releaseDate >= new Date(dateFilterStart);
+      const matchesEnd = !dateFilterEnd || releaseDate <= new Date(dateFilterEnd);
+      return matchesStatus && matchesStart && matchesEnd;
+    });
+  }, [commissions, statusFilter, dateFilterStart, dateFilterEnd]);
+
+  // Filtragem de Pedidos
+  const filteredOrders = useMemo(() => {
+    return orders.filter(o => {
+      const customer = users.find(u => u.id === o.customerId);
+      const searchStr = orderSearchTerm.toLowerCase();
+      const matchesSearch = o.id.toLowerCase().includes(searchStr) || customer?.name.toLowerCase().includes(searchStr);
+
+      const matchesStatus = orderStatusFilter === 'ALL' || o.status === orderStatusFilter;
+
+      const orderDate = new Date(o.createdAt);
+      const matchesStart = !orderDateStart || orderDate >= new Date(orderDateStart);
+      const matchesEnd = !orderDateEnd || orderDate <= new Date(orderDateEnd);
+
+      return matchesSearch && matchesStatus && matchesStart && matchesEnd;
+    }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [orders, users, orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd]);
+
+  const handleBulkPayment = () => {
+    const ids = Array.from(selectedCommissionIds);
+    if (ids.length === 0) return;
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const invalidCommissions = ids.filter(id => {
+      const c = commissions.find(comm => comm.id === id);
+      return c && c.releaseDate.split('T')[0] !== todayStr;
+    });
+
+    if (invalidCommissions.length > 0) {
+      alert(`Erro: Você selecionou ${invalidCommissions.length} comissões com data de liberação diferente de hoje (${new Date().toLocaleDateString()}). A liquidação só é permitida na data exata de liberação.`);
+      return;
+    }
+
+    if (window.confirm(`Deseja liquidar ${ids.length} comissões selecionadas agora? O status será alterado para PAGO.`)) {
+      ids.forEach(id => {
+        const commission = commissions.find(c => c.id === id);
+        if (commission) {
+          onUpdateCommission(id, { status: 'RELEASED' });
+        }
+      });
+      setSelectedCommissionIds(new Set());
+      alert('Liquidação em lote processada com sucesso!');
+    }
+  };
+
+  const handleSinglePayment = (id: string) => {
+    const commission = commissions.find(c => c.id === id);
+    if (commission) {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const releaseDateStr = commission.releaseDate.split('T')[0];
+
+      if (releaseDateStr !== todayStr) {
+        alert(`Atenção: Esta comissão possui data de liberação (${new Date(commission.releaseDate).toLocaleDateString()}) diferente de hoje. O pagamento não pode ser confirmado.`);
+        return;
+      }
+
+      onUpdateCommission(id, { status: 'RELEASED' });
+      alert('Liquidação processada: Status alterado para PAGO.');
+    }
+  };
+
+  const toggleSelection = (id: string) => {
+    setSelectedCommissionIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, field: 'logo' | 'banner') => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const base64String = reader.result as string;
+        if (field === 'logo') {
+          onUpdateCustomization({ ...customization, logo: base64String });
+        } else {
+          if (customization.banners.length < 3) {
+            onUpdateCustomization({
+              ...customization,
+              banners: [...customization.banners, base64String]
+            });
+          } else {
+            alert('Limite máximo de 3 banners atingido.');
+          }
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleRemoveBanner = (idx: number) => {
+    onUpdateCustomization({
+      ...customization,
+      banners: customization.banners.filter((_, i) => i !== idx)
+    });
+  };
+
+  const totalSales = useMemo(() => orders.reduce((acc, o) => acc + o.total, 0), [orders]);
+  const totalPaidCommissions = useMemo(() =>
+    commissions.filter(c => c.status === 'RELEASED').reduce((acc, c) => acc + c.amount, 0)
+    , [commissions]);
+
+  const SidebarItem = ({ id, label, badge, icon }: { id: typeof activeTab, label: string, badge?: number, icon?: React.ReactNode }) => (
+    <button
+      onClick={() => setActiveTab(id)}
+      className={`w-full text-left px-8 py-3.5 text-sm transition-all flex items-center justify-between ${activeTab === id
+        ? 'bg-[#5c56e9] text-white font-black rounded-2xl shadow-xl shadow-indigo-100'
+        : 'text-slate-500 hover:text-slate-900 font-bold'
+        }`}
+    >
+      <span className="flex items-center gap-3">
+        {icon}
+        {label}
+      </span>
+      {badge && badge > 0 && (
+        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${activeTab === id ? 'bg-white text-indigo-600' : 'bg-red-50 text-white'}`}>
+          {badge}
+        </span>
+      )}
+    </button>
+  );
+
+  return (
+    <div className="flex bg-slate-50 -m-8 min-h-[calc(100vh-5rem)] animate-in fade-in">
+      <aside className="w-80 bg-white border-r border-slate-100 flex flex-col p-10 space-y-12 sticky top-20 h-[calc(100vh-5rem)] overflow-y-auto">
+        <div>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-8 ml-2">GESTÃO DE OPERAÇÕES</p>
+          <nav className="space-y-2">
+            <SidebarItem id="orders" label="Pedidos" icon={<ShoppingBag size={18} />} />
+            <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />
+            <SidebarItem id="withdrawals" label="Saques" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
+            <SidebarItem id="users" label="Usuários" icon={<Users size={18} />} />
+            <SidebarItem id="products" label="Produtos" icon={<Package size={18} />} />
+            <SidebarItem id="categories" label="Categorias" icon={<LayoutList size={18} />} />
+          </nav>
+        </div>
+
+        <div>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-8 ml-2">MARKETING & FINANCEIRO</p>
+          <nav className="space-y-2">
+            <SidebarItem id="coupons" label="Cupons" icon={<Ticket size={18} />} />
+            <SidebarItem id="testimonials" label="Depoimentos" icon={<Star size={18} />} />
+            <SidebarItem id="payments" label="Comissões" icon={<DollarSign size={18} />} />
+            <SidebarItem id="config" label="Configurações" icon={<Settings size={18} />} />
+            <SidebarItem id="design" label="Identidade Visual" icon={<Palette size={18} />} />
+          </nav>
+        </div>
+      </aside>
+
+      <main className="flex-1 p-12 space-y-10">
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div>
+            <h1 className="text-4xl font-black text-[#002b5c] italic tracking-tighter uppercase">Nexus Central Admin</h1>
+            <p className="text-slate-500 font-medium">Gestão centralizada de vendas, parceiros e logística.</p>
+          </div>
+          <div className="flex items-center gap-4">
+            <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
+              <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                <ShoppingBag size={24} />
+              </div>
+              <div>
+                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Faturamento Total</p>
+                <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(totalSales)}</p>
+              </div>
+            </div>
+            <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-green-100 transition-all">
+              <div className="w-12 h-12 bg-green-50 text-green-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                <Wallet size={24} />
+              </div>
+              <div>
+                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Comissões Pagas</p>
+                <p className="text-xl font-black text-green-600 tracking-tighter leading-none">R$ {formatCurrency(totalPaidCommissions)}</p>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <div className="animate-in slide-in-from-bottom-4 duration-500">
+
+          {activeTab === 'withdrawals' && (
+            <div className="space-y-6">
+              <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight mb-2">Solicitações de Saque</h3>
+                <p className="text-sm text-slate-500 font-medium">Processamento de resgate de ganhos de Afiliados e Gestores.</p>
+              </div>
+
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr>
+                      <th className="px-8 py-5">Solicitante</th>
+                      <th className="px-8 py-5">Valor</th>
+                      <th className="px-8 py-5">Chave PIX / Banco</th>
+                      <th className="px-8 py-5">Status</th>
+                      <th className="px-8 py-5 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {withdrawalRequests.length === 0 ? (
+                      <tr><td colSpan={5} className="py-20 text-center text-slate-400 font-bold italic uppercase tracking-widest opacity-50">Nenhuma solicitação de saque encontrada</td></tr>
+                    ) : (
+                      withdrawalRequests.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map(req => {
+                        const usr = users.find(u => u.id === req.userId);
+                        return (
+                          <tr key={req.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-8 py-5">
+                              <p className="font-black text-slate-900 leading-none mb-1">{usr?.name}</p>
+                              <p className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter">{usr?.role}</p>
+                            </td>
+                            <td className="px-8 py-5">
+                              <p className="text-xl font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(req.amount)}</p>
+                            </td>
+                            <td className="px-8 py-5">
+                              <p className="text-xs font-black text-slate-700 truncate max-w-[200px]">{req.pixKey}</p>
+                              <p className="text-[9px] font-bold text-slate-400 uppercase">{req.bankName}</p>
+                            </td>
+                            <td className="px-8 py-5">
+                              <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
+                                req.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
+                                  'bg-red-50 text-red-700'
+                                }`}>
+                                {req.status === 'APPROVED' ? 'PAGO' : req.status === 'PENDING' ? 'AGUARDANDO' : 'REJEITADO'}
+                              </span>
+                            </td>
+                            <td className="px-8 py-5 text-right">
+                              {req.status === 'PENDING' ? (
+                                <div className="flex justify-end gap-2">
+                                  <button onClick={() => onApproveWithdrawal(req.id)} className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm" title="Efetuar Pagamento"><Check size={18} strokeWidth={3} /></button>
+                                  <button onClick={() => onRejectWithdrawal(req.id)} className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition-all shadow-sm" title="Rejeitar Solicitação"><X size={18} strokeWidth={3} /></button>
+                                </div>
+                              ) : (
+                                <p className="text-[10px] font-bold text-slate-400 uppercase">{new Date(req.processedAt || '').toLocaleDateString()}</p>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'affiliations' && (
+            <div className="space-y-6">
+              <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight mb-2">Afiliações</h3>
+                <p className="text-sm text-slate-500 font-medium">Analise os perfis enviados pelos gestores de rede antes de liberar o acesso.</p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-6">
+                {affiliateRequests.length === 0 ? (
+                  <div className="bg-white py-24 rounded-[2.5rem] border border-slate-200 border-dashed text-center">
+                    <UserPlus className="mx-auto text-slate-200 mb-4" size={48} />
+                    <p className="text-sm font-black text-slate-400 uppercase tracking-widest">Nenhuma solicitação pendente no momento.</p>
+                  </div>
+                ) : (
+                  affiliateRequests.map(req => {
+                    const manager = users.find(u => u.id === req.managerId);
+                    return (
+                      <div key={req.id} className="bg-white rounded-[2rem] border border-slate-200 p-8 shadow-sm hover:border-indigo-100 transition-all group">
+                        <div className="flex flex-col lg:flex-row justify-between gap-10">
+                          <div className="flex-1 space-y-8">
+                            <div className="flex items-center gap-4 border-b border-slate-50 pb-6">
+                              <div className="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center font-black text-xl shadow-inner">
+                                {req.data.name?.charAt(0)}
+                              </div>
+                              <div>
+                                <h4 className="text-2xl font-black text-slate-900 tracking-tighter leading-none mb-1">{req.data.name}</h4>
+                                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                                  Enviado por: <span className="text-indigo-600">{manager?.name}</span> • {new Date(req.createdAt).toLocaleDateString()}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                              <div className="space-y-4">
+                                <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] flex items-center gap-2"><Fingerprint size={12} /> Dados Pessoais</p>
+                                <div className="space-y-1">
+                                  <p className="text-sm font-bold text-slate-700">{req.data.email}</p>
+                                  <p className="text-xs text-slate-400 font-medium">CPF: {req.data.cpf}</p>
+                                  <p className="text-xs text-slate-400 font-medium">Fone: {req.data.phone}</p>
+                                </div>
+                              </div>
+                              <div className="space-y-4">
+                                <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] flex items-center gap-2"><MapPin size={12} /> Localização</p>
+                                <div className="space-y-1">
+                                  <p className="text-sm font-bold text-slate-700">{req.data.address?.city} - {req.data.address?.state}</p>
+                                  <p className="text-xs text-slate-400 font-medium">{req.data.address?.neighborhood}</p>
+                                  <p className="text-xs text-slate-400 font-medium">CEP: {req.data.address?.zipCode}</p>
+                                </div>
+                              </div>
+                              <div className="space-y-4">
+                                <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] flex items-center gap-2"><Banknote size={12} /> Financeiro (PIX)</p>
+                                <div className="space-y-1">
+                                  <p className="text-sm font-black text-emerald-600 truncate">{req.data.bankAccount?.pixKey}</p>
+                                  <p className="text-xs text-slate-400 font-medium">{req.data.bankAccount?.bankName}</p>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="lg:w-64 flex flex-col justify-center gap-3">
+                            <button onClick={() => onApproveAffiliate(req.id)} className="w-full bg-[#002b5c] text-white py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl flex items-center justify-center gap-2 hover:brightness-125 transition-all"><CheckCircle size={16} /> Aprovar Acesso</button>
+                            <button onClick={() => onRejectAffiliate(req.id)} className="w-full bg-red-50 text-red-600 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"><XCircle size={16} /> Recusar</button>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'orders' && (
+            <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+              <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col xl:flex-row gap-6 items-end">
+                <div className="flex-1 space-y-3 w-full">
+                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Pesquisar Pedido</label>
+                  <div className="relative">
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                    <input
+                      type="text"
+                      placeholder="Busque por ID ou nome do cliente..."
+                      value={orderSearchTerm}
+                      onChange={e => setOrderSearchTerm(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3.5 rounded-2xl font-medium outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-3 w-full sm:w-auto">
+                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Status</label>
+                  <select
+                    value={orderStatusFilter}
+                    onChange={e => setOrderStatusFilter(e.target.value as any)}
+                    className="w-full bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                  >
+                    <option value="ALL">Todos os Status</option>
+                    {Object.values(OrderStatus).map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Início</label>
+                    <input type="date" value={orderDateStart} onChange={e => setOrderDateStart(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-2xl font-bold text-sm outline-none" />
+                  </div>
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Fim</label>
+                    <input type="date" value={orderDateEnd} onChange={e => setOrderDateEnd(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-2xl font-bold text-sm outline-none" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr>
+                      <th className="px-8 py-5">Código / Data</th>
+                      <th className="px-8 py-5">Cliente</th>
+                      <th className="px-8 py-5">Valor Total</th>
+                      <th className="px-8 py-5 text-center">Status</th>
+                      <th className="px-8 py-5 text-right">Logística</th>
+                      <th className="px-8 py-5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredOrders.map(o => {
+                      const customer = users.find(u => u.id === o.customerId);
+                      return (
+                        <tr key={o.id} onClick={() => setSelectedOrderForView(o)} className="hover:bg-slate-50 transition-colors cursor-pointer group">
+                          <td className="px-8 py-5">
+                            <p className="font-mono text-xs italic font-black text-slate-900 group-hover:text-[#002b5c]">#{o.id.slice(-8).toUpperCase()}</p>
+                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')}</p>
+                          </td>
+                          <td className="px-8 py-5">
+                            <p className="font-bold text-slate-900 group-hover:text-[#002b5c] transition-colors">{customer?.name || 'Visitante'}</p>
+                            <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email}</p>
+                          </td>
+                          <td className="px-8 py-5 font-black text-[#002b5c] text-base">R$ {formatCurrency(o.total)}</td>
+                          <td className="px-8 py-5 text-center">
+                            <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${o.status === OrderStatus.APPROVED ? 'bg-green-50 text-green-700' :
+                              o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                'bg-red-50 text-red-700'
+                              }`}>
+                              {o.status === OrderStatus.APPROVED ? 'Aprovado' :
+                                o.status === OrderStatus.PENDING ? 'Pendente' :
+                                  o.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
+                            </span>
+                          </td>
+                          <td className="px-8 py-5 text-right">
+                            {o.trackingCode ? (
+                              <div className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-600 px-3 py-1 rounded-lg">
+                                <Truck size={10} />
+                                <span className="text-[9px] font-black uppercase tracking-tighter">{o.trackingCode}</span>
+                              </div>
+                            ) : (
+                              <span className="text-[9px] font-bold text-slate-300 uppercase tracking-widest italic">Aguardando</span>
+                            )}
+                          </td>
+                          <td className="px-8 py-5 text-right">
+                            <div className="flex justify-end gap-2">
+                              <button className="p-2.5 text-slate-400 hover:text-[#002b5c] rounded-xl transition-all">
+                                <ArrowRight size={20} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {selectedOrderForView && (
+                <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-md animate-in fade-in duration-300">
+                  <div className="bg-white w-full max-w-6xl rounded-[3rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300 flex flex-col max-h-[92vh]">
+                    <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                      <div className="flex items-center gap-5">
+                        <div className="w-14 h-14 bg-[#002b5c] text-white rounded-2xl flex items-center justify-center shadow-lg"><Receipt size={28} /></div>
+                        <div>
+                          <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Pedido #{selectedOrderForView.id.slice(-8).toUpperCase()}</h3>
+                          <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Registrado em {new Date(selectedOrderForView.createdAt).toLocaleString('pt-BR')}</p>
+                        </div>
+                      </div>
+                      <button onClick={() => setSelectedOrderForView(null)} className="p-4 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-3xl transition-all hover:rotate-90"><X size={24} /></button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-10">
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                        <div className="lg:col-span-8 space-y-10">
+
+                          {/* SEÇÃO SUPER FRETE */}
+                          <section className="bg-indigo-50/30 border border-indigo-100 p-8 rounded-[2.5rem] space-y-8">
+                            <div className="flex items-center justify-between border-b border-indigo-100/50 pb-6">
+                              <div className="flex items-center gap-3">
+                                <Globe className="text-indigo-600" size={24} />
+                                <h3 className="text-xl font-black text-[#002b5c] italic">Ações Super Frete</h3>
+                              </div>
+                              {selectedOrderForView.shippingLabelUrl && (
+                                <a
+                                  href={selectedOrderForView.shippingLabelUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="bg-[#5c56e9] text-white px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:brightness-110 shadow-lg shadow-indigo-200"
+                                >
+                                  <Printer size={16} /> Imprimir Etiqueta
+                                </a>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                              <div className="space-y-4">
+                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Emissão de Etiqueta</p>
+                                {!selectedOrderForView.shippingLabelUrl ? (
+                                  <button
+                                    disabled={isGeneratingLabel || selectedOrderForView.status !== OrderStatus.APPROVED}
+                                    onClick={() => handleGenerateLabel(selectedOrderForView.id)}
+                                    className="w-full bg-white border-2 border-indigo-100 text-indigo-600 py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest hover:bg-indigo-50 transition-all flex items-center justify-center gap-3 disabled:opacity-50"
+                                  >
+                                    {isGeneratingLabel ? <Clock className="animate-spin" size={16} /> : <Receipt size={16} />}
+                                    {isGeneratingLabel ? "Processando API..." : "Gerar Etiqueta Super Frete"}
+                                  </button>
+                                ) : (
+                                  <div className="bg-white p-6 rounded-2xl border border-indigo-100 shadow-sm flex items-center gap-4">
+                                    <div className="w-10 h-10 bg-green-50 text-green-600 rounded-lg flex items-center justify-center"><Check size={20} strokeWidth={3} /></div>
+                                    <div className="flex-1">
+                                      <p className="text-[10px] font-black text-slate-400 uppercase">Rastreio Disponível</p>
+                                      <p className="text-lg font-black text-slate-900 tracking-widest">{selectedOrderForView.trackingCode}</p>
+                                    </div>
+                                    <button
+                                      onClick={() => handleSyncTracking(selectedOrderForView)}
+                                      disabled={isSyncingTracking}
+                                      className="p-3 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-100 transition-all shadow-sm"
+                                      title="Sincronizar Rastreio"
+                                    >
+                                      {isSyncingTracking ? <Clock className="animate-spin" size={16} /> : <Globe size={16} />}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="space-y-4">
+                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Histórico de Movimentação</p>
+                                <div className="bg-white p-6 rounded-2xl border border-indigo-100 min-h-[140px] max-h-48 overflow-y-auto space-y-4">
+                                  {selectedOrderForView.trackingHistory ? (
+                                    selectedOrderForView.trackingHistory.map((event, idx) => (
+                                      <div key={idx} className="flex gap-4 relative">
+                                        {idx < selectedOrderForView.trackingHistory!.length - 1 && <div className="absolute left-1.5 top-5 w-px h-full bg-indigo-50" />}
+                                        <div className="w-3 h-3 rounded-full bg-indigo-600 mt-1 shrink-0" />
+                                        <div className="space-y-1">
+                                          <p className="text-[10px] font-black text-indigo-600 uppercase leading-none">{event.status}</p>
+                                          <p className="text-xs font-bold text-slate-700 leading-tight">{event.description}</p>
+                                          <p className="text-[9px] text-slate-400 font-medium">{event.date} • {event.location}</p>
+                                        </div>
+                                      </div>
+                                    ))
+                                  ) : (
+                                    <div className="flex flex-col items-center justify-center h-full text-slate-300 opacity-60 italic py-6">
+                                      <Truck size={24} className="mb-2" />
+                                      <p className="text-[10px] uppercase font-black">Aguardando Postagem</p>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </section>
+
+                          <section className="space-y-6">
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-2 flex items-center gap-2"><BoxIcon size={14} /> Itens Comprados</p>
+                            <div className="space-y-3">
+                              {selectedOrderForView.items.map((item, idx) => {
+                                const prod = products.find(p => p.id === item.productId);
+                                return (
+                                  <div key={idx} className="flex items-center gap-6 bg-slate-50/50 p-5 rounded-3xl border border-slate-100 hover:bg-white hover:shadow-md transition-all">
+                                    <img src={prod?.images[0]} className="w-16 h-16 bg-white rounded-xl object-contain border border-slate-100 p-1" />
+                                    <div className="flex-1">
+                                      <h4 className="font-black text-slate-900 tracking-tight italic">{prod?.name}</h4>
+                                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">REF: {item.productId.toUpperCase()} {item.selectedSize && `• TAM: ${item.selectedSize}`}</p>
+                                    </div>
+                                    <div className="text-right">
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{item.quantity} un x R$ {formatCurrency(item.price * item.quantity)}</p>
+                                      <p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(item.price * item.quantity)}</p>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </section>
+                        </div>
+                        <div className="lg:col-span-4 space-y-8">
+                          <section className="bg-white border border-slate-200 p-8 rounded-[2.5rem] shadow-sm">
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-6 flex items-center gap-2"><UserIcon size={14} /> Dados do Comprador</p>
+                            {(() => {
+                              const c = users.find(u => u.id === selectedOrderForView.customerId);
+                              return (
+                                <div className="space-y-4">
+                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Nome Completo</p><p className="font-black text-slate-900 tracking-tight italic uppercase">{c?.name || 'Visitante'}</p></div>
+                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">E-mail</p><p className="font-bold text-slate-700">{c?.email || '---'}</p></div>
+                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Telefone</p><p className="font-bold text-slate-700">{c?.phone || '---'}</p></div>
+                                </div>
+                              );
+                            })()}
+                          </section>
+                          <section className="bg-white border border-slate-200 p-8 rounded-[2.5rem] shadow-sm">
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-6 flex items-center gap-2"><Clock size={14} /> Status do Pedido</p>
+                            <div className="flex flex-col gap-3">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase">Status Atual:</span>
+                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${selectedOrderForView.status === OrderStatus.APPROVED ? 'bg-green-50 text-green-700' :
+                                  selectedOrderForView.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                    'bg-red-50 text-red-700'
+                                  }`}>
+                                  {selectedOrderForView.status}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 gap-2">
+                                {selectedOrderForView.status !== OrderStatus.APPROVED && (
+                                  <button
+                                    onClick={() => {
+                                      onUpdateOrderStatus(selectedOrderForView.id, OrderStatus.APPROVED);
+                                      setSelectedOrderForView({ ...selectedOrderForView, status: OrderStatus.APPROVED });
+                                    }}
+                                    className="w-full bg-green-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-green-700 transition-all shadow-lg shadow-green-100"
+                                  >
+                                    <CheckCircle size={16} /> Aprovar Pedido
+                                  </button>
+                                )}
+                                {selectedOrderForView.status !== OrderStatus.CANCELLED && (
+                                  <button
+                                    onClick={() => {
+                                      if (confirm("Deseja realmente cancelar este pedido?")) {
+                                        onUpdateOrderStatus(selectedOrderForView.id, OrderStatus.CANCELLED);
+                                        setSelectedOrderForView({ ...selectedOrderForView, status: OrderStatus.CANCELLED });
+                                      }
+                                    }}
+                                    className="w-full bg-white border border-red-200 text-red-600 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-red-50 transition-all"
+                                  >
+                                    <Ban size={16} /> Cancelar Pedido
+                                  </button>
+                                )}
+                                {selectedOrderForView.status === OrderStatus.APPROVED && (
+                                  <button
+                                    onClick={() => {
+                                      if (confirm("Deseja realizar o estorno deste pedido?")) {
+                                        onUpdateOrderStatus(selectedOrderForView.id, OrderStatus.REFUNDED);
+                                        setSelectedOrderForView({ ...selectedOrderForView, status: OrderStatus.REFUNDED });
+                                      }
+                                    }}
+                                    className="w-full bg-white border border-slate-200 text-slate-600 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-slate-50 transition-all"
+                                  >
+                                    <ArrowRight size={16} className="rotate-180" /> Estornar Pedido
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </section>
+
+                          <section className="bg-slate-50 p-8 rounded-[2.5rem] border border-slate-200 font-black text-slate-600 text-xs">
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-200 pb-4 mb-6">Resumo de Valores</p>
+                            <div className="space-y-4 font-black text-slate-600 text-xs">
+                              <div className="flex justify-between"><span>Subtotal Produtos</span><span>R$ {formatCurrency(selectedOrderForView.total - (selectedOrderForView.shippingCost || 0))}</span></div>
+                              <div className="flex justify-between"><span>Frete Real</span><span>R$ {formatCurrency(selectedOrderForView.shippingCost || 0)}</span></div>
+                              <div className="pt-4 border-t border-slate-200 flex justify-between items-end"><span className="uppercase text-[10px] text-slate-400">Total Pago</span><span className="text-3xl font-black text-slate-900 tracking-tighter leading-none italic">R$ {formatCurrency(selectedOrderForView.total)}</span></div>
+                              <div className="flex items-center gap-2 pt-4 opacity-50"><Wallet size={14} /><span className="text-[10px] uppercase tracking-widest">{selectedOrderForView.paymentMethod}</span></div>
+                            </div>
+                          </section>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'users' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
+                <div className="relative w-full max-w-md">
+                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                  <input
+                    type="text"
+                    placeholder="Buscar por nome, email ou CPF..."
+                    value={searchTerm}
+                    onChange={e => setSearchTerm(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-2xl outline-none focus:border-[#002b5c] transition-all"
+                  />
+                </div>
+                <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowUserForm(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 transition-all"><PlusCircle size={20} /> Novo Usuário</button>
+              </div>
+
+              {showUserForm && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                  <div className="bg-white w-full max-w-4xl rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+                    <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                      <div>
+                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">{editingUser ? 'Editar Perfil' : 'Cadastrar Usuário'}</h3>
+                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Gerenciamento de acesso e dados do sistema</p>
+                      </div>
+                      <button onClick={() => setShowUserForm(false)} className="p-3 bg-white border border-slate-200 rounded-2xl hover:rotate-90 transition-all shadow-sm"><X size={20} /></button>
+                    </div>
+
+                    <div className="px-8 py-4 bg-white border-b border-slate-50 flex gap-4 overflow-x-auto scrollbar-hide">
+                      {[
+                        { id: 'ident', label: 'Identificação', icon: <UserIcon size={16} /> },
+                        { id: 'address', label: 'Endereço', icon: <MapPin size={16} /> },
+                        { id: 'bank', label: 'Financeiro', icon: <Landmark size={16} /> }
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setUserFormTab(tab.id as any)}
+                          className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${userFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100 shadow-sm' : 'text-slate-400 hover:bg-slate-50'}`}
+                        >
+                          {tab.icon} {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <form onSubmit={handleUserSubmit} className="flex-1 overflow-y-auto p-10 space-y-10">
+                      {userFormTab === 'ident' && (
+                        <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NOME COMPLETO *</label>
+                              <input required value={userForm.name} onChange={e => setUserForm({ ...userForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">E-MAIL *</label>
+                              <input required type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                              <div className="space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF *</label>
+                                <input required value={userForm.cpf} onChange={e => setUserForm({ ...userForm, cpf: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              </div>
+                              <div className="space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
+                                <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none cursor-pointer">
+                                  {Object.values(UserRole).map(r => <option key={r} value={r}>{r}</option>)}
+                                </select>
+                              </div>
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">TEL / WHATSAPP</label>
+                              <input value={userForm.phone} onChange={e => setUserForm({ ...userForm, phone: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                            </div>
+                            {editingUser && (
+                              <div className="space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">AÇÕES DE ACESSO</label>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (window.confirm('Deseja resetar a senha deste usuário para Onbio123 e forçar a troca no próximo login?')) {
+                                      onUpdateUser(editingUser.id, {
+                                        password: 'Onbio123',
+                                        mustResetPassword: true
+                                      });
+                                      alert('Senha resetada para: Onbio123. O usuário deverá trocá-la no próximo acesso.');
+                                    }
+                                  }}
+                                  className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-orange-50 text-orange-600 rounded-2xl font-black uppercase hover:bg-orange-600 hover:text-white transition-all group"
+                                >
+                                  <Fingerprint className="w-5 h-5 group-hover:scale-110 transition-transform" />
+                                  Forçar Reset de Senha
+                                </button>
+                                <p className="text-[9px] text-slate-400 font-medium ml-1">
+                                  A senha será definida temporariamente como <span className="font-bold">Onbio123</span>.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                          {userForm.role === UserRole.AFFILIATE && (
+                            <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100 space-y-4">
+                              <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Configuração de Rede (Afiliado)</p>
+                              <div className="grid grid-cols-2 gap-4">
+                                <input placeholder="Cód. Afiliado (Ex: BOB2024)" value={userForm.affiliateCode} onChange={e => setUserForm({ ...userForm, affiliateCode: e.target.value.toUpperCase() })} className="bg-white border border-blue-200 px-4 py-3 rounded-xl font-black uppercase" />
+                                <select value={userForm.managerId} onChange={e => setUserForm({ ...userForm, managerId: e.target.value })} className="bg-white border border-blue-200 px-4 py-3 rounded-xl font-bold appearance-none">
+                                  <option value="">Selecione um Gestor...</option>
+                                  {users.filter(u => u.role === UserRole.MANAGER).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                                </select>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {userFormTab === 'address' && (
+                        <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                            <div className="col-span-2 grid grid-cols-3 gap-4">
+                              <div className="col-span-2 space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">RUA/AV *</label>
+                                <input value={userForm.address?.street} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              </div>
+                              <div className="space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nº *</label>
+                                <input value={userForm.address?.number} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, number: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              </div>
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">BAIRRO</label>
+                              <input value={userForm.address?.neighborhood} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, neighborhood: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CEP *</label>
+                              <input value={userForm.address?.zipCode} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, zipCode: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CIDADE *</label>
+                              <input value={userForm.address?.city} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, city: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">ESTADO (UF) *</label>
+                              <input maxLength={2} value={userForm.address?.state} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, state: e.target.value.toUpperCase() } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-black text-center outline-none" />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {userFormTab === 'bank' && (
+                        <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
+                          <div className="bg-emerald-50/50 p-8 rounded-[2rem] border border-emerald-100 flex items-center gap-6">
+                            <Landmark size={32} className="text-emerald-600" />
+                            <div>
+                              <h4 className="font-black text-emerald-600 italic tracking-tight">Dados de Repasse</h4>
+                              <p className="text-xs text-slate-500 font-medium">Informações obrigatórias para liquidação de comissões.</p>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">BANCO</label>
+                              <input value={userForm.bankAccount?.bankName} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, bankName: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">AGÊNCIA / CONTA</label>
+                              <div className="flex gap-2">
+                                <input placeholder="Ag." value={userForm.bankAccount?.agency} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, agency: e.target.value } })} className="w-24 bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold" />
+                                <input placeholder="Conta" value={userForm.bankAccount?.account} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, account: e.target.value } })} className="flex-1 bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold" />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CHAVE PIX PRINCIPAL *</label>
+                            <input value={userForm.bankAccount?.pixKey} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none" />
+                          </div>
+                        </div>
+                      )}
+                    </form>
+
+                    <div className="p-8 border-t border-slate-100 bg-slate-50/50 flex gap-4 justify-between items-center">
+                      <button type="button" onClick={() => setShowUserForm(false)} className="px-6 py-3 text-slate-400 font-black uppercase text-[10px] tracking-widest hover:text-slate-600 transition-colors">DESCARTAR</button>
+                      <div className="flex gap-4">
+                        {userFormTab !== 'ident' && (
+                          <button type="button" onClick={() => setUserFormTab(userFormTab === 'bank' ? 'address' : 'ident')} className="px-10 py-4 bg-white border border-slate-200 rounded-2xl font-black uppercase text-[10px] hover:bg-slate-50 transition-all">VOLTAR</button>
+                        )}
+                        {userFormTab !== 'bank' ? (
+                          <button type="button" onClick={() => setUserFormTab(userFormTab === 'ident' ? 'address' : 'bank')} className="px-10 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px] flex items-center gap-3 hover:brightness-110 transition-all">PRÓXIMO <ArrowRight size={14} /></button>
+                        ) : (
+                          <button type="button" onClick={handleUserSubmit} className="px-12 py-4 bg-[#002b5c] text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl hover:brightness-125 transition-all flex items-center gap-3"><Save size={16} /> CONCLUIR</button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr>
+                      <th className="px-8 py-5">Usuário / Documento</th>
+                      <th className="px-8 py-5">E-mail de Acesso</th>
+                      <th className="px-8 py-5 text-center">Função</th>
+                      <th className="px-8 py-5 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {users.filter(u =>
+                      u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                      u.cpf?.includes(searchTerm)
+                    ).map(u => (
+                      <tr key={u.id} className="hover:bg-slate-50 transition-colors group">
+                        <td className="px-8 py-5">
+                          <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{u.name}</p>
+                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">CPF: {u.cpf || '---'}</p>
+                        </td>
+                        <td className="px-8 py-5 font-medium text-slate-600">{u.email}</td>
+                        <td className="px-8 py-5 text-center">
+                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
+                            u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
+                              u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
+                                'bg-slate-50 text-slate-500 border border-slate-200'
+                            }`}>
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="px-8 py-5 text-right">
+                          <button
+                            onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowUserForm(true); }}
+                            className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
+                          >
+                            <Edit size={20} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'payments' && (
+            <div className="space-y-6">
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                <div className="flex flex-col gap-3">
+                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Status da Liquidação</label>
+                  <div className="flex gap-2 p-1 bg-slate-100 rounded-xl w-fit">
+                    {(['ALL', 'PENDING', 'RELEASED', 'BLOCKED'] as const).map(f => (
+                      <button key={f} onClick={() => setStatusFilter(f)} className={`px-6 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${statusFilter === f ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-white'}`}>{f === 'ALL' ? 'Todos' : f === 'PENDING' ? 'Pendentes' : f === 'RELEASED' ? 'Pagos' : 'Bloqueados'}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-6">
+                  <div className="flex flex-col gap-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Início (Liberação)</label>
+                    <div className="relative group"><Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 transition-colors" size={18} /><input type="date" value={dateFilterStart} onChange={e => setDateFilterStart(e.target.value)} className="bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div>
+                  </div>
+                  <div className="flex flex-col gap-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Término (Liberação)</label>
+                    <div className="relative group"><Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 transition-colors" size={18} /><input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div>
+                  </div>
+                </div>
+                <div className="flex items-end h-full">
+                  {selectedCommissionIds.size > 0 && <button onClick={handleBulkPayment} className="bg-emerald-600 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center gap-3 hover:brightness-110 transition-all shadow-xl shadow-emerald-100"><Banknote size={20} /> Liquidar Selecionados ({selectedCommissionIds.size})</button>}
+                </div>
+              </div>
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr><th className="px-8 py-6 w-10"></th><th className="px-8 py-6">Afiliado / Gestor</th><th className="px-8 py-6">Valor</th><th className="px-8 py-6">Data de Liberação</th><th className="px-8 py-6 text-right">Status / Ação</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredCommissions.map(comm => {
+                      const usr = users.find(u => u.id === comm.userId);
+                      const isPastDue = new Date(comm.releaseDate) <= new Date();
+                      return (
+                        <tr key={comm.id} className="hover:bg-slate-50 transition-colors group">
+                          <td className="px-8 py-6">{comm.status === 'PENDING' && <input type="checkbox" checked={selectedCommissionIds.has(comm.id)} onChange={() => toggleSelection(comm.id)} className="w-6 h-6 rounded-lg border-slate-200 text-[#002b5c] focus:ring-[#002b5c] cursor-pointer" />}</td>
+                          <td className="px-8 py-6"><div className="flex items-center gap-4"><div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>{usr?.role === UserRole.MANAGER ? 'G' : 'A'}</div><div><p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{usr?.name || 'Parceiro'}</p><p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p></div></div></td>
+                          <td className="px-8 py-6"><p className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(comm.amount)}</p></td>
+                          <td className="px-8 py-6"><div className="flex items-center gap-2"><Calendar size={14} className={isPastDue ? 'text-emerald-500' : 'text-slate-300'} /><p className={`text-xs font-black tracking-tight ${isPastDue ? 'text-emerald-600' : 'text-slate-500'}`}>{new Date(comm.releaseDate).toLocaleDateString('pt-BR')}</p>{!isPastDue && comm.status === 'PENDING' && <span className="text-[8px] font-black bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full uppercase ml-2">Bloqueado</span>}</div></td>
+                          <td className="px-8 py-6 text-right"><div className="flex items-center justify-end gap-3">{comm.status === 'PENDING' ? <><button onClick={() => handleSinglePayment(comm.id)} className="p-3 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-all" title="Efetuar Pagamento"><Check size={20} strokeWidth={3} /></button><button onClick={() => onUpdateCommission(comm.id, { status: 'BLOCKED' })} className="p-3 text-red-400 bg-red-50 hover:bg-red-100 rounded-xl transition-all" title="Bloquear Pagamento"><Ban size={20} strokeWidth={3} /></button></> : <div className={`px-5 py-2 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${comm.status === 'RELEASED' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>{comm.status === 'RELEASED' ? <><Check size={14} strokeWidth={3} /> Liquidado</> : <><Ban size={14} strokeWidth={3} /> Bloqueado</>}</div>}</div></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'products' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                <div className="relative w-full max-w-md"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} /><input type="text" placeholder="Pesquisar produtos..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-12 py-3.5 rounded-2xl font-medium outline-none focus:border-[#002b5c] transition-all" /></div>
+                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', price: '', categoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '' }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
+              </div>
+              {showAddProduct && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                  <div className="bg-white w-full max-w-4xl rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+                    <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50"><div><h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">{editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}</h3><p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Preencha as informações detalhadas do item</p></div><button onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="p-3 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-2xl shadow-sm transition-all hover:rotate-90"><X size={20} /></button></div>
+                    <div className="px-8 py-4 bg-white border-b border-slate-50 flex gap-4 overflow-x-auto scrollbar-hide">
+                      {[{ id: 'info', label: 'Informações', icon: <ClipboardList size={16} /> }, { id: 'tech', label: 'Técnicas & Fiscais', icon: <Ruler size={16} /> }, { id: 'sizes', label: 'Variações', icon: <Layers size={16} /> }].map(tab => (
+                        <button key={tab.id} onClick={() => setProductFormTab(tab.id as any)} className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${productFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100' : 'text-slate-400 hover:bg-slate-50'}`}>{tab.icon} {tab.label}</button>
+                      ))}
+                    </div>
+                    <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-10 space-y-8">
+                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div></div>}
+                      {productFormTab === 'tech' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-8"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 border-t border-slate-50"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div></div>}
+                      {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="space-y-4">{productForm.sizes.map((s, idx) => (<div key={idx} className="flex gap-4"><div className="flex-1 space-y-1"><label className="text-[9px] font-black uppercase text-slate-400 ml-1">Descrição</label><input value={s} onChange={e => { const ns = [...productForm.sizes]; ns[idx] = e.target.value; setProductForm({ ...productForm, sizes: ns }); }} className="w-full bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl" /></div><div className="w-40 space-y-1"><label className="text-[9px] font-black uppercase text-slate-400 ml-1">Preço (R$)</label><input type="number" step="0.01" value={productForm.sizePrices[idx]} onChange={e => { const np = [...productForm.sizePrices]; np[idx] = e.target.value; setProductForm({ ...productForm, sizePrices: np }); }} className="w-full bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl" /></div><button type="button" onClick={() => handleRemoveSize(idx)} className="mt-7 p-3.5 text-red-400 bg-red-50 rounded-2xl"><Trash2 size={18} /></button></div>))}<button type="button" onClick={handleAddSize} className="w-full py-5 border-2 border-dashed border-slate-200 rounded-[1.5rem] text-[10px] font-black uppercase text-slate-400 hover:text-[#002b5c] transition-all flex items-center justify-center gap-2"><PlusCircle size={18} /> Adicionar Variação</button></div></div>}
+                    </form>
+                    <div className="p-8 border-t border-slate-100 bg-slate-50/50 flex gap-4 justify-between"><button type="button" onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="px-10 py-4 text-slate-400 font-black uppercase text-[10px]">Descartar</button><div className="flex gap-4">{productFormTab !== 'info' && <button type="button" onClick={() => setProductFormTab(productFormTab === 'tech' ? 'info' : 'tech')} className="px-10 py-4 bg-white border border-slate-200 rounded-2xl font-black uppercase text-[10px]">Voltar</button>}{productFormTab !== 'sizes' ? <button type="button" onClick={() => setProductFormTab(productFormTab === 'info' ? 'tech' : 'sizes')} className="px-10 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px]">Próximo</button> : <button type="button" onClick={handleProductSubmit} className="px-12 py-4 bg-[#002b5c] text-white rounded-2xl font-black uppercase text-[10px] tracking-widest">{editingProduct ? 'Salvar' : 'Concluir'}</button>}</div></div>
+                  </div>
+                </div>
+              )}
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr><th className="px-8 py-5">Produto</th><th className="px-8 py-5">Categoria</th><th className="px-8 py-5">Preço Base</th><th className="px-8 py-5">Estoque</th><th className="px-8 py-5 text-right">Ação</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase())).map(p => (
+                      <tr key={p.id} className="hover:bg-slate-50 group"><td className="px-8 py-5"><div className="flex items-center gap-4"><div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0"><img src={p.images[0]} className="w-full h-full object-contain" /></div><div className="max-w-xs"><p className="font-black text-slate-900 italic truncate">{p.name}</p><p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p></div></div></td><td className="px-8 py-5"><span className="px-3 py-1 rounded-full bg-blue-50 text-[#002b5c] text-[9px] font-black uppercase">{categories.find(c => c.id === p.categoryId)?.name || '---'}</span></td><td className="px-8 py-5"><p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(p.price)}</p></td><td className="px-8 py-5"><div className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span><p className="font-black">{p.stock} un</p></div></td><td className="px-8 py-5 text-right"><div className="flex justify-end gap-2"><button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '' }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button><button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button></div></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'categories' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><LayoutList /> Nova Categoria</h3><form onSubmit={handleAddCategory} className="space-y-4"><div><label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Nome</label><input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none" /></div><div><label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Descrição</label><textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl resize-none" /></div><button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl">Criar Categoria</button></form></div>
+              <div className="space-y-4 overflow-y-auto max-h-[600px] pr-2">{categories.map(cat => (<div key={cat.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex items-center justify-between group"><div className="flex items-center gap-4"><div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center"><Droplets size={24} /></div><div><p className="font-black text-slate-900 italic">{cat.name}</p></div></div><button onClick={() => handleDeleteCategory(cat.id)} className="p-2.5 bg-slate-50 text-slate-400 hover:text-red-500 rounded-xl opacity-0 group-hover:opacity-100 transition-all"><Trash2 size={16} /></button></div>))}</div>
+            </div>
+          )}
+
+          {activeTab === 'coupons' && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Ticket /> Novo Cupom</h3><form onSubmit={handleCouponSubmit} className="space-y-4"><input placeholder="CÓDIGO" value={couponForm.code} onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })} className="w-full bg-slate-50 p-4 rounded-xl font-bold uppercase" /><select value={couponForm.type} onChange={e => setCouponForm({ ...couponForm, type: e.target.value as any })} className="w-full bg-slate-50 p-4 rounded-xl font-bold"><option value="PERCENT">% Porcentagem</option><option value="FIXED">R$ Fixo</option></select><input placeholder="Valor" value={couponForm.value} onChange={e => setCouponForm({ ...couponForm, value: e.target.value })} className="w-full bg-slate-50 p-4 rounded-xl font-bold" /><button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl">Ativar Cupom</button></form></div>
+              <div className="lg:col-span-2 bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm"><table className="w-full text-left"><thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black"><tr><th className="px-8 py-5">Código</th><th className="px-8 py-5">Desconto</th><th className="px-8 py-5 text-right">Ação</th></tr></thead><tbody className="divide-y divide-slate-100">{coupons.map(c => (<tr key={c.id} className="hover:bg-slate-50"><td className="px-8 py-5 font-black text-[#002b5c]">{c.code}</td><td className="px-8 py-5 font-bold">{c.type === 'PERCENT' ? `${(c.value * 100).toFixed(0)}%` : `R$ ${formatCurrency(c.value)}`}</td><td className="px-8 py-5 text-right"><button onClick={() => onUpdateCoupons(coupons.filter(cp => cp.id !== c.id))} className="text-red-400 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16} /></button></td></tr>))}</tbody></table></div>
+            </div>
+          )}
+
+          {activeTab === 'testimonials' && (
+            <div className="space-y-8">
+              <div className="flex justify-between items-center"><div><h3 className="text-2xl font-black text-[#002b5c] italic">Depoimentos</h3><p className="text-xs text-slate-500">Gestão de prova social da loja.</p></div><button onClick={() => { setEditingTestimonial(null); setTestimonialForm({ name: '', role: '', content: '', rating: 5, avatar: '' }); setShowTestimonialForm(true); }} className="bg-[#002b5c] text-white px-8 py-3 rounded-xl font-black text-xs uppercase shadow-lg">Novo Depoimento</button></div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {testimonials.map(t => {
+                  const product = products.find(p => p.id === t.productId);
+                  return (
+                    <div key={t.id} className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col group relative overflow-hidden">
+                      {/* Status Badge */}
+                      <div className="absolute top-0 right-0">
+                        <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${t.status === 'APPROVED' ? 'bg-green-100 text-green-700' :
+                          t.status === 'REJECTED' ? 'bg-red-100 text-red-700' :
+                            'bg-amber-100 text-amber-700'
+                          }`}>
+                          {t.status === 'APPROVED' ? 'Aprovado' : t.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
+                        </span>
+                      </div>
+
+                      <div className="flex gap-1 mb-6">
+                        {[...Array(5)].map((_, i) => (
+                          <Star key={i} size={14} className={i < t.rating ? 'text-amber-400' : 'text-slate-200'} fill={i < t.rating ? 'currentColor' : 'none'} />
+                        ))}
+                      </div>
+
+                      <p className="text-slate-600 font-medium italic mb-6 flex-1 leading-relaxed">"{t.content}"</p>
+
+                      {product && (
+                        <div className="mb-6 p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center gap-3">
+                          <div className="w-8 h-8 bg-white rounded-lg border border-slate-100 flex items-center justify-center overflow-hidden">
+                            <img src={product.images[0]} className="w-full h-full object-contain" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Produto Avaliado</p>
+                            <p className="text-[10px] font-bold text-slate-700 truncate">{product.name}</p>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-4">
+                        {t.avatar ? (
+                          <img src={t.avatar} className="w-12 h-12 rounded-2xl object-cover" />
+                        ) : (
+                          <div className="w-12 h-12 bg-blue-50 text-[#002b5c] flex items-center justify-center rounded-2xl font-black uppercase">{t.name.charAt(0)}</div>
+                        )}
+                        <div>
+                          <h4 className="font-black text-slate-900 text-sm">{t.name}</h4>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase">{t.role}</p>
+                        </div>
+                      </div>
+
+                      <div className="mt-8 flex gap-2">
+                        {t.status === 'PENDING' && (
+                          <>
+                            <button
+                              onClick={() => onUpdateTestimonialStatus?.(t.id, 'APPROVED')}
+                              className="flex-1 bg-green-50 text-green-600 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-green-600 hover:text-white transition-all"
+                            >
+                              Aprovar
+                            </button>
+                            <button
+                              onClick={() => onUpdateTestimonialStatus?.(t.id, 'REJECTED')}
+                              className="flex-1 bg-red-50 text-red-600 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-red-600 hover:text-white transition-all"
+                            >
+                              Rejeitar
+                            </button>
+                          </>
+                        )}
+                        {(t.status === 'APPROVED' || t.status === 'REJECTED') && (
+                          <button
+                            onClick={() => onUpdateTestimonialStatus?.(t.id, 'PENDING')}
+                            className="flex-1 bg-slate-50 text-slate-400 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-slate-200 transition-all"
+                          >
+                            Mudar para Pendente
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="absolute bottom-6 right-6 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button onClick={() => { setEditingTestimonial(t); setTestimonialForm({ ...t, avatar: t.avatar || '' }); setShowTestimonialForm(true); }} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                        <button onClick={() => { if (confirm('Excluir?')) onUpdateTestimonials(testimonials.filter(x => x.id !== t.id)); }} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'design' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Palette /> Identidade Visual</h3><div className="space-y-10"><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Logo</label><div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'logo')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><Upload size={18} /> Selecionar Logo</div></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Banners (Até 3)</label><div className="grid gap-3">{customization.banners.map((banner, idx) => (<div key={idx} className="flex items-center gap-3 bg-slate-50 p-2 rounded-xl border group"><img src={banner} className="w-16 h-10 object-cover rounded-lg" /><span className="flex-1 text-[10px] font-bold text-slate-400">Banner #{idx + 1}</span><button onClick={() => handleRemoveBanner(idx)} className="p-2 text-red-400"><Trash2 size={16} /></button></div>))}{customization.banners.length < 3 && (<div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'banner')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><PlusCircle size={18} /> Novo Banner</div></div>)}</div></div></div></div>
+            </div>
+          )}
+
+          {activeTab === 'config' && (
+            <div className="space-y-8">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+                  <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Calculator /> Regras Globais</h3>
+                  <div className="space-y-6">
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Afiliado (%)</label>
+                      <input type="number" step="0.1" value={rules.AFFILIATE_FIXED_PERCENTAGE * 100} onChange={e => onUpdateRules({ ...rules, AFFILIATE_FIXED_PERCENTAGE: parseFloat(e.target.value) / 100 })} className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all" />
+                      <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Percentual fixo pago ao afiliado vendedor</p>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Base Gestor (%)</label>
+                      <input type="number" step="0.1" value={rules.MANAGER_BASE_PERCENTAGE * 100} onChange={e => onUpdateRules({ ...rules, MANAGER_BASE_PERCENTAGE: parseFloat(e.target.value) / 100 })} className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all" />
+                      <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Valor fixo + bônus de nível variável</p>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Período de Liberação (Dias)</label>
+                      <input type="number" value={rules.RELEASE_DAYS} onChange={e => onUpdateRules({ ...rules, RELEASE_DAYS: parseInt(e.target.value) })} className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Trophy /> Níveis de Carreira</h3>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Metas e bônus por nível batido</p>
+                    </div>
+                    <button onClick={() => { setEditingTier(null); setTierForm({ name: '', minSales: '', managerBonusPercentage: '' }); setShowTierForm(true); }} className="p-2.5 bg-blue-50 text-[#002b5c] rounded-xl hover:bg-blue-100 transition-all shadow-sm">
+                      <Plus size={20} strokeWidth={3} />
+                    </button>
+                  </div>
+
+                  {showTierForm && (
+                    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                      <div className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+                        <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                          <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">{editingTier ? 'Editar Nível' : 'Novo Nível'}</h3>
+                          <button onClick={() => setShowTierForm(false)} className="p-2 text-slate-400 hover:text-red-500"><X size={20} /></button>
+                        </div>
+                        <form onSubmit={handleTierSubmit} className="p-8 space-y-6">
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-black uppercase text-slate-400 ml-1">NOME DO NÍVEL (Ex: Ouro)</label>
+                            <input required value={tierForm.name} onChange={e => setTierForm({ ...tierForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-black uppercase text-slate-400 ml-1">META DE VENDAS (R$)</label>
+                            <input required type="number" value={tierForm.minSales} onChange={e => setTierForm({ ...tierForm, minSales: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[10px] font-black uppercase text-slate-400 ml-1">BÔNUS ADICIONAL (%)</label>
+                            <input required type="number" step="0.1" value={tierForm.managerBonusPercentage} onChange={e => setTierForm({ ...tierForm, managerBonusPercentage: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
+                          </div>
+                          <button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all">
+                            {editingTier ? 'Salvar Alterações' : 'Criar Nível'}
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-3">
+                    {tiers.sort((a, b) => a.minSales - b.minSales).map(t => (
+                      <div key={t.id} className="bg-slate-50 p-6 rounded-[1.5rem] border border-slate-100 flex justify-between items-center group hover:bg-white hover:border-[#002b5c]/20 transition-all">
+                        <div>
+                          <p className="text-sm font-black text-slate-900 tracking-tight italic flex items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full ${t.name.toLowerCase().includes('ouro') ? 'bg-amber-400' : t.name.toLowerCase().includes('prata') ? 'bg-slate-300' : 'bg-orange-400'}`}></span>
+                            Nível {t.name}
+                          </p>
+                          <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">Faturamento: R$ {formatCurrency(t.minSales)}</p>
+                        </div>
+                        <div className="flex items-center gap-6">
+                          <div className="text-right">
+                            <p className="text-[10px] font-black text-purple-600 uppercase tracking-tighter">Bônus Adic.</p>
+                            <p className="text-lg font-black text-purple-700 tracking-tighter">+{(t.managerBonusPercentage * 100).toFixed(1)}%</p>
+                          </div>
+                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button onClick={() => { setEditingTier(t); setTierForm({ name: t.name, minSales: t.minSales.toString(), managerBonusPercentage: (t.managerBonusPercentage * 100).toString() }); setShowTierForm(true); }} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                            <button onClick={() => handleDeleteTier(t.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* SEÇÃO SUPER FRETE */}
+              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="w-14 h-14 bg-indigo-50 text-[#5c56e9] rounded-2xl flex items-center justify-center shadow-inner">
+                      <Globe size={28} />
+                    </div>
+                    <div>
+                      <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Integração Logística (Super Frete)</h3>
+                      <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Conecte sua conta para cálculo automático de frete e emissão de etiquetas.</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${logisticsConfig.enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
+                      {logisticsConfig.enabled ? 'Integração Ativa' : 'Desconectado'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
+                  <div className="space-y-6">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">API TOKEN (Super Frete)</label>
+                        <button onClick={() => setShowToken(!showToken)} className="text-indigo-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
+                          {showToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                        <input
+                          type={showToken ? "text" : "password"}
+                          value={tempLogistics.superFreteToken}
+                          onChange={e => setTempLogistics({ ...tempLogistics, superFreteToken: e.target.value })}
+                          placeholder="Insira seu token da API Super Frete"
+                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-indigo-600 outline-none focus:bg-white focus:border-[#5c56e9] transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">CEP DE ORIGEM MESTRE</label>
+                      <div className="relative">
+                        <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                        <input
+                          type="text"
+                          value={tempLogistics.originZipCode}
+                          onChange={e => setTempLogistics({ ...tempLogistics, originZipCode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+                          placeholder="00000-000"
+                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 pt-4">
+                      <button
+                        onClick={() => {
+                          onUpdateLogistics({ ...tempLogistics, enabled: true });
+                          alert('Configurações do Super Frete salvas e ativadas!');
+                        }}
+                        className="bg-indigo-600 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-indigo-100 flex items-center gap-3 hover:brightness-110 transition-all"
+                      >
+                        <Save size={18} /> {logisticsConfig.enabled ? 'Salvar Alterações' : 'Salvar & Ativar'}
+                      </button>
+
+                      {logisticsConfig.enabled ? (
+                        <button
+                          onClick={() => {
+                            onUpdateLogistics({ ...tempLogistics, enabled: false });
+                            alert('Integração desativada.');
+                          }}
+                          className="bg-red-50 text-red-500 border border-red-100 px-6 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"
+                        >
+                          Desativar
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            onUpdateLogistics({ ...tempLogistics, enabled: false });
+                            alert('Configurações salvas (Inativo).');
+                          }}
+                          className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-indigo-600 transition-all"
+                        >
+                          Apenas Salvar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
+                    <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
+                      <Info size={16} className="text-indigo-500" /> Como obter o Token?
+                    </h4>
+                    <ol className="space-y-4 text-xs text-slate-500 font-medium leading-relaxed">
+                      <li className="flex gap-3">
+                        <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">1</span>
+                        <p>Acesse sua conta no painel do <a href="https://superfrete.com" target="_blank" className="text-indigo-600 font-black underline">Super Frete</a>.</p>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">2</span>
+                        <p>Vá em <strong>Configurações</strong> {'>'} <strong>API</strong> e gere seu Token de Acesso.</p>
+                      </li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+
+              {/* SEÇÃO MERCADO PAGO */}
+              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8 mt-8">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="w-14 h-14 bg-blue-50 text-[#009ee3] rounded-2xl flex items-center justify-center shadow-inner">
+                      <CreditCard size={28} />
+                    </div>
+                    <div>
+                      <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Pagamento (Mercado Pago)</h3>
+                      <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Configuração do Checkout Pro e credenciais.</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${paymentConfig.mercadopagoEnabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
+                      {paymentConfig.mercadopagoEnabled ? 'Ativo' : 'Inativo'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
+                  <div className="space-y-6">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Access Token de Produção</label>
+                        <button onClick={() => setShowMpToken(!showMpToken)} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
+                          {showMpToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                        <input
+                          type={showMpToken ? "text" : "password"}
+                          value={tempPayment.mercadopagoAccessToken}
+                          onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoAccessToken: e.target.value })}
+                          placeholder="APP_USR-..."
+                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-[#009ee3] outline-none focus:bg-white focus:border-[#009ee3] transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Public Key de Produção</label>
+                      <div className="relative">
+                        <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                        <input
+                          type="text"
+                          value={tempPayment.mercadopagoPublicKey}
+                          onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoPublicKey: e.target.value })}
+                          placeholder="APP_USR-..."
+                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Chave Pix Direta (QR Code)</label>
+                      <input
+                        value={tempPayment.directPixKey || ''}
+                        onChange={(e) => setTempPayment({ ...tempPayment, directPixKey: e.target.value })}
+                        className="w-full bg-white border border-slate-200 px-6 py-4 rounded-xl font-bold outline-none focus:border-[#009ee3] transition-all"
+                        placeholder="CPF, Email, ou Chave Aleatória"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-4 pt-4">
+                      {tempPayment.mercadopagoEnabled ? (
+                        <button
+                          onClick={() => {
+                            onUpdatePaymentConfig(tempPayment);
+                            alert('Configurações salvas e ativadas!');
+                          }}
+                          className="w-full bg-[#009ee3] text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-blue-100 hover:brightness-110 active:scale-[0.98] transition-all"
+                        >
+                          Salvar Configurações
+                        </button>
+                      ) : (
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => {
+                              onUpdatePaymentConfig({ ...tempPayment, mercadopagoEnabled: true });
+                              alert('Configurações salvas e Mercado Pago ATIVADO!');
+                            }}
+                            className="flex-1 bg-emerald-600 text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-emerald-100 hover:brightness-110 transition-all"
+                          >
+                            Ativar Mercado Pago
+                          </button>
+                          <button
+                            onClick={() => {
+                              onUpdatePaymentConfig(tempPayment);
+                              alert('Configurações salvas (Inativo).');
+                            }}
+                            className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-blue-600 transition-all"
+                          >
+                            Apenas Salvar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
+                    <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
+                      <Info size={16} className="text-[#009ee3]" /> Credenciais
+                    </h4>
+                    <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                      Para obter suas credenciais, acesse <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" className="text-[#009ee3] font-black underline">Seus Desenvolvimentos</a> no Mercado Pago e crie uma aplicação.
+                    </p>
+                    <div className="bg-yellow-50 p-4 rounded-xl border border-yellow-100">
+                      <p className="text-[10px] font-bold text-yellow-700 uppercase flex items-center gap-2"><AlertTriangle size={14} /> Atenção</p>
+                      <p className="text-[10px] text-yellow-800 mt-1">Utilize credenciais de <strong>Produção</strong> para processar pagamentos reais.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export default AdminView;

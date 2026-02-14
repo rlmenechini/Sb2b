@@ -1,0 +1,7 @@
+{
+  "name": "Copy of Projeto_Onbio",
+  "description": "A comprehensive e-commerce platform with a powerful multi-tier affiliate and manager system, featuring automated commissioning and detailed analytics dashboards.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

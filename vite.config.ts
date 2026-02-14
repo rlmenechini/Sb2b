@@ -1,0 +1,45 @@
+import path from 'path';
+import { defineConfig, loadEnv } from 'vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, '.', '');
+
+  // Try to load SSL certificates if they exist
+  let httpsConfig = undefined;
+  try {
+    if (fs.existsSync('./.cert/key.pem') && fs.existsSync('./.cert/cert.pem')) {
+      httpsConfig = {
+        key: fs.readFileSync('./.cert/key.pem'),
+        cert: fs.readFileSync('./.cert/cert.pem'),
+      };
+    }
+  } catch (e) {
+    // Certificates not found, will use HTTP
+  }
+
+  return {
+    server: {
+      port: 3000,
+      host: '0.0.0.0',
+      https: httpsConfig,
+      allowedHosts: [
+        'localhost',
+        '.ngrok-free.dev',
+        '.ngrok-free.app',
+        '.ngrok.io',
+      ],
+    },
+    plugins: [react()],
+    define: {
+      'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
+    },
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      }
+    }
+  };
+});

@@ -1,0 +1,232 @@
+
+export enum UserRole {
+  CUSTOMER = 'CUSTOMER',
+  AFFILIATE = 'AFFILIATE',
+  MANAGER = 'MANAGER',
+  ADMIN = 'ADMIN'
+}
+
+export enum OrderStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  CANCELLED = 'CANCELLED',
+  REFUNDED = 'REFUNDED'
+}
+
+export enum PaymentMethod {
+  PIX = 'PIX',
+  CARD = 'CARD',
+  BOLETO = 'BOLETO',
+  MERCADO_PAGO = 'MERCADO_PAGO'
+}
+
+export interface LogisticsConfig {
+  superFreteToken: string;
+  originZipCode: string;
+  enabled: boolean;
+}
+
+export interface PaymentConfig {
+  mercadopagoAccessToken: string;
+  mercadopagoPublicKey: string;
+  mercadopagoEnabled: boolean;
+  directPixKey?: string;
+}
+
+export interface SubCategory {
+  id: string;
+  name: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  iconName: string;
+  description?: string;
+  subCategories?: SubCategory[];
+}
+
+export interface Product {
+  id: string;
+  sku?: string;
+  ncm?: string;
+  cfop?: string;
+  cstCsosn?: string;
+  name: string;
+  description: string;
+  price: number;
+  images: string[];
+  categoryId: string;
+  subCategoryId?: string;
+  stock: number;
+  variations?: string[];
+  sizes?: string[];
+  sizePrices?: number[];
+  weight?: number; // em kg
+  width?: number;  // em cm
+  height?: number; // em cm
+  length?: number; // em cm
+}
+
+export interface UserAddress {
+  street: string;
+  number: string;
+  zipCode: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+}
+
+export interface TrackingEvent {
+  status: string;
+  location: string;
+  date: string;
+  description: string;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  password?: string;
+  mustResetPassword?: boolean;
+  role: UserRole;
+  managerId?: string;
+  affiliateCode?: string;
+  joinedAt: string;
+  cpf?: string;
+  rg?: string;
+  gender?: string;
+  birthDate?: string;
+  phone?: string;
+  address?: UserAddress;
+  teamGoal?: number;
+  bankAccount?: {
+    bankName: string;
+    agency: string;
+    account: string;
+    pixKey: string;
+  };
+}
+
+export interface UserCard {
+  id: string;
+  userId: string;
+  lastFour: string;
+  brand: string;
+  expiry?: string;
+  holderName: string;
+  cardNumber: string;
+  createdAt: string;
+}
+
+export interface AffiliateRequest {
+  id: string;
+  managerId: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  data: Partial<User>;
+  createdAt: string;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  userId: string;
+  amount: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  pixKey: string;
+  bankName?: string;
+  createdAt: string;
+  processedAt?: string;
+}
+
+export interface Order {
+  id: string;
+  customerId: string;
+  items: Array<{
+    productId: string;
+    quantity: number;
+    price: number;
+    selectedVariation?: string;
+    selectedSize?: string;
+  }>;
+  total: number;
+  shippingCost?: number;
+  discountApplied?: number;
+  couponCode?: string;
+  status: OrderStatus;
+  paymentMethod: PaymentMethod;
+  affiliateId?: string;
+  managerId?: string;
+  createdAt: string;
+  commissionCalculated?: boolean;
+  trackingCode?: string;
+  carrier?: string;
+  estimatedDelivery?: string;
+  shippingAddress?: UserAddress;
+  shippingLabelUrl?: string;
+  labelId?: string; // ID da etiqueta no Super Frete
+  trackingHistory?: TrackingEvent[];
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  type: 'PERCENT' | 'FIXED';
+  value: number;
+  minOrderValue?: number;
+  expiryDate?: string;
+  usageCount: number;
+}
+
+export interface CommissionTier {
+  id: string;
+  name: string;
+  minSales: number;
+  managerBonusPercentage: number; // Agora representa o bônus adicional para o gestor
+}
+
+export interface Commission {
+  id: string;
+  orderId: string;
+  userId: string;
+  amount: number;
+  type: 'DIRECT' | 'INDIRECT';
+  status: 'PENDING' | 'RELEASED' | 'BLOCKED';
+  releaseDate: string;
+  paymentDate?: string;
+}
+
+export interface CartItem extends Product {
+  quantity: number;
+  selectedVariation?: string;
+  selectedSize?: string;
+}
+
+export interface SiteCustomization {
+  logo: string;
+  banners: string[];
+  primaryColor: string;
+  secondaryColor: string;
+}
+
+export interface Testimonial {
+  id: string;
+  name: string;
+  role: string;
+  content: string;
+  rating: number;
+  avatar?: string;
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  userId?: string;
+  productId?: string;
+}
+
+export interface PaymentResponse {
+  success: boolean;
+  status: 'approved' | 'pending' | 'rejected' | 'in_process';
+  status_detail: string;
+  payment_id: string;
+  order_status: string;
+  error?: string;
+  details?: any;
+}
