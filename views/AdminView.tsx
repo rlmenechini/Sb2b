@@ -129,6 +129,18 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [showToken, setShowToken] = useState(false);
   const [tempLogistics, setTempLogistics] = useState<LogisticsConfig>(logisticsConfig);
 
+  // Estados para Regras Globais
+  const [tempRules, setTempRules] = useState(rules);
+  const [affiliateRateStr, setAffiliateRateStr] = useState((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
+  const [managerRateStr, setManagerRateStr] = useState((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+
+  // Sincronizar tempRules se as props mudarem
+  React.useEffect(() => {
+    setTempRules(rules);
+    setAffiliateRateStr((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
+    setManagerRateStr((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+  }, [rules]);
+
   // Estados para Config Mercado Pago
   const [showMpToken, setShowMpToken] = useState(false);
   const [tempPayment, setTempPayment] = useState<PaymentConfig>(paymentConfig);
@@ -136,6 +148,74 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   const formatCurrency = (value: number) => {
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  // --- MÁSCARAS E UTILITÁRIOS ---
+  const maskCPF = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length > 11) v = v.substring(0, 11);
+    v = v.replace(/(\d{3})(\d)/, "$1.$2");
+    v = v.replace(/(\d{3})(\d)/, "$1.$2");
+    v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+    return v;
+  };
+
+  const maskRG = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length > 9) v = v.substring(0, 9);
+    v = v.replace(/(\d{2})(\d)/, "$1.$2");
+    v = v.replace(/(\d{3})(\d)/, "$1.$2");
+    v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+    return v;
+  };
+
+  const maskPhone = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length > 11) v = v.substring(0, 11);
+    v = v.replace(/^(\d{2})(\d)/g, "($1) $2");
+    v = v.replace(/(\d{5})(\d)/, "$1-$2");
+    return v;
+  };
+
+  const maskCEP = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length > 8) v = v.substring(0, 8);
+    v = v.replace(/(\d{5})(\d)/, "$1-$2");
+    return v;
+  };
+
+  const handleCEPChange = async (cep: string) => {
+    const masked = maskCEP(cep);
+    const raw = cep.replace(/\D/g, "");
+
+    // Atualiza o estado do formulário com o CEP mascarado
+    setUserForm(prev => ({
+      ...prev,
+      address: { ...prev.address!, zipCode: masked }
+    }));
+
+    // Se tiver 8 dígitos, busca o endereço
+    if (raw.length === 8) {
+      try {
+        const response = await fetch(`https://viacep.com.br/ws/${raw}/json/`);
+        const data = await response.json();
+
+        if (!data.erro) {
+          setUserForm(prev => ({
+            ...prev,
+            address: {
+              ...prev.address!,
+              street: data.logradouro || prev.address?.street || '',
+              neighborhood: data.bairro || prev.address?.neighborhood || '',
+              city: data.localidade || prev.address?.city || '',
+              state: data.uf || prev.address?.state || ''
+            }
+          }));
+        }
+      } catch (error) {
+        console.error("Erro ao buscar CEP:", error);
+      }
+    }
   };
 
   const handleGenerateLabel = async (orderId: string) => {
@@ -369,12 +449,19 @@ const AdminView: React.FC<AdminViewProps> = ({
   };
 
   // Funções de Usuário
-  const handleUserSubmit = (e: React.FormEvent) => {
+  const handleUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Verificação de CPF Duplicado
+    // Verificação de CPF Duplicado e Sanitização
     const sanitize = (s: string) => s.replace(/\D/g, '');
     const sanitizedCpf = sanitize(userForm.cpf || '');
+    const sanitizedRg = sanitize(userForm.rg || '');
+    const sanitizedPhone = sanitize(userForm.phone || '');
+    const sanitizedZip = sanitize(userForm.address?.zipCode || '');
+    const sanitizedPix = userForm.bankAccount?.pixKey?.includes('@')
+      ? userForm.bankAccount.pixKey // Se for email, não sanitiza removendo \D
+      : sanitize(userForm.bankAccount?.pixKey || '');
+
     const duplicate = users.find(u => u.id !== editingUser?.id && sanitize(u.cpf || '') === sanitizedCpf);
 
     if (sanitizedCpf && duplicate) {
@@ -382,21 +469,39 @@ const AdminView: React.FC<AdminViewProps> = ({
       return;
     }
 
-    const userData = { ...userForm };
+    // Criar uma cópia sanitizada para salvar
+    const { password: currentPasswordInForm, ...userFormData } = userForm;
+    const userData: Partial<User> = {
+      ...userFormData,
+      cpf: sanitizedCpf,
+      rg: sanitizedRg,
+      phone: sanitizedPhone,
+      address: userForm.address ? {
+        ...userForm.address,
+        zipCode: sanitizedZip
+      } : undefined,
+      bankAccount: userForm.bankAccount ? {
+        ...userForm.bankAccount,
+        pixKey: sanitizedPix
+      } : undefined
+    };
 
     // Regra de Negócio: Se o usuário é promovido a GESTOR, ele não deve ter um gestor associado.
-    // Isso evita que o antigo gestor receba comissões sobre as vendas deste novo gestor.
     if (userData.role === UserRole.MANAGER) {
       userData.managerId = '';
     }
 
     if (editingUser) {
-      onUpdateUser(editingUser.id, userData);
-      alert('Usuário atualizado!');
+      try {
+        await onUpdateUser(editingUser.id, userData);
+        setShowUserForm(false);
+        setEditingUser(null);
+        setUserFormTab('ident');
+      } catch (err) {
+        // O erro já é alertado no App.tsx
+        console.error('Falha ao atualizar:', err);
+      }
     } else {
-      // Para novos usuários criados manualmente pelo Admin:
-      // 1. Se não definir senha, usamos a padrão 'Onbio123'
-      // 2. Forçamos o reset de senha no primeiro login
       const finalUser: User = {
         ...userData as User,
         id: `u_${Date.now()}`,
@@ -405,12 +510,15 @@ const AdminView: React.FC<AdminViewProps> = ({
         mustResetPassword: true
       };
 
-      onAddUser(finalUser);
-      alert(`Novo usuário cadastrado! Senha inicial: ${finalUser.password}`);
+      try {
+        await onAddUser(finalUser);
+        setShowUserForm(false);
+        setEditingUser(null);
+        setUserFormTab('ident');
+      } catch (err) {
+        console.error('Falha ao adicionar:', err);
+      }
     }
-    setShowUserForm(false);
-    setEditingUser(null);
-    setUserFormTab('ident');
   };
 
   // Funções de Produto
@@ -1217,18 +1325,24 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <div className="grid grid-cols-2 gap-4">
                               <div className="space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF *</label>
-                                <input required value={userForm.cpf} onChange={e => setUserForm({ ...userForm, cpf: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                                <input required value={userForm.cpf} onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })} placeholder="000.000.000-00" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                               </div>
+                              <div className="space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">RG</label>
+                                <input value={userForm.rg} onChange={e => setUserForm({ ...userForm, rg: maskRG(e.target.value) })} placeholder="00.000.000-0" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
                               <div className="space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
                                 <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none cursor-pointer">
                                   {Object.values(UserRole).map(r => <option key={r} value={r}>{r}</option>)}
                                 </select>
                               </div>
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">TEL / WHATSAPP</label>
-                              <input value={userForm.phone} onChange={e => setUserForm({ ...userForm, phone: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              <div className="space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">TEL / WHATSAPP</label>
+                                <input value={userForm.phone} onChange={e => setUserForm({ ...userForm, phone: maskPhone(e.target.value) })} placeholder="(00) 00000-0000" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              </div>
                             </div>
                             {editingUser && (
                               <div className="space-y-2">
@@ -1272,13 +1386,17 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                       {userFormTab === 'address' && (
                         <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                            <div className="col-span-2 grid grid-cols-3 gap-4">
-                              <div className="col-span-2 space-y-2">
+                          <div className="space-y-6">
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CEP *</label>
+                              <input value={userForm.address?.zipCode} onChange={e => handleCEPChange(e.target.value)} placeholder="00000-000" className="w-full bg-slate-50 border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none transition-all focus:bg-white" />
+                            </div>
+                            <div className="grid grid-cols-12 gap-4">
+                              <div className="col-span-12 md:col-span-9 space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">RUA/AV *</label>
                                 <input value={userForm.address?.street} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                               </div>
-                              <div className="space-y-2">
+                              <div className="col-span-12 md:col-span-3 space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nº *</label>
                                 <input value={userForm.address?.number} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, number: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                               </div>
@@ -1287,17 +1405,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">BAIRRO</label>
                               <input value={userForm.address?.neighborhood} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, neighborhood: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                             </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CEP *</label>
-                              <input value={userForm.address?.zipCode} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, zipCode: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CIDADE *</label>
-                              <input value={userForm.address?.city} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, city: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">ESTADO (UF) *</label>
-                              <input maxLength={2} value={userForm.address?.state} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, state: e.target.value.toUpperCase() } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-black text-center outline-none" />
+                            <div className="grid grid-cols-12 gap-4">
+                              <div className="col-span-12 md:col-span-9 space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CIDADE *</label>
+                                <input value={userForm.address?.city} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, city: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              </div>
+                              <div className="col-span-12 md:col-span-3 space-y-2">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">ESTADO (UF) *</label>
+                                <input maxLength={2} value={userForm.address?.state} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, state: e.target.value.toUpperCase() } })} placeholder="UF" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-black text-center outline-none" />
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -1594,6 +1710,100 @@ const AdminView: React.FC<AdminViewProps> = ({
             </div>
           )}
 
+
+
+
+          {activeTab === 'withdrawals' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Solicitações de Saque</h3>
+                  <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Gestão de pagamentos aos parceiros</p>
+                </div>
+                <div className="bg-emerald-50 text-emerald-600 px-6 py-2 rounded-xl font-black text-xs uppercase tracking-widest">
+                  {withdrawalRequests.filter(r => r.status === 'PENDING').length} Pendentes
+                </div>
+              </div>
+
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr>
+                      <th className="px-8 py-5">Solicitante</th>
+                      <th className="px-8 py-5">Valor</th>
+                      <th className="px-8 py-5">Dados Bancários / PIX</th>
+                      <th className="px-8 py-5">Data</th>
+                      <th className="px-8 py-5 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {withdrawalRequests.map(req => {
+                      const user = users.find(u => u.id === req.userId);
+                      return (
+                        <tr key={req.id} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-8 py-5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center font-black text-slate-500 text-xs">
+                                {user?.name.charAt(0) || '?'}
+                              </div>
+                              <div>
+                                <p className="font-black text-slate-900 leading-none mb-1">{user?.name || '---'}</p>
+                                <p className="text-[9px] font-bold text-slate-400 uppercase">{user?.email}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-8 py-5">
+                            <p className="font-black text-emerald-600 text-lg">R$ {formatCurrency(req.amount)}</p>
+                          </td>
+                          <td className="px-8 py-5">
+                            <div className="text-xs text-slate-600 space-y-1">
+                              <p className="font-bold flex items-center gap-1"><img src="https://icongr.am/fontawesome/bank.svg?size=12&color=64748b" /> {req.bankInfo.bankName}</p>
+                              <p>PIX: <span className="font-mono bg-slate-100 px-1 rounded">{req.bankInfo.pixKey}</span></p>
+                            </div>
+                          </td>
+                          <td className="px-8 py-5">
+                            <p className="text-[10px] font-bold text-slate-500 uppercase">{new Date(req.createdAt).toLocaleDateString()}</p>
+                          </td>
+                          <td className="px-8 py-5 text-right">
+                            {req.status === 'PENDING' ? (
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  onClick={() => onApproveWithdrawal(req.id)}
+                                  className="p-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 hover:scale-105 transition-all"
+                                  title="Marcar como Pago"
+                                >
+                                  <CheckCircle size={18} />
+                                </button>
+                                <button
+                                  onClick={() => onRejectWithdrawal(req.id)}
+                                  className="p-2 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 hover:scale-105 transition-all"
+                                  title="Rejeitar Saque"
+                                >
+                                  <XCircle size={18} />
+                                </button>
+                              </div>
+                            ) : (
+                              <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                                }`}>
+                                {req.status === 'APPROVED' ? 'Pago' : 'Rejeitado'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {withdrawalRequests.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-8 py-10 text-center text-slate-400 italic">Nenhuma solicitação de saque.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+
           {activeTab === 'config' && (
             <div className="space-y-8">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -1602,18 +1812,63 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <div className="space-y-6">
                     <div>
                       <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Afiliado (%)</label>
-                      <input type="number" step="0.1" value={rules.AFFILIATE_FIXED_PERCENTAGE * 100} onChange={e => onUpdateRules({ ...rules, AFFILIATE_FIXED_PERCENTAGE: parseFloat(e.target.value) / 100 })} className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all" />
+                      <input
+                        type="text"
+                        value={affiliateRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setAffiliateRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, AFFILIATE_FIXED_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                      />
                       <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Percentual fixo pago ao afiliado vendedor</p>
                     </div>
                     <div>
                       <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Base Gestor (%)</label>
-                      <input type="number" step="0.1" value={rules.MANAGER_BASE_PERCENTAGE * 100} onChange={e => onUpdateRules({ ...rules, MANAGER_BASE_PERCENTAGE: parseFloat(e.target.value) / 100 })} className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all" />
+                      <input
+                        type="text"
+                        value={managerRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setManagerRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, MANAGER_BASE_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                      />
                       <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Valor fixo + bônus de nível variável</p>
                     </div>
                     <div>
                       <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Período de Liberação (Dias)</label>
-                      <input type="number" value={rules.RELEASE_DAYS} onChange={e => onUpdateRules({ ...rules, RELEASE_DAYS: parseInt(e.target.value) })} className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all" />
+                      <input
+                        type="number"
+                        value={tempRules.RELEASE_DAYS}
+                        onChange={e => setTempRules({ ...tempRules, RELEASE_DAYS: parseInt(e.target.value) || 0 })}
+                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                      />
                     </div>
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Prazo para Pagamento Automático (Dias)</label>
+                      <input
+                        type="number"
+                        value={globalPaymentDays}
+                        onChange={e => onUpdateGlobalPaymentDays(parseInt(e.target.value) || 0)}
+                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Tempo para processar o saque após liberação</p>
+                    </div>
+                    <button
+                      onClick={() => onUpdateRules(tempRules)}
+                      className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-3"
+                    >
+                      <Save size={18} /> Salvar Regras
+                    </button>
                   </div>
                 </div>
 
@@ -1906,8 +2161,8 @@ const AdminView: React.FC<AdminViewProps> = ({
             </div>
           )}
         </div>
-      </main>
-    </div>
+      </main >
+    </div >
   );
 };
 

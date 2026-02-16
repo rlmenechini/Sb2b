@@ -9,7 +9,7 @@ import {
   Calendar, Mail, Users, ChevronRight, Hash, ReceiptText,
   Search, Filter, ArrowDownRight, Tag, BarChart as BarChartIcon, Info, Save, X, Edit,
   TrendingDown, Check, UserPlus, Phone, Briefcase, Link2, Copy, AlertCircle, Banknote, Wallet,
-  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight
+  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
@@ -27,11 +27,12 @@ interface DashboardViewProps {
   team?: User[];
   tiers?: CommissionTier[];
   rules?: any;
+  onDeleteUser?: (userId: string) => void;
 }
 
 const DashboardView: React.FC<DashboardViewProps> = ({
   user, orders, commissions, allUsers, onUpdateProfile, onRequestAffiliate,
-  onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules
+  onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'profile' | 'team' | 'withdrawals'>('overview');
   const [searchTerm, setSearchTerm] = useState('');
@@ -51,12 +52,46 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [showAddAffiliateModal, setShowAddAffiliateModal] = useState(false);
   const [affiliateFormTab, setAffiliateFormTab] = useState<'ident' | 'address' | 'bank'>('ident');
   const [affiliateForm, setAffiliateForm] = useState<Partial<User>>({
-    name: '', email: '', cpf: '', phone: '',
+    name: '', email: '', cpf: '', rg: '', phone: '', birthDate: '', gender: '',
     address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' },
     bankAccount: { bankName: '', agency: '', account: '', pixKey: '' }
   });
 
   const MINIMUM_WITHDRAWAL = 100.00;
+
+  // --- MÁSCARAS ---
+  const maskCPF = (v: string) => v.replace(/\D/g, '').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 14);
+  const maskRG = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 12);
+  const maskPhone = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 15);
+  const maskCEP = (v: string) => v.replace(/\D/g, '').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 9);
+  const maskDate = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1/$2').replace(/(\d{2})(\d)/, '$1/$2').slice(0, 10);
+
+  const handleCEPChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = maskCEP(e.target.value);
+    setAffiliateForm(prev => ({ ...prev, address: { ...prev.address!, zipCode: val } }));
+
+    const cleanCEP = val.replace(/\D/g, '');
+    if (cleanCEP.length === 8) {
+      try {
+        const response = await fetch(`https://viacep.com.br/ws/${cleanCEP}/json/`);
+        const data = await response.json();
+        if (!data.erro) {
+          setAffiliateForm(prev => ({
+            ...prev,
+            address: {
+              ...prev.address!,
+              street: data.logradouro,
+              neighborhood: data.bairro,
+              city: data.localidade,
+              state: data.uf
+            }
+          }));
+        }
+      } catch (err) {
+        console.warn('Erro ao buscar CEP:', err);
+      }
+    }
+  };
 
   const formatCurrency = (value: number) => {
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -112,16 +147,32 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
     const actualPending = pendingCommissions.filter(c => new Date(c.releaseDate) > today).reduce((acc, c) => acc + c.amount, 0);
 
-    // Volume direto (vendas próprias do gestor)
+    // Volume direto (vendas próprias do gestor) - MÊS ATUAL
+    const currentMonth = today.getMonth();
+    const currentYear = today.getFullYear();
+
     const directOrderIds = new Set(myCommissions.filter(c => c.type === 'DIRECT').map(c => c.orderId));
     const totalSalesVolume = orders
-      .filter(o => directOrderIds.has(o.id) && o.status === OrderStatus.APPROVED)
+      .filter(o => {
+        const orderDate = new Date(o.createdAt);
+        return directOrderIds.has(o.id) &&
+          o.status === OrderStatus.APPROVED &&
+          orderDate.getMonth() === currentMonth &&
+          orderDate.getFullYear() === currentYear;
+      })
       .reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
 
-    // Volume da equipe (vendas dos afiliados vinculados) - APENAS APROVADOS
+    // Volume da equipe (vendas dos afiliados vinculados) - APENAS APROVADOS E MÊS ATUAL
     const teamMemberIds = new Set(team.map(m => m.id));
     const teamTotalVolume = orders
-      .filter(o => o.affiliateId && teamMemberIds.has(o.affiliateId) && o.status === OrderStatus.APPROVED)
+      .filter(o => {
+        const orderDate = new Date(o.createdAt);
+        return o.affiliateId &&
+          teamMemberIds.has(o.affiliateId) &&
+          o.status === OrderStatus.APPROVED &&
+          orderDate.getMonth() === currentMonth &&
+          orderDate.getFullYear() === currentYear;
+      })
       .reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
 
     const myWithdrawals = withdrawalRequests.filter(w => w.userId === user.id);
@@ -219,7 +270,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   const mySalesHistory = useMemo(() => {
     return commissions
-      .filter(c => c.userId === user.id && c.type === 'DIRECT')
+      .filter(c => c.userId === user.id)
       .map(comm => ({
         commission: comm,
         order: orders.find(o => o.id === comm.orderId),
@@ -330,11 +381,19 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF *</label>
-                      <input required value={affiliateForm.cpf} onChange={e => setAffiliateForm({ ...affiliateForm, cpf: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                      <input required value={affiliateForm.cpf} onChange={e => setAffiliateForm({ ...affiliateForm, cpf: maskCPF(e.target.value) })} maxLength={14} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">RG</label>
+                      <input value={affiliateForm.rg} onChange={e => setAffiliateForm({ ...affiliateForm, rg: maskRG(e.target.value) })} maxLength={12} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Data Nascimento</label>
+                      <input type="date" value={affiliateForm.birthDate} onChange={e => setAffiliateForm({ ...affiliateForm, birthDate: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">WhatsApp / Contato *</label>
-                      <input required value={affiliateForm.phone} onChange={e => setAffiliateForm({ ...affiliateForm, phone: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                      <input required value={affiliateForm.phone} onChange={e => setAffiliateForm({ ...affiliateForm, phone: maskPhone(e.target.value) })} maxLength={15} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                   </div>
                 </div>
@@ -355,7 +414,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CEP *</label>
-                      <input required value={affiliateForm.address?.zipCode} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, zipCode: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                      <input required value={affiliateForm.address?.zipCode} onChange={handleCEPChange} maxLength={9} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Cidade / UF *</label>
@@ -433,7 +492,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
               <TrendingUp className="text-blue-600 mb-4" size={24} />
-              <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest">Seu Volume Direto</p>
+              <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest">Seu Volume Direto (Mês Atual)</p>
               <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.totalSalesVolume)}</h3>
             </div>
             <div className="bg-[#002b5c] p-8 rounded-[2.5rem] text-white shadow-xl relative group overflow-hidden">
@@ -611,7 +670,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-8 py-5">
                         <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
-                        <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
+                        <div className="flex items-center gap-2 mt-1">
+                          <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
+                          {item.commission.type === 'INDIRECT' ? (
+                            <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100">Equipe</span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold uppercase tracking-wider border border-slate-100">Própria</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-8 py-5 font-black text-slate-700">R$ {formatCurrency(item.order?.total || 0)}</td>
                       <td className="px-8 py-5 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
@@ -682,7 +748,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex justify-between items-center">
                   <div className="flex items-center gap-2">
                     <Target className="text-[#002b5c]" size={20} />
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Meta de Vendas da Equipe (Mês)</p>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Meta de Vendas da Equipe (Mês Atual)</p>
                   </div>
                   {isEditingGoal ? (
                     <div className="flex items-center gap-2">
@@ -761,8 +827,17 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           <div className="bg-slate-100 px-3 py-1 rounded-lg w-fit text-[10px] font-mono font-black text-slate-600 uppercase tracking-widest">#{member.affiliateCode}</div>
                         </td>
                         <td className="px-8 py-5 text-xs font-bold text-slate-500">{new Date(member.joinedAt).toLocaleDateString('pt-BR')}</td>
-                        <td className="px-8 py-5 text-right">
+                        <td className="px-8 py-5 text-right flex items-center justify-end gap-4">
                           <p className="text-base font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(getMemberVolume(member.id))}</p>
+                          {onDeleteUser && (user.role === UserRole.MANAGER || user.role === UserRole.ADMIN) && (
+                            <button
+                              onClick={() => onDeleteUser(member.id)}
+                              className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm"
+                              title="Excluir Usuário"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))

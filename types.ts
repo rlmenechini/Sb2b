@@ -88,6 +88,7 @@ export interface User {
   id: string;
   name: string;
   email: string;
+  auth_id?: string;
   password?: string;
   mustResetPassword?: boolean;
   role: UserRole;

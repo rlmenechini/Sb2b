@@ -1,24 +1,36 @@
 
 import React, { useState } from 'react';
-import { Product } from '../types';
-import { 
-  Plus, Minus, ShoppingBag, ArrowLeft, ShieldCheck, 
-  Star, ChevronDown, ChevronUp, QrCode, CreditCard, 
-  MessageSquare, ChevronRight, ChevronLeft, User as UserIcon
+import { Product, User, Testimonial } from '../types';
+import {
+  Plus, Minus, ShoppingBag, ArrowLeft, ShieldCheck,
+  Star, ChevronDown, ChevronUp, QrCode, CreditCard,
+  MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send
 } from 'lucide-react';
 
 interface ProductDetailViewProps {
   product: Product;
   onAddToCart: (p: Product, qty: number, variation?: string, size?: string) => void;
   onBack: () => void;
+  currentUser: User | null;
+  testimonials: Testimonial[];
+  onAddTestimonial: (t: Testimonial) => void;
 }
 
-const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToCart, onBack }) => {
+const ProductDetailView: React.FC<ProductDetailViewProps> = ({
+  product, onAddToCart, onBack, currentUser, testimonials, onAddTestimonial
+}) => {
   const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState(product.sizes?.[0] || '');
   const [mainImage, setMainImage] = useState(product.images[0]);
   const [openSection, setOpenSection] = useState<'desc' | 'eval' | null>('desc');
-  
+
+  // Review form state
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const productReviews = testimonials.filter(t => t.productId === product.id && t.status === 'APPROVED');
+
   const formatCurrency = (value: number) => {
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
@@ -44,6 +56,35 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
     }
   };
 
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !comment) return;
+
+    setIsSubmitting(true);
+    try {
+      const newReview: Testimonial = {
+        id: `rev_${Date.now()}`,
+        name: currentUser.name,
+        role: currentUser.role === 'CUSTOMER' ? 'Cliente' : 'Afiliado',
+        content: comment,
+        rating: rating,
+        avatar: undefined,
+        status: 'PENDING',
+        userId: currentUser.id,
+        productId: product.id
+      };
+
+      await onAddTestimonial(newReview);
+      alert('Avaliação enviada com sucesso! Ela será exibida após aprovação do administrador.');
+      setComment('');
+      setRating(5);
+    } catch (err) {
+      alert('Erro ao enviar avaliação.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto pb-20 animate-in fade-in">
       {/* Breadcrumb simulado conforme imagem */}
@@ -56,7 +97,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
       </nav>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
-        
+
         {/* COLUNA 1: Galeria Vertical */}
         <div className="lg:col-span-1 hidden lg:flex flex-col gap-4 items-center">
           <button className="text-slate-300 hover:text-slate-600 transition-colors">
@@ -64,9 +105,9 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
           </button>
           <div className="flex flex-col gap-3">
             {product.images.map((img, i) => (
-              <button 
-                key={i} 
-                onClick={() => setMainImage(img)} 
+              <button
+                key={i}
+                onClick={() => setMainImage(img)}
                 className={`w-20 h-20 rounded-lg overflow-hidden border-2 transition-all p-1 bg-white flex items-center justify-center ${mainImage === img ? 'border-[#002b5c]' : 'border-slate-100'}`}
               >
                 <img src={img} className="w-full h-full object-contain" />
@@ -81,19 +122,19 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
         {/* COLUNA 2: Imagem Principal */}
         <div className="lg:col-span-5">
           <div className="bg-white rounded-[1.5rem] border border-slate-50 overflow-hidden aspect-square flex items-center justify-center p-12">
-            <img 
-              key={mainImage} 
-              src={mainImage} 
-              alt={product.name} 
-              className="w-full h-full object-contain animate-in fade-in duration-500" 
+            <img
+              key={mainImage}
+              src={mainImage}
+              alt={product.name}
+              className="w-full h-full object-contain animate-in fade-in duration-500"
             />
           </div>
           {/* Thumbnails para mobile */}
           <div className="flex lg:hidden gap-3 mt-4 overflow-x-auto pb-2">
-             {product.images.map((img, i) => (
-              <button 
-                key={i} 
-                onClick={() => setMainImage(img)} 
+            {product.images.map((img, i) => (
+              <button
+                key={i}
+                onClick={() => setMainImage(img)}
                 className={`w-16 h-16 rounded-lg overflow-hidden border-2 shrink-0 p-1 bg-white ${mainImage === img ? 'border-[#002b5c]' : 'border-slate-100'}`}
               >
                 <img src={img} className="w-full h-full object-contain" />
@@ -104,14 +145,14 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
 
         {/* COLUNA 3: Informações */}
         <div className="lg:col-span-6 flex flex-col space-y-8">
-          
+
           <div className="space-y-4">
             <div className="bg-amber-100/50 text-amber-600 px-3 py-1 rounded text-[9px] font-black uppercase tracking-widest w-fit flex items-center gap-1">
               <Star size={10} fill="currentColor" /> Best Seller
             </div>
-            
+
             <h1 className="text-4xl font-black text-slate-900 tracking-tight leading-tight uppercase italic">{product.name}</h1>
-            
+
             <div className="space-y-1 text-[11px] font-bold uppercase tracking-tight">
               <p className="text-slate-400">Marca: <span className="text-[#002b5c] font-black">ONBIO INDÚSTRIA LTDA</span></p>
               <p className="text-slate-400">Disponibilidade: <span className="text-emerald-500 font-black">IMEDIATA</span></p>
@@ -119,10 +160,22 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
             </div>
 
             <div className="flex items-center gap-4 pt-1">
-               <div className="flex gap-0.5">
-                  {[...Array(5)].map((_, i) => <Star key={i} size={14} className="text-slate-200" />)}
-               </div>
-               <button className="text-blue-500 text-[11px] font-bold hover:underline">0 Opiniões</button>
+              <div className="flex gap-0.5">
+                {[...Array(5)].map((_, i) => (
+                  <Star
+                    key={i}
+                    size={14}
+                    className={i < (productReviews.reduce((acc, r) => acc + r.rating, 0) / productReviews.length || 0) ? "text-amber-400" : "text-slate-200"}
+                    fill={i < (productReviews.reduce((acc, r) => acc + r.rating, 0) / productReviews.length || 0) ? "currentColor" : "none"}
+                  />
+                ))}
+              </div>
+              <button
+                onClick={() => setOpenSection('eval')}
+                className="text-blue-500 text-[11px] font-bold hover:underline"
+              >
+                {productReviews.length} {productReviews.length === 1 ? 'Opinião' : 'Opiniões'}
+              </button>
             </div>
           </div>
 
@@ -132,8 +185,8 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
             </p>
             <div className="flex flex-wrap gap-2">
               {product.sizes?.map((size) => (
-                <button 
-                  key={size} 
+                <button
+                  key={size}
                   onClick={() => { setSelectedSize(size); setQuantity(1); }}
                   className={`px-6 py-2.5 rounded-lg text-xs font-black transition-all border ${selectedSize === size ? 'bg-[#002b5c] text-white border-[#002b5c]' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}
                 >
@@ -146,8 +199,8 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
           <div className="space-y-2">
             <p className="text-4xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
             <div className="flex items-center gap-2 text-emerald-600">
-               <QrCode size={18} />
-               <p className="text-sm font-black uppercase tracking-tight">R$ {formatCurrency(currentPrice)} <span className="font-medium text-xs">no pix</span></p>
+              <QrCode size={18} />
+              <p className="text-sm font-black uppercase tracking-tight">R$ {formatCurrency(currentPrice)} <span className="font-medium text-xs">no pix</span></p>
             </div>
             <p className="text-slate-400 text-[11px] font-bold uppercase">ou 6x de R$ {installments} Sem juros</p>
           </div>
@@ -157,7 +210,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
               <button onClick={() => setQuantity(prev => Math.max(1, prev - 1))} className="w-12 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-r border-slate-100 transition-colors">
                 <Minus size={16} />
               </button>
-              <input 
+              <input
                 type="number"
                 min="1"
                 value={quantity}
@@ -168,8 +221,8 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
                 <Plus size={16} />
               </button>
             </div>
-            
-            <button 
+
+            <button
               onClick={() => { onAddToCart(product, quantity, '', selectedSize); alert('Item adicionado!'); }}
               className="flex-1 bg-[#00a859] hover:bg-[#008f4b] text-white h-14 rounded-lg font-black text-lg uppercase tracking-widest transition-all shadow-lg active:scale-[0.98] flex items-center justify-center gap-3"
             >
@@ -179,10 +232,10 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
 
           {/* ACORDEÕES CONFORME IMAGEM */}
           <div className="pt-10 space-y-2">
-            
+
             {/* DESCRIÇÃO GERAL */}
             <div className="border-b border-slate-100">
-              <button 
+              <button
                 onClick={() => setOpenSection(openSection === 'desc' ? null : 'desc')}
                 className="w-full flex items-center justify-between py-4 text-[11px] font-black uppercase text-slate-900 tracking-widest group"
               >
@@ -199,30 +252,104 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product, onAddToC
 
             {/* AVALIAÇÕES */}
             <div className="border-b border-slate-100">
-              <button 
+              <button
                 onClick={() => setOpenSection(openSection === 'eval' ? null : 'eval')}
                 className="w-full flex items-center justify-between py-4 text-[11px] font-black uppercase text-slate-900 tracking-widest"
               >
-                Avaliações (0) {openSection === 'eval' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                Avaliações ({productReviews.length}) {openSection === 'eval' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {openSection === 'eval' && (
-                <div className="pb-10 pt-4 animate-in slide-in-from-top-2 duration-300">
-                   <div className="bg-blue-50/50 rounded-2xl p-8 border border-blue-100/50 text-center relative overflow-hidden">
+                <div className="pb-10 pt-4 animate-in slide-in-from-top-2 duration-300 space-y-8">
+
+                  {/* Form de Avaliação */}
+                  {currentUser ? (
+                    <div className="bg-slate-50 rounded-2xl p-6 border border-slate-100">
+                      <h4 className="text-[11px] font-black uppercase text-slate-900 mb-4 tracking-tight">Avaliar este produto</h4>
+                      <form onSubmit={handleSubmitReview} className="space-y-4">
+                        <div className="flex items-center gap-2">
+                          {[...Array(5)].map((_, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => setRating(i + 1)}
+                              className="transition-transform hover:scale-110"
+                            >
+                              <Star
+                                size={20}
+                                className={i < rating ? "text-amber-400" : "text-slate-200"}
+                                fill={i < rating ? "currentColor" : "none"}
+                              />
+                            </button>
+                          ))}
+                          <span className="text-[10px] font-bold text-slate-400 ml-2 uppercase">{rating} estrelas</span>
+                        </div>
+                        <textarea
+                          value={comment}
+                          onChange={(e) => setComment(e.target.value)}
+                          placeholder="Conte sua experiência com este produto..."
+                          required
+                          className="w-full bg-white border border-slate-200 rounded-xl p-4 text-xs font-medium text-slate-900 outline-none focus:border-[#002b5c] transition-colors resize-none h-24"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isSubmitting}
+                          className="w-full bg-[#002b5c] text-white h-12 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:brightness-110 disabled:opacity-50 transition-all"
+                        >
+                          <Send size={14} /> {isSubmitting ? 'Enviando...' : 'Publicar Avaliação'}
+                        </button>
+                      </form>
+                    </div>
+                  ) : (
+                    <div className="bg-blue-50/50 rounded-2xl p-8 border border-blue-100/50 text-center relative overflow-hidden">
                       <div className="relative z-10 flex flex-col items-center">
-                         <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm mb-4">
-                            <UserIcon size={20} className="text-blue-500" />
-                         </div>
-                         <p className="text-blue-700 font-black text-sm mb-1 uppercase tracking-tight">Faça login para avaliar este produto</p>
-                         <p className="text-blue-500 font-black text-[10px] uppercase tracking-widest">Queremos saber sua experiência!</p>
+                        <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm mb-4">
+                          <UserIcon size={20} className="text-blue-500" />
+                        </div>
+                        <p className="text-blue-700 font-black text-sm mb-1 uppercase tracking-tight">Faça login para avaliar este produto</p>
+                        <p className="text-blue-500 font-black text-[10px] uppercase tracking-widest">Queremos saber sua experiência!</p>
                       </div>
                       <div className="absolute -bottom-6 -right-6 text-slate-200/40 pointer-events-none">
                         <MessageSquare size={120} />
                       </div>
-                   </div>
-                   <div className="mt-10 flex flex-col items-center justify-center text-slate-300">
-                      <MessageSquare size={40} strokeWidth={1} className="mb-4 opacity-50" />
-                      <p className="text-[10px] font-black uppercase tracking-widest">Nenhuma avaliação publicada ainda.</p>
-                   </div>
+                    </div>
+                  )}
+
+                  {/* Listagem de Avaliações */}
+                  <div className="space-y-6">
+                    {productReviews.length > 0 ? (
+                      productReviews.map((rev) => (
+                        <div key={rev.id} className="border-b border-slate-50 pb-6 last:border-0">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 bg-slate-100 text-[#002b5c] rounded-full flex items-center justify-center text-[10px] font-black uppercase">
+                                {rev.name.charAt(0)}
+                              </div>
+                              <div>
+                                <p className="text-xs font-black text-slate-900 leading-none">{rev.name}</p>
+                                <div className="flex gap-0.5 mt-1">
+                                  {[...Array(5)].map((_, i) => (
+                                    <Star
+                                      key={i}
+                                      size={10}
+                                      className={i < rev.rating ? "text-amber-400" : "text-slate-200"}
+                                      fill={i < rev.rating ? "currentColor" : "none"}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Verificado</span>
+                          </div>
+                          <p className="text-xs text-slate-600 font-medium leading-relaxed italic">"{rev.content}"</p>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-slate-300 py-4">
+                        <MessageSquare size={40} strokeWidth={1} className="mb-4 opacity-50" />
+                        <p className="text-[10px] font-black uppercase tracking-widest">Nenhuma avaliação publicada ainda.</p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

@@ -1,26 +1,54 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { User, UserRole, Product, CartItem, Order, OrderStatus, Commission, Category, CommissionTier, SiteCustomization, Coupon, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig } from './types';
-import { PRODUCTS, MOCK_USERS, MOCK_ORDERS, COMMISSION_RULES, CATEGORIES, INITIAL_TIERS, MOCK_TESTIMONIALS } from './constants';
+// Mock data imports removed
+
 import StoreView from './views/StoreView';
-import DashboardView from './views/DashboardView';
-import AdminView from './views/AdminView';
+// OTIMIZAÇÃO: Lazy loading de views pesadas (code splitting)
+const DashboardView = lazy(() => import('./views/DashboardView'));
+const AdminView = lazy(() => import('./views/AdminView'));
+const CustomerDashboardView = lazy(() => import('./views/CustomerDashboardView'));
 import CheckoutView from './views/CheckoutView';
 import ProductDetailView from './views/ProductDetailView';
-import CustomerDashboardView from './views/CustomerDashboardView';
 import LoginView from './views/LoginView';
 import AboutView from './views/AboutView';
 import SecurityView from './views/SecurityView';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import SupabaseConnectionTest from './src/SupabaseConnectionTest';
+import { createClient } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { hashPassword } from './src/lib/auth';
 import { sendOrderConfirmationEmail } from './src/services/email';
 
 const App: React.FC = () => {
+  console.log('[App] v1.1.0 - Inicializando (Optimized Load)');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [users, setUsers] = useState<User[]>(MOCK_USERS);
+  const [users, setUsers] = useState<User[]>([]);
+
+  // Helper para formatar dados do usuário vindos do banco para o estado da UI
+  const formatUserData = (userData: any): User => {
+    return {
+      id: userData.id,
+      name: userData.name,
+      email: userData.email,
+      role: userData.role,
+      cpf: userData.cpf,
+      rg: userData.rg,
+      gender: userData.gender,
+      birthDate: userData.birth_date,
+      phone: userData.phone,
+      affiliateCode: userData.affiliate_code,
+      managerId: userData.manager_id,
+      address: userData.address,
+      bankAccount: userData.bank_account,
+      password: userData.password,
+      mustResetPassword: userData.must_reset_password,
+      joinedAt: userData.joined_at,
+      auth_id: userData.auth_id,
+      teamGoal: userData.team_goal ? parseFloat(userData.team_goal) : undefined
+    };
+  };
 
   // Cart com persistência em localStorage
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -35,20 +63,22 @@ const App: React.FC = () => {
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeAffiliate, setActiveAffiliate] = useState<User | null>(null);
-  const [orders, setOrders] = useState<Order[]>(MOCK_ORDERS);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [commissions, setCommissions] = useState<Commission[]>([]);
-  const [categories, setCategories] = useState<Category[]>(CATEGORIES);
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
-  const [rules, setRules] = useState(COMMISSION_RULES);
-  const [tiers, setTiers] = useState<CommissionTier[]>(INITIAL_TIERS);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [rules, setRules] = useState({
+    TYPE: 'PERCENT' as 'PERCENT' | 'FIXED',
+    AFFILIATE_FIXED_PERCENTAGE: 0.10,
+    MANAGER_BASE_PERCENTAGE: 0.02,
+    RELEASE_DAYS: 7
+  });
+  const [tiers, setTiers] = useState<CommissionTier[]>([]);
   const [globalPaymentDays, setGlobalPaymentDays] = useState<number>(7);
-  const [testimonials, setTestimonials] = useState<Testimonial[]>(MOCK_TESTIMONIALS);
+  const [testimonials, setTestimonials] = useState<Testimonial[]>([]);
   const [affiliateRequests, setAffiliateRequests] = useState<AffiliateRequest[]>([]);
   const [withdrawalRequests, setWithdrawalRequests] = useState<WithdrawalRequest[]>([]);
-  const [coupons, setCoupons] = useState<Coupon[]>([
-    { id: 'c1', code: 'BEMVINDO', type: 'PERCENT', value: 0.10, usageCount: 0, minOrderValue: 50 },
-    { id: 'c2', code: 'ONBIO20', type: 'FIXED', value: 20, usageCount: 0, minOrderValue: 100 }
-  ]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
 
   const [logisticsConfig, setLogisticsConfig] = useState<LogisticsConfig>({
     superFreteToken: '',
@@ -80,21 +110,258 @@ const App: React.FC = () => {
 
   // Load data from Supabase on mount
   useEffect(() => {
+    let isMounted = true; // Flag to prevent state updates after unmount
+    let timeoutId: NodeJS.Timeout;
+
     const loadData = async () => {
+      const startTime = performance.now();
+      console.log('[ParallelLoad] Iniciando carregamento crítico...');
+
       try {
-        // Load orders from Supabase
-        const { data: ordersData, error: ordersError } = await supabase
-          .from('orders')
-          .select(`
-            *,
-            order_items (*)
-          `)
-          .order('created_at', { ascending: false });
+        // --- 0. PRE-CHECK AUTH ---
+        const { data: { session: initialSession } } = await supabase.auth.getSession();
 
-        if (ordersError) throw ordersError;
+        // OTIMIZAÇÃO: Tentar carregar produtos e categorias do cache
+        const CACHE_TTL = 60 * 60 * 1000; // 1 hora
+        const CACHE_VERSION = 'v1'; // Increment this to force clear cache
 
-        if (ordersData) {
-          const formattedOrders = ordersData.map((o: any) => ({
+        const cachedProducts = localStorage.getItem('onbio_products_cache');
+        const cachedCategories = localStorage.getItem('onbio_categories_cache');
+        const cacheTimestamp = localStorage.getItem('onbio_cache_timestamp');
+        const cacheVersion = localStorage.getItem('onbio_cache_version');
+
+        const isCacheValid = cacheTimestamp &&
+          (Date.now() - parseInt(cacheTimestamp)) < CACHE_TTL &&
+          cacheVersion === CACHE_VERSION;
+
+        let productsPromise, categoriesPromise;
+
+        if (isCacheValid && cachedProducts && cachedCategories) {
+          try {
+            console.log('[Cache] Tentando usar cache...');
+            const parsedProducts = JSON.parse(cachedProducts);
+            const parsedCategories = JSON.parse(cachedCategories);
+
+            // Validar se são arrays antes de usar
+            if (Array.isArray(parsedProducts) && Array.isArray(parsedCategories) && parsedProducts.length > 0) {
+              console.log('[Cache] Cache válido e íntegro. Usando dados locais.');
+              productsPromise = Promise.resolve({ data: parsedProducts, error: null });
+              categoriesPromise = Promise.resolve({ data: parsedCategories, error: null });
+            } else {
+              throw new Error('Dados do cache incompletos ou vazios');
+            }
+          } catch (cacheErr) {
+            console.warn('[Cache] Erro ao ler cache ou versão antiga, forçando recarga:', cacheErr);
+            // Fallback para DB
+            productsPromise = supabase.from('products').select('*');
+            categoriesPromise = supabase.from('categories').select('*');
+
+            // Limpar TODO cache antigo para evitar problemas
+            localStorage.removeItem('onbio_products_cache');
+            localStorage.removeItem('onbio_categories_cache');
+            localStorage.removeItem('onbio_cache_timestamp');
+            localStorage.removeItem('onbio_cache_version');
+          }
+        } else {
+          console.log('[Cache] Cache inválido, expirado ou versão antiga. Buscando do banco...');
+          // Limpeza preventiva
+          if (!isCacheValid) {
+            localStorage.removeItem('onbio_products_cache');
+            localStorage.removeItem('onbio_categories_cache');
+            localStorage.removeItem('onbio_cache_timestamp');
+          }
+
+          productsPromise = supabase.from('products').select('*');
+          categoriesPromise = supabase.from('categories').select('*');
+        }
+
+        // --- 1. CARREGAMENTO PARALELO (DADOS ESSENCIAIS) ---
+        // OTIMIZAÇÃO: profileRes removido (já é buscado no auth listener)
+        const [
+          productsRes,
+          categoriesRes,
+          customizationRes,
+          settingsRes,
+          tiersRes,
+          logRes,
+          payRes
+        ] = await Promise.all([
+          productsPromise,
+          categoriesPromise,
+          supabase.from('site_customization').select('*').limit(1).maybeSingle(),
+          supabase.from('app_settings').select('rules, global_payment_days').maybeSingle(),
+          supabase.from('commission_tiers').select('*'),
+          supabase.rpc('get_logistics_config_safely'),
+          supabase.rpc('get_payment_config_safely')
+        ]);
+
+        // Only update state if component is still mounted
+        if (!isMounted) {
+          console.log('[ParallelLoad] Component unmounted, skipping state updates');
+          return;
+        }
+
+        // OTIMIZAÇÃO: profileRes removido - perfil será carregado pelo auth listener
+
+        // Processar Produtos
+        if (productsRes.data) {
+          const processedProducts = productsRes.data.map((p: any) => ({
+            id: p.id,
+            name: p.name,
+            description: p.description,
+            price: parseFloat(p.price),
+            images: p.images,
+            categoryId: p.category_id,
+            subCategoryId: p.sub_category_id,
+            stock: p.stock,
+            variations: p.variations,
+            sizes: p.sizes,
+            sizePrices: p.size_prices ? p.size_prices.map((sp: string) => parseFloat(sp)) : undefined,
+            weight: p.weight ? parseFloat(p.weight) : undefined,
+            width: p.width ? parseFloat(p.width) : undefined,
+            height: p.height ? parseFloat(p.height) : undefined,
+            length: p.length ? parseFloat(p.length) : undefined,
+            sku: p.sku,
+            ncm: p.ncm,
+            cfop: p.cfop,
+            cstCsosn: p.cst_csosn
+          }));
+          setProducts(processedProducts);
+
+          // OTIMIZAÇÃO: Salvar no cache se veio do banco
+          if (!isCacheValid) {
+            try {
+              localStorage.setItem('onbio_products_cache', JSON.stringify(productsRes.data));
+              localStorage.setItem('onbio_cache_timestamp', Date.now().toString());
+              localStorage.setItem('onbio_cache_version', CACHE_VERSION);
+              console.log('[Cache] Produtos salvos no cache (v1)');
+            } catch (e) {
+              console.warn('Falha ao salvar cache de produtos (quota excedida?)', e);
+            }
+          }
+        }
+
+        // Processar Categorias
+        if (categoriesRes.data) {
+          const processedCategories = categoriesRes.data.map((c: any) => ({
+            id: c.id,
+            name: c.name,
+            iconName: c.icon_name,
+            description: c.description,
+            subCategories: c.sub_categories
+          }));
+          setCategories(processedCategories);
+
+          // OTIMIZAÇÃO: Salvar no cache se veio do banco
+          if (!isCacheValid) {
+            localStorage.setItem('onbio_categories_cache', JSON.stringify(categoriesRes.data));
+            console.log('[Cache] Categorias salvas no cache');
+          }
+        }
+
+        // Processar Customização
+        if (customizationRes.data) {
+          const custData = customizationRes.data;
+          setCustomization({
+            logo: custData.logo,
+            banners: custData.banners,
+            primaryColor: custData.primary_color,
+            secondaryColor: custData.secondary_color
+          });
+        }
+
+        // Processar Configurações
+        if (settingsRes.data) {
+          if (settingsRes.data.rules) setRules(settingsRes.data.rules);
+          if (settingsRes.data.global_payment_days) setGlobalPaymentDays(settingsRes.data.global_payment_days);
+        }
+
+        // Processar Tiers
+        if (tiersRes.data) {
+          setTiers(tiersRes.data.map((t: any) => ({
+            id: t.id,
+            name: t.name,
+            minSales: parseFloat(t.min_sales),
+            managerBonusPercentage: parseFloat(t.manager_bonus_percentage)
+          })).sort((a: any, b: any) => a.minSales - b.minSales));
+        }
+
+        // Processar Logística
+        if (logRes.data && logRes.data.length > 0) {
+          const cfg = logRes.data[0];
+          setLogisticsConfig({
+            enabled: cfg.enabled,
+            superFreteToken: cfg.super_frete_token,
+            originZipCode: cfg.origin_zip_code
+          });
+        }
+
+        // Processar Pagamento
+        if (payRes.data && payRes.data.length > 0) {
+          const cfg = payRes.data[0];
+          setPaymentConfig({
+            mercadopagoEnabled: cfg.mercadopago_enabled,
+            mercadopagoAccessToken: cfg.mercadopago_access_token || '',
+            mercadopagoPublicKey: cfg.mercadopago_public_key || '',
+            directPixKey: cfg.direct_pix_key || ''
+          });
+        }
+
+        // LIBERAR UI O MAIS RÁPIDO POSSÍVEL
+        setIsLoadingAuth(false);
+        const endTime = performance.now();
+        console.log(`[ParallelLoad] Carga crítica finalizada em ${(endTime - startTime).toFixed(2)}ms`);
+
+        // --- 2. CARREGAMENTO DEFERIDO (DADOS SECUNDÁRIOS) ---
+        // Iniciado logo após a liberação da UI
+        if (isMounted) {
+          loadDeferredData();
+        }
+
+      } catch (error: any) {
+        // Ignore AbortError from React Strict Mode unmounting
+        if (error?.name === 'AbortError') {
+          console.log('[ParallelLoad] Request aborted (likely React Strict Mode), ignoring...');
+          return;
+        }
+        console.error('Erro crítico no carregamento paralelo:', error);
+        if (isMounted) {
+          setIsLoadingAuth(false);
+        }
+      }
+    };
+
+    const loadDeferredData = async () => {
+      console.log('[DeferredLoad] Iniciando carga de dados secundários (otimizado)...');
+      try {
+        // OTIMIZAÇÃO: Carregar apenas dados essenciais
+        // - Orders: últimos 50 (paginado)
+        // - Coupons: ativos (limit 100)
+        // - Testimonials: aprovados (limit 50)
+        // - Users: REMOVIDO (carregado sob demanda)
+        const [
+          ordersRes,
+          couponsRes,
+          testimonialsRes,
+          affRequestsRes,
+          commissionsRes // Adicionado result
+        ] = await Promise.all([
+          supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(50),
+          supabase.from('coupons').select('*').limit(100),
+          supabase.from('testimonials').select('*').eq('status', 'approved').limit(50),
+          supabase.from('affiliate_requests').select('*'),
+          supabase.from('commissions').select('*') // Adicionado carregamento de comissões
+        ]);
+
+        // Only update state if component is still mounted
+        if (!isMounted) {
+          console.log('[DeferredLoad] Component unmounted, skipping state updates');
+          return;
+        }
+
+        // Processar Pedidos
+        if (ordersRes.data) {
+          setOrders(ordersRes.data.map((o: any) => ({
             id: o.id,
             customerId: o.customer_id,
             items: o.order_items.map((item: any) => ({
@@ -121,78 +388,25 @@ const App: React.FC = () => {
             shippingLabelUrl: o.shipping_label_url,
             labelId: o.superfrete_label_id,
             trackingHistory: o.tracking_history
-          }));
-
-          setOrders(formattedOrders);
-        }
-
-        // Load Products
-        const { data: prodData } = await supabase.from('products').select('*');
-        if (prodData && prodData.length > 0) {
-          setProducts(prodData.map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            description: p.description,
-            price: parseFloat(p.price),
-            images: p.images,
-            categoryId: p.category_id,
-            subCategoryId: p.sub_category_id,
-            stock: p.stock,
-            variations: p.variations,
-            sizes: p.sizes,
-            sizePrices: p.size_prices ? p.size_prices.map((sp: string) => parseFloat(sp)) : undefined,
-            weight: p.weight ? parseFloat(p.weight) : undefined,
-            width: p.width ? parseFloat(p.width) : undefined,
-            height: p.height ? parseFloat(p.height) : undefined,
-            length: p.length ? parseFloat(p.length) : undefined,
-            sku: p.sku,
-            ncm: p.ncm,
-            cfop: p.cfop,
-            cstCsosn: p.cst_csosn
           })));
         }
 
-        // Load Customization
-        const { data: custData } = await supabase.from('site_customization').select('*').limit(1).single();
-        if (custData) {
-          setCustomization({
-            logo: custData.logo,
-            banners: custData.banners,
-            primaryColor: custData.primary_color,
-            secondaryColor: custData.secondary_color
-          });
-        }
-
-        // Commissions moved to handleAdminLoad
-
-        // Load Categories
-        const { data: catData } = await supabase.from('categories').select('*');
-        if (catData && catData.length > 0) {
-          setCategories(catData.map((c: any) => ({
-            id: c.id,
-            name: c.name,
-            description: c.description,
-            iconName: c.icon_name || 'Droplets'
-          })));
-        }
-
-        // Load Coupons
-        const { data: couponData } = await supabase.from('coupons').select('*');
-        if (couponData && couponData.length > 0) {
-          setCoupons(couponData.map((c: any) => ({
+        // Processar Cupons
+        if (couponsRes.data) {
+          setCoupons(couponsRes.data.map((c: any) => ({
             id: c.id,
             code: c.code,
             type: c.type,
             value: parseFloat(c.value),
-            minOrderValue: parseFloat(c.min_order_value),
-            usageCount: c.usage_count
+            usageCount: c.usage_count,
+            minOrderValue: c.min_order_value ? parseFloat(c.min_order_value) : undefined,
+            expiryDate: c.expiry_date
           })));
         }
 
-        // Load Testimonials
-        const { data: testData } = await supabase.from('testimonials').select('*');
-        if (testData && testData.length > 0) {
-          setTestimonials(testData.map((t: any) => ({
+        // Processar Depoimentos
+        if (testimonialsRes.data) {
+          setTestimonials(testimonialsRes.data.map((t: any) => ({
             id: t.id,
             name: t.name,
             role: t.role,
@@ -205,51 +419,12 @@ const App: React.FC = () => {
           })));
         }
 
-        // Load Logistics Config Safely
-        const { data: logConfig } = await supabase.rpc('get_logistics_config_safely');
-        if (logConfig && logConfig.length > 0) {
-          const cfg = logConfig[0];
-          setLogisticsConfig({
-            enabled: cfg.enabled,
-            superFreteToken: cfg.super_frete_token,
-            originZipCode: cfg.origin_zip_code
-          });
-        }
+        // Processar Affiliate Requests
+        if (affRequestsRes.data) {
+          // DEDUPLICATION FIX: Ensure unique IDs
+          const uniqueRequests = Array.from(new Map(affRequestsRes.data.map((item: any) => [item.id, item])).values());
 
-        // Load Payment Config Safely
-        const { data: payConfigData } = await supabase.rpc('get_payment_config_safely');
-        if (payConfigData && payConfigData.length > 0) {
-          const cfg = payConfigData[0];
-          setPaymentConfig({
-            mercadopagoEnabled: cfg.mercadopago_enabled,
-            mercadopagoAccessToken: cfg.mercadopago_access_token || '',
-            mercadopagoPublicKey: cfg.mercadopago_public_key || '',
-            directPixKey: cfg.direct_pix_key || ''
-          });
-        }
-
-        // Load App Settings (Rules & Global Payment Days)
-        const { data: settings } = await supabase.from('app_settings').select('rules, global_payment_days').maybeSingle();
-        if (settings) {
-          if (settings.rules) setRules(settings.rules);
-          if (settings.global_payment_days) setGlobalPaymentDays(settings.global_payment_days);
-        }
-
-        // Load Tiers
-        const { data: tierData } = await supabase.from('commission_tiers').select('*');
-        if (tierData && tierData.length > 0) {
-          setTiers(tierData.map((t: any) => ({
-            id: t.id,
-            name: t.name,
-            minSales: parseFloat(t.min_sales),
-            managerBonusPercentage: parseFloat(t.manager_bonus_percentage)
-          })).sort((a: any, b: any) => a.minSales - b.minSales));
-        }
-
-        // Load Affiliate Requests
-        const { data: affData } = await supabase.from('affiliate_requests').select('*');
-        if (affData && affData.length > 0) {
-          setAffiliateRequests(affData.map((r: any) => ({
+          setAffiliateRequests(uniqueRequests.map((r: any) => ({
             id: r.id,
             managerId: r.manager_id,
             status: r.status,
@@ -258,72 +433,151 @@ const App: React.FC = () => {
           })));
         }
 
-        // Withdrawal Requests moved to handleAdminLoad
-
-        // Load Users (REMOVIDO por segurança: não carregamos todos os usuários no front-end)
-        let allUsers: User[] = [];
-
-        // Recuperar Sessão do LocalStorage
-        const savedSession = localStorage.getItem('onbio_user_session');
-        const savedView = localStorage.getItem('onbio_current_view');
-
-        console.log('[Auth] Verificando sessão salva:', savedSession);
-
-        if (savedSession) {
-          try {
-            const { id } = JSON.parse(savedSession);
-            console.log('[Auth] Tentando restaurar ID:', id);
-
-            // Busca específica do usuário da sessão no Supabase
-            const { data: userData, error: userError } = await supabase
-              .from('users')
-              .select('*')
-              .eq('id', id)
-              .single();
-
-            if (userData && !userError) {
-              const u: User = {
-                id: userData.id,
-                name: userData.name,
-                email: userData.email,
-                role: userData.role,
-                cpf: userData.cpf,
-                rg: userData.rg,
-                gender: userData.gender,
-                birthDate: userData.birth_date,
-                phone: userData.phone,
-                affiliateCode: userData.affiliate_code,
-                managerId: userData.manager_id,
-                address: userData.address,
-                bankAccount: userData.bank_account,
-                password: userData.password,
-                mustResetPassword: userData.must_reset_password,
-                joinedAt: userData.joined_at
-              };
-              setCurrentUser(u);
-              console.log('[Auth] Sessão restaurada com sucesso para:', u.email);
-
-              if (savedView) {
-                console.log('[Auth] Restaurando visualização:', savedView);
-                setView(savedView as any);
-              }
-            }
-          } catch (e) {
-            console.error('[Auth] Erro ao processar sessão:', e);
-            localStorage.removeItem('onbio_user_session');
-          }
+        // Processar Comissões
+        if (commissionsRes.data) {
+          console.log(`[DeferredLoad] ${commissionsRes.data.length} comissões carregadas.`);
+          setCommissions(commissionsRes.data.map((c: any) => ({
+            id: c.id,
+            orderId: c.order_id,
+            userId: c.user_id,
+            amount: parseFloat(c.amount),
+            type: c.type,
+            status: c.status,
+            releaseDate: c.release_date,
+            paymentDate: c.payment_date
+          })));
         }
 
+        // OTIMIZAÇÃO: Users removido da carga inicial
+        // Será carregado sob demanda quando admin acessar a aba de usuários
+
+        console.log('[DeferredLoad] Carga secundária finalizada (otimizado).');
+      } catch (err: any) {
+        // Ignore AbortError from React Strict Mode unmounting
+        if (err?.name === 'AbortError') {
+          console.log('[DeferredLoad] Request aborted (likely React Strict Mode), ignoring...');
+          return;
+        }
+        console.warn('[DeferredLoad] Erro não-crítico ao carregar dados secundários:', err);
+      }
+    };
+
+    console.log('[App] Mount: chamando loadData()...');
+
+    // Safety timeout: If data loading hangs for more than 15 seconds, force UI to load
+    // OTIMIZAÇÃO: Aumentado de 10s para 15s para dar mais tempo às queries
+    timeoutId = setTimeout(() => {
+      if (isMounted) {
+        console.warn('[App] Data loading timed out after 15s. Forcing UI render.');
         setIsLoadingAuth(false);
-        console.log('Dados carregados do Supabase com sucesso');
-      } catch (error) {
-        console.error('Erro ao carregar dados do Supabase:', error);
+      }
+    }, 15000);
+
+    loadData().finally(() => {
+      if (timeoutId) clearTimeout(timeoutId);
+    });
+
+    // Cleanup function for React Strict Mode
+    return () => {
+      console.log('[App] Cleanup: Component unmounting, cancelling pending operations...');
+      isMounted = false;
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, []);
+
+  useEffect(() => {
+    // Check active session immediately on mount
+    const checkSession = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        console.log('[Auth] Sessão existente encontrada no start:', session.user.email);
+        // Manually trigger user load for existing session
+        handleUserLoad(session);
+      } else {
+        console.log('[Auth] Nenhuma sessão ativa no start.');
         setIsLoadingAuth(false);
       }
     };
 
-    loadData();
+    // Extracted user loading logic to be reusable
+    const handleUserLoad = async (session: any) => {
+      if (session?.user) {
+        console.log('[Auth] Session User ID:', session.user.id);
+        try {
+          console.log('[Auth] Query Iniciando (v1.0.3): buscando perfil...');
+
+          // --- PASSO 1: FAST PATH (MEMÓRIA) ---
+          // Tenta encontrar o usuário na lista já carregada no estado 'users'
+          const userInMemory = users.find(u =>
+            u.auth_id === session.user.id || u.email === session.user.email
+          );
+
+          if (userInMemory) {
+            console.log('[Auth] Perfil encontrado em MEMÓRIA (Fast Path):', userInMemory.role);
+            setCurrentUser(userInMemory);
+            setIsLoadingAuth(false);
+            return; // Sucesso instantâneo
+          }
+
+          // --- PASSO 2: QUERY DB (PRIMARY) ---
+          // OTIMIZAÇÃO: Usar maybeSingle() ao invés de limit(1) + timeout race
+          console.log('[Auth] Perfil não estava em memória. Consultando DB...');
+          const { data: dbUser, error: fetchError } = await supabase
+            .from('users')
+            .select('*')
+            .eq('auth_id', session.user.id)
+            .maybeSingle();
+
+          if (dbUser) {
+            console.log('[Auth] Perfil carregado do DB via auth_id:', dbUser.role);
+            setCurrentUser(formatUserData(dbUser));
+          } else if (fetchError) {
+            console.error('[Auth] Erro ao buscar perfil por auth_id:', fetchError);
+            // --- PASSO 3: FALLBACK (DIRECT EMAIL) ---
+            console.log('[Auth] Tentando fallback direto por email:', session.user.email);
+            const { data: emailUser, error: emailError } = await supabase
+              .from('users')
+              .select('*')
+              .eq('email', session.user.email)
+              .maybeSingle();
+
+            if (emailUser) {
+              console.log('[Auth] Perfil encontrado via Email Fallback.');
+              setCurrentUser(formatUserData(emailUser));
+            } else {
+              console.error('[Auth] Nenhum perfil encontrado (auth_id ou email).');
+            }
+          } else {
+            console.warn('[Auth] Usuário não encontrado na tabela users.');
+          }
+        } catch (err) {
+          console.error('[Auth] Erro inesperado no fluxo de autenticação:', err);
+        } finally {
+          setIsLoadingAuth(false);
+        }
+      }
+    };
+
+    checkSession();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+      console.log('[Auth] Event change:', event, session?.user?.email);
+
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
+        // Only trigger if we aren't already loading or if the user changed
+        handleUserLoad(session);
+      } else if (event === 'SIGNED_OUT') {
+        console.log('[Auth] Usuário deslogado.');
+        setCurrentUser(null);
+        setView('store');
+      }
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
   }, []);
+
 
   // Persistir View sempre que mudar
   useEffect(() => {
@@ -336,6 +590,116 @@ const App: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('onbio_cart', JSON.stringify(cart));
   }, [cart]);
+
+  // Carregar dados específicos do usuário sempre que ele logar ou mudar (Reseta após logout/login)
+  useEffect(() => {
+    if (currentUser && currentUser.role !== UserRole.CUSTOMER) {
+      const loadUserSpecificData = async () => {
+        console.log('[App] Carregando dados específicos para:', currentUser.email, `(${currentUser.role})`);
+
+        try {
+          // 1. Carregar Comissões e Saques (Sempre necessário para Afiliados e Gestores)
+          const [commRes, withRes] = await Promise.all([
+            supabase.from('commissions').select('*'),
+            supabase.from('withdrawal_requests').select('*')
+          ]);
+
+          if (commRes.data) {
+            setCommissions(commRes.data.map((c: any) => ({
+              id: c.id,
+              orderId: c.order_id,
+              userId: c.user_id,
+              amount: parseFloat(c.amount),
+              type: c.type,
+              status: c.status,
+              releaseDate: c.release_date,
+              paymentDate: c.payment_date
+            })));
+          }
+
+          if (withRes.data) {
+            setWithdrawalRequests(withRes.data.map((w: any) => ({
+              id: w.id,
+              userId: w.user_id,
+              amount: parseFloat(w.amount),
+              status: w.status,
+              pixKey: w.pix_key,
+              bankName: w.bank_name,
+              createdAt: w.created_at,
+              processedAt: w.processed_at
+            })));
+          }
+
+          // 2. Lógica específica para Gestores (Carregamento de Equipe e Pedidos da Equipe)
+          if (currentUser.role === UserRole.MANAGER) {
+            const { data: teamMembers } = await supabase
+              .from('users')
+              .select('*')
+              .eq('manager_id', currentUser.id);
+
+            if (teamMembers) {
+              const formattedTeam = teamMembers.map(formatUserData);
+              const memberIds = formattedTeam.map(u => u.id);
+
+              setUsers(prev => {
+                const existingIds = new Set(prev.map(u => u.id));
+                const newMembers = formattedTeam.filter(u => !existingIds.has(u.id));
+                return newMembers.length > 0 ? [...prev, ...newMembers] : prev;
+              });
+
+              if (memberIds.length > 0) {
+                const { data: teamOrders } = await supabase
+                  .from('orders')
+                  .select('*, order_items (*)')
+                  .in('affiliate_id', memberIds)
+                  .order('created_at', { ascending: false });
+
+                if (teamOrders) {
+                  const formattedOrders = teamOrders.map((o: any) => ({
+                    id: o.id,
+                    customerId: o.customer_id,
+                    items: o.order_items.map((item: any) => ({
+                      productId: item.product_id,
+                      quantity: item.quantity,
+                      price: parseFloat(item.price),
+                      selectedVariation: item.selected_variation,
+                      selectedSize: item.selected_size
+                    })),
+                    total: parseFloat(o.total),
+                    shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : undefined,
+                    discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
+                    couponCode: o.coupon_code,
+                    status: o.status,
+                    paymentMethod: o.payment_method,
+                    affiliateId: o.affiliate_id,
+                    managerId: o.manager_id,
+                    createdAt: o.created_at,
+                    commissionCalculated: o.commission_calculated,
+                    trackingCode: o.tracking_code,
+                    carrier: o.carrier,
+                    estimatedDelivery: o.estimated_delivery,
+                    shippingAddress: o.shipping_address,
+                    shippingLabelUrl: o.shipping_label_url,
+                    labelId: o.superfrete_label_id,
+                    trackingHistory: o.tracking_history
+                  }));
+
+                  setOrders(prev => {
+                    const existingIds = new Set(prev.map(o => o.id));
+                    const newOrders = formattedOrders.filter((o: any) => !existingIds.has(o.id));
+                    return newOrders.length > 0 ? [...prev, ...newOrders] : prev;
+                  });
+                }
+              }
+            }
+          }
+        } catch (err) {
+          console.error('[App] Erro ao carregar dados pós-login:', err);
+        }
+      };
+      loadUserSpecificData();
+    }
+  }, [currentUser]);
 
   // Realtime subscription for orders
   useEffect(() => {
@@ -430,6 +794,68 @@ const App: React.FC = () => {
     } catch (e) { console.error('Error updating order', e); }
   };
 
+  // --- PERSISTENCE UTILS ---
+  /**
+   * Limpa um objeto para envio ao Supabase:
+   * 1. Converte strings vazias ("") para null (evita erro em campos Date/UUID/JSONB)
+   * 2. Remove campos undefined
+   */
+  const sanitizeForSupabase = (obj: any): any => {
+    if (!obj || typeof obj !== 'object') return obj;
+    const sanitized: any = {};
+    Object.keys(obj).forEach(key => {
+      const value = obj[key];
+      if (value === undefined) return;
+      if (typeof value === 'string' && value.trim() === '') {
+        sanitized[key] = null;
+      } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        sanitized[key] = sanitizeForSupabase(value);
+      } else {
+        sanitized[key] = value;
+      }
+    });
+    return sanitized;
+  };
+
+  // OTIMIZAÇÃO: Carregar users sob demanda (quando admin acessar)
+  const loadUsers = async () => {
+    if (users.length > 0) {
+      console.log('[LoadUsers] Users já carregados, pulando...');
+      return; // Já carregados
+    }
+
+    console.log('[LoadUsers] Carregando usuários sob demanda...');
+    try {
+      const { data, error } = await supabase.from('users').select('*');
+      if (error) throw error;
+
+      if (data) {
+        setUsers(data.map((u: any) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          cpf: u.cpf,
+          rg: u.rg,
+          gender: u.gender,
+          birthDate: u.birth_date,
+          phone: u.phone,
+          affiliateCode: u.affiliate_code,
+          managerId: u.manager_id,
+          address: u.address,
+          bankAccount: u.bank_account,
+          password: u.password,
+          mustResetPassword: u.must_reset_password,
+          joinedAt: u.joined_at,
+          auth_id: u.auth_id
+        })));
+        console.log('[LoadUsers] Usuários carregados:', data.length);
+      }
+    } catch (err) {
+      console.error('[LoadUsers] Erro ao carregar usuários:', err);
+    }
+  };
+
   const handleAddUser = async (user: User) => {
     try {
       const sanitize = (s: string) => s.replace(/\D/g, '');
@@ -439,9 +865,55 @@ const App: React.FC = () => {
         return;
       }
 
-      const hashedPassword = user.password ? hashPassword(user.password) : undefined;
-      const { error } = await supabase.from('users').insert({
-        id: user.id || `u_${Date.now()}`,
+      // 1. Criar Usuário no Supabase Auth (usando cliente temporário)
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+      const tempClient = createClient(supabaseUrl, supabaseAnonKey);
+
+      const { data: authData, error: authError } = await tempClient.auth.signUp({
+        email: user.email,
+        password: 'Onbio123',
+        options: {
+          data: {
+            name: user.name, // Nome completo no metadata
+            role: user.role  // Role no metadata (útil para triggers/RLS futuro)
+          }
+        }
+      });
+
+      let authId = authData.user?.id;
+
+      if (authError) {
+        console.error("Erro ao criar Auth User:", authError);
+        // Se usuário já existe no Auth, NÃO podemos prosseguir cegamente criando na public.users
+        // pois não teremos o ID correto (a menos que usássemos a Service Key, que não temos aqui).
+        if (authError.message.includes('already registered')) {
+          alert('ERRO: Este e-mail já possui uma conta de autenticação (Auth) no sistema.\n\n' +
+            'Não foi possível vincular automaticamente. Verifique se o usuário já existe na lista ou contate o suporte.\n\n' +
+            'Dica: Se o usuário existe no Auth mas não no banco, ele precisará ser importado manualmente.');
+          return;
+        }
+        throw authError;
+      }
+
+      if (!authId) {
+        throw new Error("Falha crítica: Usuário criado no Auth mas ID não retornado.");
+      }
+
+      // 2. AGUARDAR o trigger criar o registro básico (pequeno delay)
+      await new Promise(resolve => setTimeout(resolve, 500));
+
+      // 3. Buscar o registro criado pelo trigger
+      const { data: existingUser } = await supabase
+        .from('users')
+        .select('id')
+        .eq('auth_id', authId)
+        .single();
+
+      // 4. Preparar payload completo para ATUALIZAR o registro do trigger
+      const hashedPassword = user.password ? hashPassword(user.password) : hashPassword('Onbio123');
+
+      const payload = sanitizeForSupabase({
         name: user.name,
         email: user.email,
         role: user.role,
@@ -455,26 +927,61 @@ const App: React.FC = () => {
         address: user.address,
         bank_account: user.bankAccount,
         password: hashedPassword,
-        must_reset_password: user.mustResetPassword,
+        must_reset_password: true,
         joined_at: user.joinedAt || new Date().toISOString()
       });
-      if (error) throw error;
-      setUsers(prev => [...prev, user]);
-      alert('Usuário cadastrado com sucesso!');
-    } catch (e) {
+
+      if (existingUser) {
+        // Trigger criou o usuário, vamos ATUALIZAR com dados completos
+        const { error } = await supabase
+          .from('users')
+          .update(payload)
+          .eq('id', existingUser.id);
+
+        if (error) {
+          console.error("Erro ao atualizar em public.users:", error);
+          alert(`Erro ao salvar dados do usuário no banco: ${error.message}`);
+          throw error;
+        }
+
+        // Update local state
+        setUsers(prev => [...prev, { ...user, id: existingUser.id, auth_id: authId }]);
+        alert(`Usuário cadastrado com sucesso! \n\nLogin: ${user.email}\nSenha: Onbio123 \n(Será solicitado a troca no primeiro acesso)`);
+      } else {
+        // Fallback: Se o trigger não criou (improvável), criar manualmente
+        console.warn("Trigger não criou o usuário, criando manualmente...");
+        const manualPayload = sanitizeForSupabase({
+          id: user.id || `u_${Date.now()}`,
+          auth_id: authId,
+          ...payload
+        });
+
+        const { error } = await supabase.from('users').insert(manualPayload);
+        if (error) {
+          console.error("Erro ao inserir em public.users:", error);
+          alert(`Erro ao salvar dados do usuário no banco: ${error.message}`);
+          throw error;
+        }
+
+        setUsers(prev => [...prev, { ...user, id: manualPayload.id, auth_id: authId }]);
+        alert(`Usuário cadastrado com sucesso! \n\nLogin: ${user.email}\nSenha: Onbio123 \n(Será solicitado a troca no primeiro acesso)`);
+      }
+    } catch (e: any) {
       console.error('Error adding user', e);
-      alert('Erro ao cadastrar usuário');
+      alert(`Erro ao cadastrar usuário: ${e.message || 'Erro desconhecido'}`);
     }
   };
 
-  const handleUpdateUser = async (id: string, updates: Partial<User>) => {
+  const handleUpdateUser = async (rawId: string, updates: Partial<User>) => {
+    const id = rawId.trim();
     try {
+      console.log('[handleUpdateUser] Iniciando atualização:', { id, updates });
+
       const dbUpdates: any = {};
       if (updates.name !== undefined) dbUpdates.name = updates.name;
       if (updates.email !== undefined) dbUpdates.email = updates.email;
       if (updates.role !== undefined) {
         dbUpdates.role = updates.role;
-        // Se for promovido a Gestor, remove o manager_id para parar de subir comissão pro antigo gestor
         if (updates.role === UserRole.MANAGER) {
           dbUpdates.manager_id = null;
         }
@@ -486,31 +993,73 @@ const App: React.FC = () => {
       if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
       if (updates.affiliateCode !== undefined) dbUpdates.affiliate_code = updates.affiliateCode;
       if (updates.managerId !== undefined && updates.role !== UserRole.MANAGER) dbUpdates.manager_id = updates.managerId;
-      if (updates.password !== undefined) dbUpdates.password = hashPassword(updates.password);
+
+      if (updates.password !== undefined && updates.password !== null) {
+        const isAlreadyHashed = typeof updates.password === 'string' && (updates.password.startsWith('$2a$') || updates.password.startsWith('$2b$'));
+        if (!isAlreadyHashed) {
+          if (typeof updates.password === 'string') {
+            dbUpdates.password = hashPassword(updates.password);
+          }
+        }
+      }
       if (updates.mustResetPassword !== undefined) dbUpdates.must_reset_password = updates.mustResetPassword;
-      if (updates.address !== undefined) dbUpdates.address = updates.address;
-      if (updates.bankAccount !== undefined) dbUpdates.bank_account = updates.bankAccount;
+
+      if (updates.address !== undefined) {
+        const currentUserData = users.find(u => u.id === id);
+        dbUpdates.address = {
+          ...(currentUserData?.address || {}),
+          ...updates.address
+        };
+      }
+
+      if (updates.bankAccount !== undefined) {
+        const currentUserData = users.find(u => u.id === id);
+        dbUpdates.bank_account = {
+          ...(currentUserData?.bankAccount || {}),
+          ...updates.bankAccount
+        };
+      }
+
       if (updates.joinedAt !== undefined) dbUpdates.joined_at = updates.joinedAt;
+      if (updates.teamGoal !== undefined) dbUpdates.team_goal = updates.teamGoal;
 
-      const { error } = await supabase.from('users').update(dbUpdates).eq('id', id);
+      // Saneamento final antes de enviar
+      const finalPayload = sanitizeForSupabase(dbUpdates);
 
-      if (error) throw error;
+      console.log('[handleUpdateUser] Payload final sanitizado:', finalPayload);
+
+      const { data, error } = await supabase.from('users').update(finalPayload).eq('id', id).select();
+
+      if (error) {
+        console.error('[handleUpdateUser] ERRO Supabase:', error);
+        throw error;
+      }
+
+      if (!data || data.length === 0) {
+        // Tenta buscar por auth_id como fallback se o ID falhar (raro, mas possível em transições)
+        const { data: retryData, error: retryError } = await supabase.from('users').update(finalPayload).eq('auth_id', id).select();
+        if (retryError || !retryData || retryData.length === 0) {
+          console.error('[handleUpdateUser] Nenhuma linha atualizada (mesmo com fallback). Verifique ID e RLS.');
+          throw new Error('Falha ao persistir alterações. O registro não foi encontrado ou você não tem permissão.');
+        }
+      }
+
       setUsers(prev => prev.map(u => u.id === id ? { ...u, ...updates } : u));
-
       if (currentUser && currentUser.id === id) {
         setCurrentUser(prev => prev ? { ...prev, ...updates } : null);
       }
 
-      alert('Usuário atualizado!');
+      console.log('[handleUpdateUser] Salvo com sucesso!');
     } catch (e) {
-      console.error('Error updating user', e);
-      alert('Erro ao atualizar usuário');
+      console.error('[handleUpdateUser] Erro fatal:', e);
+      alert('Erro ao salvar informações. Detalhes no console.');
+      throw e;
     }
   };
 
   const handleRequestAffiliate = async (request: AffiliateRequest) => {
     try {
-      const { error } = await supabase.from('affiliate_requests').insert({
+      const payload = sanitizeForSupabase({
         id: request.id,
         manager_id: request.managerId,
         data: request.data,
@@ -518,8 +1067,14 @@ const App: React.FC = () => {
         created_at: request.createdAt,
         updated_at: new Date().toISOString()
       });
+
+      const { error } = await supabase.from('affiliate_requests').insert(payload);
       if (error) throw error;
-      setAffiliateRequests(prev => [...prev, request]);
+
+      setAffiliateRequests(prev => {
+        if (prev.some(r => r.id === request.id)) return prev;
+        return [...prev, request];
+      });
       alert('Solicitação de afiliação enviada com sucesso!');
     } catch (e) {
       console.error('Erro ao solicitar afiliação:', e);
@@ -535,7 +1090,7 @@ const App: React.FC = () => {
         ...request.data as User,
         id: `u_aff_${registrationNumber}`,
         role: UserRole.AFFILIATE,
-        password: 'Onbio123',
+        password: 'Onbio123', // Senha inicial padrão
         mustResetPassword: true,
         managerId: request.managerId,
         affiliateCode: registrationNumber,
@@ -543,9 +1098,58 @@ const App: React.FC = () => {
       };
 
       try {
-        // 1. Criar Usuário (Insert na tabela users)
-        const { error: userError } = await supabase.from('users').insert({
-          id: newUser.id,
+        // 1. Criar Usuário no Supabase Auth (usando cliente temporário para não deslogar o admin)
+        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+        const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+        // CRITICAL FIX: Disable session persistence to keep Admin logged in
+        const tempClient = createClient(supabaseUrl, supabaseAnonKey, {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+            detectSessionInUrl: false
+          }
+        });
+
+        console.log('[ApproveAffiliate] Criando usuário Auth (sessão isolada):', newUser.email);
+
+        const { data: authData, error: authError } = await tempClient.auth.signUp({
+          email: newUser.email,
+          password: 'Onbio123',
+          options: {
+            data: {
+              name: newUser.name,
+              role: newUser.role
+            }
+          }
+        });
+
+        if (authError) {
+          console.error("Erro ao criar Auth User:", authError);
+          if (authError.message.includes('already registered')) {
+            alert('ERRO CRÍTICO: Este e-mail já possui conta no Supabase Auth.\n\n' +
+              'A aprovação foi cancelada para evitar inconsistências.\n' +
+              'Verifique se o usuário já existe ou remova a conta antiga no painel do Supabase.');
+            return;
+          }
+          throw authError;
+        }
+
+        const authId = authData.user?.id;
+        if (!authId) throw new Error("Auth ID não retornado após criação.");
+
+        // 2. AGUARDAR o trigger criar o registro básico (pequeno delay)
+        await new Promise(resolve => setTimeout(resolve, 1000));
+
+        // 3. Buscar o registro criado pelo trigger
+        const { data: existingUser } = await supabase
+          .from('users')
+          .select('id')
+          .eq('auth_id', authId)
+          .single();
+
+        // 4. Preparar payload completo para ATUALIZAR o registro do trigger
+        const payload = sanitizeForSupabase({
           name: newUser.name,
           email: newUser.email,
           role: newUser.role,
@@ -558,22 +1162,54 @@ const App: React.FC = () => {
           manager_id: newUser.managerId,
           address: newUser.address,
           bank_account: newUser.bankAccount,
-          password: hashPassword(newUser.password!),
-          must_reset_password: newUser.mustResetPassword,
+          password: hashPassword('Onbio123'), // Hash para registro visual no banco
+          must_reset_password: true,
           joined_at: newUser.joinedAt
         });
 
-        if (userError) throw userError;
+        if (existingUser) {
+          // Trigger criou o usuário, vamos ATUALIZAR com dados completos
+          const { error: userError } = await supabase
+            .from('users')
+            .update(payload)
+            .eq('id', existingUser.id);
 
-        // 2. Remover Request
-        await supabase.from('affiliate_requests').delete().eq('id', requestId);
+          if (userError) {
+            console.error("Erro ao atualizar na tabela users:", userError);
+            alert(`Erro ao criar registro base no banco: ${userError.message}`);
+            throw userError;
+          }
 
-        setUsers(prev => [...prev, newUser]);
-        setAffiliateRequests(prev => prev.filter(r => r.id !== requestId));
-        alert(`Afiliação aprovada! O número de registro do novo usuário é ${registrationNumber}. Senha inicial: Onbio123`);
-      } catch (e) {
+          // 3. Remover Request SOMENTE se tudo deu certo
+          await supabase.from('affiliate_requests').delete().eq('id', requestId);
+
+          setUsers(prev => [...prev, { ...newUser, id: existingUser.id, auth_id: authId }]);
+          setAffiliateRequests(prev => prev.filter(r => r.id !== requestId));
+          alert(`Afiliação aprovada e conta criada com sucesso!\n\nLogin: ${newUser.email}\nSenha: Onbio123`);
+        } else {
+          // Fallback: Se o trigger não criou (improvável), criar manualmente
+          console.warn("Trigger não criou o usuário, criando manualmente...");
+          const manualPayload = sanitizeForSupabase({
+            id: newUser.id,
+            auth_id: authId,
+            ...payload
+          });
+
+          const { error: userError } = await supabase.from('users').insert(manualPayload);
+          if (userError) {
+            console.error("Erro ao inserir na tabela users:", userError);
+            alert(`Erro ao criar registro base no banco: ${userError.message}`);
+            throw userError;
+          }
+
+          await supabase.from('affiliate_requests').delete().eq('id', requestId);
+          setUsers(prev => [...prev, { ...newUser, auth_id: authId }]);
+          setAffiliateRequests(prev => prev.filter(r => r.id !== requestId));
+          alert(`Afiliação aprovada e conta criada com sucesso!\n\nLogin: ${newUser.email}\nSenha: Onbio123`);
+        }
+      } catch (e: any) {
         console.error('Erro ao aprovar afiliação:', e);
-        alert('Erro ao aprovar afiliação.');
+        alert(`Erro ao aprovar afiliação: ${e.message || 'Erro desconhecido'}`);
       }
     }
   };
@@ -601,9 +1237,23 @@ const App: React.FC = () => {
   };
 
   const getManagerActiveTier = (managerId: string, currentOrders: Order[]) => {
+    const today = new Date();
+    const currentMonth = today.getMonth();
+    const currentYear = today.getFullYear();
+
     const teamMembers = users.filter(u => u.managerId === managerId);
     const teamMemberIds = new Set(teamMembers.map(m => m.id));
-    const teamOrders = currentOrders.filter(o => o.status === OrderStatus.APPROVED && o.affiliateId && teamMemberIds.has(o.affiliateId));
+
+    // Filtrar apenas pedidos APROVADOS do MÊS ATUAL para cálculo de nível de carreira
+    const teamOrders = currentOrders.filter(o => {
+      const orderDate = new Date(o.createdAt);
+      return o.status === OrderStatus.APPROVED &&
+        o.affiliateId &&
+        teamMemberIds.has(o.affiliateId) &&
+        orderDate.getMonth() === currentMonth &&
+        orderDate.getFullYear() === currentYear;
+    });
+
     const teamTotalSales = teamOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
     const sortedTiers = [...tiers].sort((a, b) => b.minSales - a.minSales);
     return sortedTiers.find(t => teamTotalSales >= t.minSales) || tiers[0];
@@ -907,12 +1557,13 @@ const App: React.FC = () => {
   };
 
   const handleLoginProcess = async (u: User) => {
-    console.log('[Auth] handleLoginProcess iniciada para:', u.email, 'Role:', u.role);
+    console.log('[Auth] Recibo do LoginView:', u.email, 'Role:', u.role);
 
     // Se houver uma nova senha (após reset), ela já vem hasheada do LoginView.
     // Agora persistimos essa alteração no Supabase para evitar o loop de reset.
     try {
       if (u.id) {
+        console.log('[Auth] Verificando se perfil precisa de atualização persistente...');
         const { error } = await supabase
           .from('users')
           .update({
@@ -922,24 +1573,18 @@ const App: React.FC = () => {
           .eq('id', u.id);
 
         if (error) {
-          console.error('[Auth] Erro ao persistir atualização de senha:', error);
-        } else {
-          console.log('[Auth] Usuário persistido com sucesso no banco.');
+          console.warn('[Auth] Aviso: Falha ao persistir status de senha (não-crítico):', error.message);
         }
       }
     } catch (err) {
-      console.error('[Auth] Exceção ao persistir usuário:', err);
-    }
-
-    if (u.password) {
-      setUsers(prev => prev.map(usr => usr.id === u.id ? u : usr));
+      console.error('[Auth] Exceção na persistência administrativa:', err);
     }
 
     setCurrentUser(u);
     localStorage.setItem('onbio_user_session', JSON.stringify({ id: u.id, role: u.role }));
 
     const targetView = u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'store' : 'dashboard');
-    console.log('[Auth] Redirecionando para visualização:', targetView);
+    console.log('[Auth] Redirecionamento final após login:', targetView);
 
     if (redirectAfterLogin) {
       setView(redirectAfterLogin);
@@ -953,24 +1598,21 @@ const App: React.FC = () => {
 
   const handleUpdateCustomization = async (newCustomization: SiteCustomization) => {
     try {
-      const { data: existing } = await supabase.from('site_customization').select('id').limit(1).single();
+      const { data: existing } = await supabase.from('site_customization').select('id').limit(1).maybeSingle();
+
+      const payload = sanitizeForSupabase({
+        logo: newCustomization.logo,
+        banners: newCustomization.banners,
+        primary_color: newCustomization.primaryColor,
+        secondary_color: newCustomization.secondaryColor
+      });
 
       let error;
       if (existing) {
-        const result = await supabase.from('site_customization').update({
-          logo: newCustomization.logo,
-          banners: newCustomization.banners,
-          primary_color: newCustomization.primaryColor,
-          secondary_color: newCustomization.secondaryColor
-        }).eq('id', existing.id);
+        const result = await supabase.from('site_customization').update(payload).eq('id', existing.id);
         error = result.error;
       } else {
-        const result = await supabase.from('site_customization').insert({
-          logo: newCustomization.logo,
-          banners: newCustomization.banners,
-          primary_color: newCustomization.primaryColor,
-          secondary_color: newCustomization.secondaryColor
-        });
+        const result = await supabase.from('site_customization').insert(payload);
         error = result.error;
       }
 
@@ -1009,12 +1651,14 @@ const App: React.FC = () => {
         await supabase.from('categories').delete().in('id', toDelete);
       }
 
-      const { error } = await supabase.from('categories').upsert(newCategories.map(c => ({
+      const payload = newCategories.map(c => sanitizeForSupabase({
         id: c.id,
         name: c.name,
         description: c.description,
         icon_name: c.iconName
-      })));
+      }));
+
+      const { error } = await supabase.from('categories').upsert(payload);
 
       if (error) throw error;
       setCategories(newCategories);
@@ -1035,14 +1679,17 @@ const App: React.FC = () => {
         await supabase.from('coupons').delete().in('id', toDelete);
       }
 
-      const { error } = await supabase.from('coupons').upsert(newCoupons.map(c => ({
+      const payload = newCoupons.map(c => sanitizeForSupabase({
         id: c.id,
         code: c.code,
         type: c.type,
         value: c.value,
         min_order_value: c.minOrderValue,
-        usage_count: c.usageCount
-      })));
+        usage_count: c.usageCount,
+        expiry_date: c.expiryDate
+      }));
+
+      const { error } = await supabase.from('coupons').upsert(payload);
 
       if (error) throw error;
       setCoupons(newCoupons);
@@ -1063,7 +1710,7 @@ const App: React.FC = () => {
         await supabase.from('testimonials').delete().in('id', toDelete);
       }
 
-      const { error } = await supabase.from('testimonials').upsert(newTestimonials.map(t => ({
+      const payload = newTestimonials.map(t => sanitizeForSupabase({
         id: t.id,
         name: t.name,
         role: t.role,
@@ -1073,7 +1720,9 @@ const App: React.FC = () => {
         status: t.status,
         user_id: t.userId,
         product_id: t.productId
-      })));
+      }));
+
+      const { error } = await supabase.from('testimonials').upsert(payload);
 
       if (error) throw error;
       setTestimonials(newTestimonials);
@@ -1106,7 +1755,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleUpdateTestimonialStatus = async (id: string, status: 'APPROVED' | 'REJECTED') => {
+  const handleUpdateTestimonialStatus = async (id: string, status: 'PENDING' | 'APPROVED' | 'REJECTED') => {
     try {
       const { error } = await supabase.from('testimonials').update({ status }).eq('id', id);
       if (error) throw error;
@@ -1129,12 +1778,14 @@ const App: React.FC = () => {
         await supabase.from('commission_tiers').delete().in('id', toDelete);
       }
 
-      const { error } = await supabase.from('commission_tiers').upsert(newTiers.map(t => ({
+      const payload = newTiers.map(t => sanitizeForSupabase({
         id: t.id,
         name: t.name,
         min_sales: t.minSales,
         manager_bonus_percentage: t.managerBonusPercentage
-      })));
+      }));
+
+      const { error } = await supabase.from('commission_tiers').upsert(payload);
 
       if (error) throw error;
       setTiers(newTiers);
@@ -1147,7 +1798,8 @@ const App: React.FC = () => {
 
   const handleUpdateRules = async (newRules: any) => {
     try {
-      const { error } = await supabase.from('app_settings').upsert({ id: 'default', rules: newRules });
+      const payload = sanitizeForSupabase({ id: 'default', rules: newRules });
+      const { error } = await supabase.from('app_settings').upsert(payload);
       if (error) throw error;
       setRules(newRules);
       alert('Regras de comissão atualizadas!');
@@ -1159,7 +1811,8 @@ const App: React.FC = () => {
 
   const handleUpdateGlobalPaymentDays = async (days: number) => {
     try {
-      const { error } = await supabase.from('app_settings').upsert({ id: 'default', global_payment_days: days });
+      const payload = sanitizeForSupabase({ id: 'default', global_payment_days: days });
+      const { error } = await supabase.from('app_settings').upsert(payload);
       if (error) throw error;
       setGlobalPaymentDays(days);
       alert('Configuração de pagamento salva!');
@@ -1170,18 +1823,16 @@ const App: React.FC = () => {
     try {
       const { data: existing } = await supabase.from('logistics_config').select('id').limit(1).maybeSingle();
 
+      const payload = sanitizeForSupabase({
+        enabled: newConfig.enabled,
+        super_frete_token: newConfig.superFreteToken,
+        origin_zip_code: newConfig.originZipCode
+      });
+
       if (existing) {
-        await supabase.from('logistics_config').update({
-          enabled: newConfig.enabled,
-          super_frete_token: newConfig.superFreteToken,
-          origin_zip_code: newConfig.originZipCode
-        }).eq('id', existing.id);
+        await supabase.from('logistics_config').update(payload).eq('id', existing.id);
       } else {
-        await supabase.from('logistics_config').insert({
-          enabled: newConfig.enabled,
-          super_frete_token: newConfig.superFreteToken,
-          origin_zip_code: newConfig.originZipCode
-        });
+        await supabase.from('logistics_config').insert(payload);
       }
 
       setLogisticsConfig(newConfig);
@@ -1196,22 +1847,19 @@ const App: React.FC = () => {
     try {
       const { data: existing } = await supabase.from('payment_config').select('id').limit(1).maybeSingle();
 
+      const payload = sanitizeForSupabase({
+        mercadopago_enabled: newConfig.mercadopagoEnabled,
+        mercadopago_access_token: newConfig.mercadopagoAccessToken,
+        mercadopago_public_key: newConfig.mercadopagoPublicKey,
+        direct_pix_key: newConfig.directPixKey,
+        updated_at: new Date().toISOString()
+      });
+
       if (existing) {
-        const { error } = await supabase.from('payment_config').update({
-          mercadopago_enabled: newConfig.mercadopagoEnabled,
-          mercadopago_access_token: newConfig.mercadopagoAccessToken,
-          mercadopago_public_key: newConfig.mercadopagoPublicKey,
-          direct_pix_key: newConfig.directPixKey,
-          updated_at: new Date().toISOString()
-        }).eq('id', existing.id);
+        const { error } = await supabase.from('payment_config').update(payload).eq('id', existing.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from('payment_config').insert({
-          mercadopago_enabled: newConfig.mercadopagoEnabled,
-          mercadopago_access_token: newConfig.mercadopagoAccessToken,
-          mercadopago_public_key: newConfig.mercadopagoPublicKey,
-          direct_pix_key: newConfig.directPixKey
-        });
+        const { error } = await supabase.from('payment_config').insert(payload);
         if (error) throw error;
       }
 
@@ -1225,7 +1873,7 @@ const App: React.FC = () => {
 
   const handleAddProduct = async (product: Product) => {
     try {
-      const { error } = await supabase.from('products').insert({
+      const payload = sanitizeForSupabase({
         id: product.id,
         name: product.name,
         description: product.description,
@@ -1247,6 +1895,8 @@ const App: React.FC = () => {
         cst_csosn: product.cstCsosn
       });
 
+      const { error } = await supabase.from('products').insert(payload);
+
       if (error) throw error;
       setProducts(prev => [...prev, product]);
       alert('Produto adicionado com sucesso!');
@@ -1258,7 +1908,7 @@ const App: React.FC = () => {
 
   const handleUpdateProduct = async (updatedProduct: Product) => {
     try {
-      const { error } = await supabase.from('products').update({
+      const payload = sanitizeForSupabase({
         name: updatedProduct.name,
         description: updatedProduct.description,
         price: updatedProduct.price,
@@ -1277,7 +1927,9 @@ const App: React.FC = () => {
         ncm: updatedProduct.ncm,
         cfop: updatedProduct.cfop,
         cst_csosn: updatedProduct.cstCsosn
-      }).eq('id', updatedProduct.id);
+      });
+
+      const { error } = await supabase.from('products').update(payload).eq('id', updatedProduct.id);
 
       if (error) throw error;
       setProducts(prev => prev.map(p => p.id === updatedProduct.id ? updatedProduct : p));
@@ -1285,6 +1937,28 @@ const App: React.FC = () => {
     } catch (err) {
       console.error('Erro ao atualizar produto:', err);
       alert('Erro ao atualizar produto');
+    }
+  };
+
+  const handleDeleteUser = async (userId: string) => {
+    if (!window.confirm('TEM CERTEZA? Esta ação excluirá o usuário e é irreversível.')) return;
+
+    try {
+      // 1. Delete from public.users
+      const { error } = await supabase.from('users').delete().eq('id', userId);
+      if (error) throw error;
+
+      // 2. Tentar deletar da tabela auth (Requer trigger ou RPC, mas vamos manter o fluxo front-end)
+      // Como não temos acesso direto ao admin auth client aqui (sem expor service role),
+      // confiamos que o banco (trigger) ou o admin fará a limpeza, ou aceitamos o "soft delete" do auth.
+      // Se fosse crítico, chamaríamos uma Edge Function.
+
+      // 3. Update local state
+      setUsers(prev => prev.filter(u => u.id !== userId));
+      alert('Usuário excluído com sucesso.');
+    } catch (error) {
+      console.error('Erro ao excluir usuário:', error);
+      alert('Erro ao excluir usuário. Verifique se existem dependências (vendas/comissões) vinculadas.');
     }
   };
 
@@ -1322,11 +1996,24 @@ const App: React.FC = () => {
         phone: u.phone,
         affiliateCode: u.affiliate_code,
         managerId: u.manager_id,
-        address: u.address,
-        bankAccount: u.bank_account,
+        address: u.address ? {
+          street: u.address.street || u.address.logradouro || '',
+          number: u.address.number || '',
+          zipCode: u.address.zipCode || u.address.zip_code || u.address.cep || '',
+          neighborhood: u.address.neighborhood || u.address.bairro || '',
+          city: u.address.city || u.address.localidade || '',
+          state: u.address.state || u.address.uf || ''
+        } : undefined,
+        bankAccount: u.bank_account ? {
+          bankName: u.bank_account.bankName || u.bank_account.bank_name || '',
+          agency: u.bank_account.agency || '',
+          account: u.bank_account.account || '',
+          pixKey: u.bank_account.pixKey || u.bank_account.pix_key || ''
+        } : undefined,
         password: u.password,
         mustResetPassword: u.must_reset_password,
-        joinedAt: u.joined_at
+        joinedAt: u.joined_at,
+        teamGoal: u.team_goal ? parseFloat(u.team_goal) : undefined
       })));
     }
 
@@ -1368,13 +2055,16 @@ const App: React.FC = () => {
     }
   }, [currentUser]);
 
-  const handleLogout = () => {
-    setCurrentUser(null);
-    setUsers([]); // Limpa lista sensível
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    // State clearing is handled by onAuthStateChange listener partially, 
+    // but we can clear specific data here too to be safe/instant
+    setUsers([]);
     setCommissions([]);
     setWithdrawalRequests([]);
     localStorage.removeItem('onbio_user_session');
     localStorage.removeItem('onbio_current_view');
+    // View redirect is handled by listener but explicit support doesn't hurt
     setView('store');
     window.scrollTo(0, 0);
   };
@@ -1419,54 +2109,56 @@ const App: React.FC = () => {
             <LoginView
               onLogin={handleLoginProcess}
               onLookupUser={async (email) => {
-                const { data, error } = await supabase.rpc('get_user_by_email', { email_input: email });
-                if (error || !data || data.length === 0) return null;
-                const userData = data[0];
-                return {
-                  id: userData.id,
-                  name: userData.name,
-                  email: userData.email,
-                  role: userData.role,
-                  cpf: userData.cpf,
-                  rg: userData.rg,
-                  gender: userData.gender,
-                  birthDate: userData.birth_date,
-                  phone: userData.phone,
-                  affiliateCode: userData.affiliate_code,
-                  managerId: userData.manager_id,
-                  address: userData.address,
-                  bankAccount: userData.bank_account,
-                  password: userData.password,
-                  mustResetPassword: userData.must_reset_password,
-                  joinedAt: userData.joined_at
-                };
+                console.log('[Auth] onLookupUser executando para:', email);
+                try {
+                  const { data, error } = await supabase.from('users').select('*').eq('email', email).limit(1);
+                  if (error) {
+                    console.error('[Auth] Erro no onLookupUser query:', error.message);
+                    return null;
+                  }
+                  if (data && data.length > 0) {
+                    console.log('[Auth] Usuário encontrado via email query direto.');
+                    return formatUserData(data[0]);
+                  }
+                  console.warn('[Auth] Nenhum usuário encontrado para este email.');
+                  return null;
+                } catch (e) {
+                  console.error('[Auth] Exceção no onLookupUser:', e);
+                  return null;
+                }
               }}
               onRegister={async (u) => {
+                console.log('[App] Recebido comando onRegister para:', u.email);
+                console.log('[App] Debug Payload -> CPF:', u.cpf, 'RG:', u.rg, 'Phone:', u.phone);
                 try {
-                  // Persistir no Banco de Dados
-                  const hashedPassword = u.password ? hashPassword(u.password) : undefined;
-                  const { error } = await supabase.from('users').insert({
+                  // Persistir no Banco de Dados Público
+                  console.log('[App] Executando UPSERT no Supabase...');
+
+                  // Tratamento de campos vazios para evitar erros de tipo (date) ou unicidade (empty string != null)
+                  const { error } = await supabase.from('users').upsert({
                     id: u.id,
+                    auth_id: u.auth_id,
                     name: u.name,
                     email: u.email,
                     role: u.role,
-                    cpf: u.cpf,
-                    rg: u.rg,
-                    gender: u.gender,
-                    birth_date: u.birthDate,
-                    phone: u.phone,
-                    affiliate_code: u.affiliateCode,
+                    cpf: u.cpf || null,
+                    rg: u.rg || null,
+                    gender: u.gender || null,
+                    birth_date: u.birthDate || null,
+                    phone: u.phone || null,
+                    affiliate_code: u.affiliateCode || null,
                     address: u.address,
                     bank_account: u.bankAccount,
-                    password: hashedPassword,
                     must_reset_password: u.mustResetPassword,
                     joined_at: u.joinedAt
-                  });
+                  }, { onConflict: 'email' });
 
                   if (error) {
+                    console.error('[App] Erro no INSERT/UPSERT:', error);
                     if (error.code === '23505') {
                       alert('Este E-mail ou CPF já está cadastrado!');
                     } else {
+                      alert('Erro ao salvar perfil: ' + error.message);
                       throw error;
                     }
                     return;
@@ -1515,7 +2207,10 @@ const App: React.FC = () => {
             <ProductDetailView
               product={selectedProduct}
               onAddToCart={handleAddToCart}
-              onBack={() => { setView('store'); window.scrollTo(0, 0); }}
+              onBack={() => setView('store')}
+              currentUser={currentUser}
+              testimonials={testimonials}
+              onAddTestimonial={handleAddTestimonial}
             />
           )}
 
@@ -1540,75 +2235,83 @@ const App: React.FC = () => {
           )}
 
           {view === 'customer-dashboard' && currentUser && (
-            <CustomerDashboardView
-              user={currentUser}
-              orders={orders.filter(o => o.customerId === currentUser.id)}
-              products={products}
-              onUpdateProfile={handleUpdateUser}
-              onGoToStore={() => { setView('store'); window.scrollTo(0, 0); }}
-              onUpdateOrder={handleUpdateOrder}
-              logisticsConfig={logisticsConfig}
-              paymentConfig={paymentConfig}
-              onSubmitTestimonial={handleAddTestimonial}
-            />
+            <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
+              <CustomerDashboardView
+                user={currentUser}
+                orders={orders.filter(o => o.customerId === currentUser.id)}
+                products={products}
+                onUpdateProfile={handleUpdateUser}
+                onGoToStore={() => { setView('store'); window.scrollTo(0, 0); }}
+                onUpdateOrder={handleUpdateOrder}
+                logisticsConfig={logisticsConfig}
+                paymentConfig={paymentConfig}
+                onSubmitTestimonial={handleAddTestimonial}
+              />
+            </Suspense>
           )}
 
           {view === 'dashboard' && currentUser && (
-            <DashboardView
-              user={currentUser}
-              orders={orders}
-              commissions={commissions}
-              allUsers={users}
-              onUpdateProfile={handleUpdateUser}
-              onRequestAffiliate={handleRequestAffiliate}
-              onWithdrawalRequest={handleWithdrawalRequest}
-              withdrawalRequests={withdrawalRequests}
-              team={users.filter(u => u.managerId === currentUser.id)}
-              tiers={tiers}
-              rules={rules}
-            />
+            <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
+              <DashboardView
+                user={currentUser}
+                orders={orders}
+                commissions={commissions}
+                allUsers={users}
+                onUpdateProfile={handleUpdateUser}
+                onRequestAffiliate={handleRequestAffiliate}
+                onWithdrawalRequest={handleWithdrawalRequest}
+                withdrawalRequests={withdrawalRequests}
+                team={users.filter(u => u.managerId === currentUser.id)}
+                tiers={tiers}
+                rules={rules}
+                onDeleteUser={handleDeleteUser}
+              />
+            </Suspense>
           )}
 
           {view === 'admin' && currentUser?.role === UserRole.ADMIN && (
-            <AdminView
-              users={users}
-              onAddUser={handleAddUser}
-              onUpdateUser={handleUpdateUser}
-              orders={orders}
-              commissions={commissions}
-              onUpdateCommission={handleUpdateCommission}
-              categories={categories}
-              products={products}
-              coupons={coupons}
-              onUpdateCoupons={handleUpdateCoupons}
-              testimonials={testimonials}
-              onUpdateTestimonials={handleUpdateTestimonials}
-              onUpdateTestimonialStatus={handleUpdateTestimonialStatus}
-              onAddProduct={handleAddProduct}
-              onDeleteProduct={handleDeleteProduct}
-              onUpdateProduct={handleUpdateProduct}
-              onUpdateCategories={handleUpdateCategories}
-              rules={rules}
-              onUpdateRules={handleUpdateRules}
-              onUpdateOrderStatus={handleUpdateOrderStatus}
-              tiers={tiers}
-              onUpdateTiers={handleUpdateTiers}
-              globalPaymentDays={globalPaymentDays}
-              onUpdateGlobalPaymentDays={handleUpdateGlobalPaymentDays}
-              customization={customization}
-              onUpdateCustomization={handleUpdateCustomization}
-              affiliateRequests={affiliateRequests}
-              onApproveAffiliate={handleApproveAffiliate}
-              onRejectAffiliate={handleRejectAffiliate}
-              withdrawalRequests={withdrawalRequests}
-              onApproveWithdrawal={handleApproveWithdrawal}
-              onRejectWithdrawal={handleRejectWithdrawal}
-              logisticsConfig={logisticsConfig}
-              onUpdateLogistics={handleUpdateLogisticsConfig}
-              paymentConfig={paymentConfig}
-              onUpdatePaymentConfig={handleUpdatePaymentConfig}
-              onUpdateOrder={handleUpdateOrder}
-            />
+            <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
+              <AdminView
+                users={users}
+                onAddUser={handleAddUser}
+                onUpdateUser={handleUpdateUser}
+                orders={orders}
+                commissions={commissions}
+                onUpdateCommission={handleUpdateCommission}
+                categories={categories}
+                products={products}
+                coupons={coupons}
+                onUpdateCoupons={handleUpdateCoupons}
+                testimonials={testimonials}
+                onUpdateTestimonials={handleUpdateTestimonials}
+                onUpdateTestimonialStatus={handleUpdateTestimonialStatus}
+                onAddProduct={handleAddProduct}
+                onDeleteProduct={handleDeleteProduct}
+                onUpdateProduct={handleUpdateProduct}
+                onUpdateCategories={handleUpdateCategories}
+                rules={rules}
+                onUpdateRules={handleUpdateRules}
+                onUpdateOrderStatus={handleUpdateOrderStatus}
+                tiers={tiers}
+                onUpdateTiers={handleUpdateTiers}
+                globalPaymentDays={globalPaymentDays}
+                onUpdateGlobalPaymentDays={handleUpdateGlobalPaymentDays}
+                customization={customization}
+                onUpdateCustomization={handleUpdateCustomization}
+                affiliateRequests={affiliateRequests}
+                onApproveAffiliate={handleApproveAffiliate}
+                onRejectAffiliate={handleRejectAffiliate}
+                withdrawalRequests={withdrawalRequests}
+                onApproveWithdrawal={handleApproveWithdrawal}
+                onRejectWithdrawal={handleRejectWithdrawal}
+                logisticsConfig={logisticsConfig}
+                onUpdateLogistics={handleUpdateLogisticsConfig}
+                paymentConfig={paymentConfig}
+                onUpdatePaymentConfig={handleUpdatePaymentConfig}
+                onUpdateOrder={handleUpdateOrder}
+                onLoadUsers={loadUsers}
+              />
+            </Suspense>
           )}
         </main>
       )}

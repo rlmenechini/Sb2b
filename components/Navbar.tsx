@@ -15,11 +15,10 @@ interface NavbarProps {
   onSelectCategory: (id: string | null) => void;
 }
 
-const Navbar: React.FC<NavbarProps> = ({ 
-  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, logo, categories, onSelectCategory 
+const Navbar: React.FC<NavbarProps> = ({
+  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, logo, categories, onSelectCategory
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [showLoginMenu, setShowLoginMenu] = useState(false);
   const [showCategoriesMenu, setShowCategoriesMenu] = useState(false);
   const [simCode, setSimCode] = useState('');
 
@@ -58,28 +57,28 @@ const Navbar: React.FC<NavbarProps> = ({
       <div className="container mx-auto px-4">
         <div className="flex justify-between items-center h-20">
           <div className="flex items-center gap-10">
-            <button 
-              onClick={() => { onSelectCategory(null); onViewChange('store'); }} 
+            <button
+              onClick={() => { onSelectCategory(null); onViewChange('store'); }}
               className="flex items-center"
             >
               {logo && !logo.includes('placeholder') ? (
                 <img src={logo} alt="Onbio Logo" className="h-10 md:h-12 w-auto object-contain" />
               ) : (
                 <div className="flex flex-col items-start">
-                   <span className="text-3xl font-black text-[#002b5c] italic tracking-tighter leading-none">Onbio</span>
+                  <span className="text-3xl font-black text-[#002b5c] italic tracking-tighter leading-none">Onbio</span>
                 </div>
               )}
             </button>
             <div className="hidden lg:flex items-center gap-10">
-              <button 
-                onClick={() => { onSelectCategory(null); onViewChange('store'); }} 
+              <button
+                onClick={() => { onSelectCategory(null); onViewChange('store'); }}
                 className="text-slate-600 hover:text-[#002b5c] font-black text-lg flex items-center gap-2 transition-all tracking-tight"
               >
                 <Home size={22} /> Loja
               </button>
 
               <div className="relative">
-                <button 
+                <button
                   onMouseEnter={() => setShowCategoriesMenu(true)}
                   onClick={() => setShowCategoriesMenu(!showCategoriesMenu)}
                   className="text-slate-600 hover:text-[#002b5c] font-black text-lg flex items-center gap-2 transition-all tracking-tight"
@@ -87,18 +86,18 @@ const Navbar: React.FC<NavbarProps> = ({
                   <List size={22} /> Categorias <ChevronDown size={16} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
                 </button>
                 {showCategoriesMenu && (
-                  <div 
+                  <div
                     className="absolute left-0 mt-3 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl py-3 z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
                     onMouseLeave={() => setShowCategoriesMenu(false)}
                   >
-                    <button 
+                    <button
                       onClick={() => handleCategorySelect(null)}
                       className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-black uppercase tracking-widest border-b border-slate-50 transition-colors"
                     >
                       Todos os Produtos
                     </button>
                     {categories.map((cat) => (
-                      <button 
+                      <button
                         key={cat.id}
                         onClick={() => handleCategorySelect(cat.id)}
                         className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-black uppercase tracking-widest transition-colors flex items-center justify-between group"
@@ -111,13 +110,13 @@ const Navbar: React.FC<NavbarProps> = ({
                 )}
               </div>
 
-              <button 
-                onClick={() => onViewChange('about')} 
+              <button
+                onClick={() => onViewChange('about')}
                 className="text-slate-600 hover:text-[#002b5c] font-black text-lg flex items-center gap-2 transition-all tracking-tight"
               >
                 <Info size={22} /> Sobre
               </button>
-              
+
               <div className="h-6 w-px bg-slate-200 my-auto mx-2"></div>
 
               {currentUser?.role === UserRole.ADMIN && (
@@ -141,22 +140,22 @@ const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center gap-4">
             {/* Campo Cód. Afiliado Estilizado conforme Imagem */}
             <form onSubmit={handleSimulate} className="hidden xl:flex items-center bg-white border border-slate-200 rounded-full overflow-hidden shadow-sm hover:border-slate-300 transition-all">
-              <input 
-                type="text" 
-                placeholder="CÓD. AFILIADO" 
+              <input
+                type="text"
+                placeholder="CÓD. AFILIADO"
                 value={simCode}
                 onChange={(e) => setSimCode(e.target.value.toUpperCase())}
                 className="bg-transparent text-[10px] font-black text-slate-500 placeholder:text-slate-300 px-5 py-2.5 w-32 outline-none tracking-widest"
               />
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 className="bg-slate-50 px-3.5 py-2.5 border-l border-slate-100 hover:bg-[#002b5c] hover:text-white transition-all text-slate-400"
               >
                 <ChevronRight size={16} strokeWidth={3} />
               </button>
             </form>
 
-            <button 
+            <button
               onClick={() => onViewChange('checkout')}
               className="relative p-2.5 text-slate-600 hover:text-[#002b5c] transition-colors"
             >
@@ -171,7 +170,7 @@ const Navbar: React.FC<NavbarProps> = ({
             <div className="relative">
               {currentUser ? (
                 <div className="flex items-center gap-3">
-                  <button 
+                  <button
                     onClick={handleProfileClick}
                     className="text-sm font-black text-[#002b5c] hover:underline underline-offset-4 hidden sm:block decoration-2 transition-all"
                   >
@@ -182,22 +181,12 @@ const Navbar: React.FC<NavbarProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="relative">
-                  <button 
-                    onClick={() => setShowLoginMenu(!showLoginMenu)}
-                    className="flex items-center gap-2 bg-[#002b5c] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:brightness-110 shadow-lg shadow-blue-900/10"
-                  >
-                    <UserIcon size={18} /> Entrar
-                  </button>
-                  {showLoginMenu && (
-                    <div className="absolute right-0 mt-3 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl py-3 z-50 overflow-hidden">
-                      <button onClick={() => {onLogin(UserRole.CUSTOMER); setShowLoginMenu(false);}} className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-bold border-b border-slate-50 transition-colors">Portal do Cliente</button>
-                      <button onClick={() => {onLogin(UserRole.AFFILIATE); setShowLoginMenu(false);}} className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-bold border-b border-slate-50 transition-colors">Portal do Afiliado</button>
-                      <button onClick={() => {onLogin(UserRole.MANAGER); setShowLoginMenu(false);}} className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-bold border-b border-slate-50 transition-colors">Portal do Gestor</button>
-                      <button onClick={() => {onLogin(UserRole.ADMIN); setShowLoginMenu(false);}} className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-bold transition-colors">Portal do Administrador</button>
-                    </div>
-                  )}
-                </div>
+                <button
+                  onClick={() => onViewChange('login')}
+                  className="flex items-center gap-2 bg-[#002b5c] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:brightness-110 shadow-lg shadow-blue-900/10"
+                >
+                  <UserIcon size={18} /> Entrar
+                </button>
               )}
             </div>
 

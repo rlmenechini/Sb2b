@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { User, UserRole } from '../types';
 import { Mail, Lock, User as UserIcon, ArrowRight, Fingerprint, MapPin, Building2, Landmark, Wallet, Map as MapIcon, AlertCircle, Phone, Calendar, UserCheck, ShieldAlert, CheckCircle } from 'lucide-react';
-import { verifyPassword, hashPassword } from '../src/lib/auth';
+import { supabase } from '../src/lib/supabase';
 
 interface LoginViewProps {
   onLogin: (user: User) => void;
-  onRegister: (user: User) => void;
+  onRegister: (user: User) => Promise<void>;
   onLookupUser: (email: string) => Promise<User | null>;
 }
 
@@ -18,6 +18,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   const [name, setName] = useState('');
   const [cpf, setCpf] = useState('');
@@ -41,22 +42,37 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
   });
   const [affiliateCode, setAffiliateCode] = useState('');
 
-  const generateAffiliateCode = () => {
-    const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    let result = '';
-    for (let i = 0; i < 6; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
+  const [errors, setErrors] = useState<{ email?: string, cpf?: string, reset?: string, password?: string }>({});
+
+  // --- MÁSCARAS ---
+  const maskCPF = (v: string) => v.replace(/\D/g, '').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 14);
+  const maskRG = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 12);
+  const maskPhone = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 15);
+  const maskCEP = (v: string) => v.replace(/\D/g, '').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 9);
+
+  const handleCEPChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = maskCEP(e.target.value);
+    setAddress(prev => ({ ...prev, zipCode: val }));
+
+    const cleanCEP = val.replace(/\D/g, '');
+    if (cleanCEP.length === 8) {
+      try {
+        const response = await fetch(`https://viacep.com.br/ws/${cleanCEP}/json/`);
+        const data = await response.json();
+        if (!data.erro) {
+          setAddress(prev => ({
+            ...prev,
+            street: data.logradouro,
+            neighborhood: data.bairro,
+            city: data.localidade,
+            state: data.uf
+          }));
+        }
+      } catch (err) {
+        console.warn('Erro ao buscar CEP:', err);
+      }
     }
-    return result;
   };
-
-  React.useEffect(() => {
-    if (isRegistering && !affiliateCode) {
-      setAffiliateCode(generateAffiliateCode());
-    }
-  }, [isRegistering, affiliateCode]);
-
-  const [errors, setErrors] = useState<{ email?: string, cpf?: string, reset?: string }>({});
 
   const validateComplexity = (pwd: string) => {
     // 8 caracteres, letras, números e caracteres especiais
@@ -66,37 +82,48 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('[Auth] Tentando login para:', email);
+    console.log('[Auth] Iniciando processo de login Supabase para:', email);
 
-    // Busca de usuário via RPC/Backend (não mais na lista global exposta)
-    const user = await onLookupUser(email);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password
+      });
 
-    if (user) {
-      console.log('[Auth] Usuário encontrado:', { id: user.id, email: user.email, role: user.role, hasPassword: !!user.password });
-
-      // Validação de senha segura usando bcrypt (com fallback para texto puro)
-      if (user.password && !verifyPassword(password, user.password)) {
-        console.warn('[Auth] Falha na verificação de senha para:', email);
-        alert('Senha incorreta.');
-        return;
+      if (error) {
+        console.error('[Auth] Erro retornado pelo Supabase:', error.message);
+        throw error;
       }
 
-      console.log('[Auth] Senha verificada com sucesso para:', email);
+      if (data.user) {
+        console.log('[Auth] Login Supabase bem-sucedido. Buscando perfil público...');
+        // Buscar perfil público
+        const userProfile = await onLookupUser(email);
 
-      if (user.mustResetPassword && (user.role === UserRole.AFFILIATE || user.role === UserRole.MANAGER)) {
-        console.log('[Auth] Reset de senha obrigatório detectado para:', email);
-        setPendingUser(user);
-        setIsResetting(true);
-      } else {
-        onLogin(user);
+        if (userProfile) {
+          console.log('[Auth] Perfil encontrado:', userProfile.role);
+          // CORRIGIDO: Verificar must_reset_password para TODOS os roles
+          if (userProfile.mustResetPassword) {
+            console.log('[Auth] Usuário deve resetar senha.');
+            setPendingUser(userProfile);
+            setIsResetting(true);
+          } else {
+            console.log('[Auth] Chamando callback onLogin...');
+            onLogin(userProfile);
+          }
+        } else {
+          console.error('[Auth] PERFIL NÃO ENCONTRADO na tabela pública para este email!');
+          alert('Erro Crítico: Seu usuário de login existe, mas seus dados de perfil não foram encontrados. Por favor, avise o suporte.');
+          await supabase.auth.signOut();
+        }
       }
-    } else {
-      console.warn('[Auth] Usuário não encontrado:', email);
-      alert('Usuário não encontrado. Verifique os dados ou realize seu cadastro.');
+    } catch (error: any) {
+      console.error('[Auth] Falha no try-catch do Login:', error);
+      alert('Erro ao entrar: ' + (error.message || 'Erro desconhecido'));
     }
   };
 
-  const handlePasswordReset = (e: React.FormEvent) => {
+  const handlePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
 
@@ -110,47 +137,101 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
       return;
     }
 
-    if (pendingUser) {
-      const updatedUser: User = {
-        ...pendingUser,
-        password: hashPassword(newPassword),
-        mustResetPassword: false
-      };
-      onLogin(updatedUser);
-      alert('Senha atualizada com sucesso!');
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+
+      if (pendingUser) {
+        // Atualiza flag no banco público
+        await supabase.from('users').update({ must_reset_password: false }).eq('id', pendingUser.id);
+
+        const updatedUser = { ...pendingUser, mustResetPassword: false };
+        onLogin(updatedUser);
+        alert('Senha atualizada com sucesso!');
+      }
+    } catch (error: any) {
+      alert('Erro ao atualizar senha: ' + error.message);
     }
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    const sanitize = (s: string) => s.replace(/\D/g, '');
-    const userExists = await onLookupUser(email);
+    setErrors({});
 
-    if (userExists) {
-      setErrors({
-        email: 'Este e-mail já está cadastrado!'
-      });
+    if (password !== confirmPassword) {
+      setErrors({ password: 'As senhas não coincidem.' });
       return;
     }
 
-    const newUser: User = {
-      id: 'u_' + Date.now(),
-      name,
-      email,
-      role: UserRole.CUSTOMER,
-      joinedAt: new Date().toISOString(),
-      cpf,
-      rg,
-      gender,
-      birthDate,
-      phone,
-      address,
-      affiliateCode,
-      bankAccount: bankAccount.bankName ? bankAccount : undefined,
-      password,
-      mustResetPassword: false
-    };
-    onRegister(newUser);
+    if (!validateComplexity(password)) {
+      setErrors({ password: 'A senha deve ter 8+ caracteres, incluir letras, números e caracteres especiais.' });
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      console.log('[Auth] Iniciando registro Supabase...');
+      // 1. Criar Auth User
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            name,
+            cpf: cpf.replace(/\D/g, ''),
+            rg: rg.replace(/\D/g, ''),
+            gender,
+            birth_date: birthDate,
+            phone: phone.replace(/\D/g, ''),
+            address: {
+              ...address,
+              zipCode: address.zipCode.replace(/\D/g, '')
+            }
+          }
+        }
+      });
+
+      if (error) {
+        console.error('[Auth] Erro no signUp:', error.message);
+        throw error;
+      }
+
+      if (data.user) {
+        console.log('[Auth] Registro Supabase OK. ID:', data.user.id);
+        const newUser: User = {
+          id: 'u_' + Date.now(),
+          auth_id: data.user.id,
+          name,
+          email,
+          role: UserRole.CUSTOMER,
+          joinedAt: new Date().toISOString(),
+          cpf: cpf.replace(/\D/g, ''),
+          rg: rg.replace(/\D/g, ''),
+          gender,
+          birthDate,
+          phone: phone.replace(/\D/g, ''),
+          address: {
+            ...address,
+            zipCode: address.zipCode.replace(/\D/g, '')
+          },
+          mustResetPassword: false
+        };
+
+        console.log('[Auth] Objeto newUser pronto. Chamando onRegister do App...');
+        // Chamar o onRegister do App com timeout de segurança
+        await Promise.race([
+          onRegister(newUser),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Tempo esgotado ao salvar perfil.')), 15000))
+        ]);
+        console.log('[Auth] onRegister finalizado com sucesso.');
+      }
+    } catch (error: any) {
+      console.error('[Auth] Falha crítica no cadastro:', error);
+      alert('Erro ao cadastrar: ' + (error.message || 'Erro desconhecido'));
+    } finally {
+      console.log('[Auth] Finalizando estado de carregamento.');
+      setIsLoading(false);
+    }
   };
 
   const Tooltip = ({ message }: { message: string }) => (
@@ -260,19 +341,6 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
                   />
                 </div>
 
-                <div className="relative">
-                  <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                  <input
-                    readOnly
-                    type="text"
-                    placeholder="Seu Código de Afiliado"
-                    value={affiliateCode}
-                    className="w-full bg-slate-100 border-2 border-slate-100 rounded-2xl pl-12 pr-4 py-4 font-black tracking-widest text-[#002b5c] cursor-default outline-none"
-                  />
-                  <div className="absolute right-4 top-1/2 -translate-y-1/2">
-                    <span className="text-[8px] font-black text-slate-400 uppercase tracking-tighter">Seu Código</span>
-                  </div>
-                </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="relative">
@@ -283,11 +351,8 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
                       type="text"
                       placeholder="CPF"
                       value={cpf}
-                      onChange={(e) => {
-                        setCpf(e.target.value);
-                        if (errors.cpf) setErrors({ ...errors, cpf: undefined });
-                      }}
-                      className={`w-full border-2 rounded-2xl pl-12 pr-4 py-4 font-bold outline-none transition-all ${errors.cpf ? 'bg-red-50 border-red-500 text-red-900' : 'bg-slate-50 border-slate-50 focus:ring-2 focus:ring-blue-500 focus:bg-white'}`}
+                      onChange={(e) => setCpf(maskCPF(e.target.value))}
+                      className={`w-full border-2 rounded-2xl pl-12 pr-4 py-4 font-bold outline-none transition-all focus:ring-2 focus:ring-blue-500 focus:bg-white bg-slate-50 border-slate-50`}
                     />
                   </div>
                   <div className="relative">
@@ -297,7 +362,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
                       type="text"
                       placeholder="RG"
                       value={rg}
-                      onChange={(e) => setRg(e.target.value)}
+                      onChange={(e) => setRg(maskRG(e.target.value))}
                       className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
                     />
                   </div>
@@ -337,7 +402,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
                     type="tel"
                     placeholder="Telefone / WhatsApp"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(maskPhone(e.target.value))}
                     className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
                   />
                 </div>
@@ -345,20 +410,55 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
 
               <div className="space-y-4">
                 <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2"><MapIcon size={14} /> Endereço Residencial</p>
-                <div className="grid grid-cols-12 gap-3">
+                <div className="grid grid-cols-1 gap-3">
+                  <div className="relative">
+                    <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                    <input
+                      required
+                      placeholder="CEP"
+                      value={address.zipCode}
+                      onChange={handleCEPChange}
+                      className="w-full bg-white border-2 border-blue-500/10 rounded-2xl pl-12 pr-4 py-4 font-black text-blue-900 outline-none transition-all focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 gap-3">
+                    <input
+                      required
+                      placeholder="Cidade"
+                      value={address.city}
+                      onChange={(e) => setAddress({ ...address, city: e.target.value })}
+                      className="col-span-8 md:col-span-9 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    />
+                    <input
+                      required
+                      placeholder="UF"
+                      value={address.state}
+                      maxLength={2}
+                      onChange={(e) => setAddress({ ...address, state: e.target.value.toUpperCase() })}
+                      className="col-span-4 md:col-span-3 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold text-center focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    />
+                  </div>
+                  <div className="grid grid-cols-12 gap-3">
+                    <input
+                      required
+                      placeholder="Rua / Logradouro"
+                      value={address.street}
+                      onChange={(e) => setAddress({ ...address, street: e.target.value })}
+                      className="col-span-12 md:col-span-9 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    />
+                    <input
+                      required
+                      placeholder="Nº"
+                      value={address.number}
+                      onChange={(e) => setAddress({ ...address, number: e.target.value })}
+                      className="col-span-12 md:col-span-3 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    />
+                  </div>
                   <input
-                    required
-                    placeholder="Rua / Logradouro"
-                    value={address.street}
-                    onChange={(e) => setAddress({ ...address, street: e.target.value })}
-                    className="col-span-12 md:col-span-9 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                  />
-                  <input
-                    required
-                    placeholder="Nº"
-                    value={address.number}
-                    onChange={(e) => setAddress({ ...address, number: e.target.value })}
-                    className="col-span-12 md:col-span-3 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="Bairro"
+                    value={address.neighborhood}
+                    onChange={(e) => setAddress({ ...address, neighborhood: e.target.value })}
+                    className="col-span-12 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                   />
                 </div>
               </div>
@@ -374,6 +474,7 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
                 required
                 type="email"
                 placeholder="E-mail principal"
+                autoComplete="new-email"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -388,16 +489,46 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
               <input
                 required
                 type="password"
-                placeholder="Sua senha"
+                placeholder={isRegistering ? "Crie uma senha" : "Sua senha"}
+                autoComplete={isRegistering ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
               />
             </div>
+
+            {isRegistering && (
+              <div className="relative">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                <input
+                  required
+                  type="password"
+                  placeholder="Confirme sua senha"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
+                />
+              </div>
+            )}
+
+            {errors.password && (
+              <div className="bg-red-50 text-red-600 p-4 rounded-xl text-[10px] font-black uppercase tracking-tight flex items-center gap-3">
+                <AlertCircle size={14} /> {errors.password}
+              </div>
+            )}
           </div>
 
-          <button type="submit" className="w-full py-5 rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#1a2b6d] text-white shadow-blue-900/20 hover:brightness-110">
-            {isRegistering ? 'Finalizar Cadastro' : 'Entrar na Conta'} <ArrowRight size={20} />
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="w-full py-5 rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#1a2b6d] text-white shadow-blue-900/20 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isLoading ? (
+              <div className="w-6 h-6 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
+            ) : (
+              <>{isRegistering ? 'Finalizar Cadastro' : 'Entrar na Conta'} <ArrowRight size={20} /></>
+            )}
           </button>
         </form>
 
@@ -408,6 +539,9 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
           <button
             onClick={() => {
               setIsRegistering(!isRegistering);
+              setEmail('');
+              setPassword('');
+              setConfirmPassword('');
               setErrors({});
             }}
             className="text-blue-600 font-black uppercase tracking-widest text-xs hover:underline"
