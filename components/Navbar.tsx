@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { User, UserRole, Category } from '../types';
-import { ShoppingCart, User as UserIcon, LogOut, LayoutDashboard, Store, Settings, Menu, X, Package, Link2, ChevronRight, Home, Info, Tag, ChevronDown, List } from 'lucide-react';
+import { ShoppingCart, User as UserIcon, LogOut, LayoutDashboard, Store, Settings, Menu, X, Package, Link2, ChevronRight, Home, Info, Tag, ChevronDown, List, Sparkles } from 'lucide-react';
 
 interface NavbarProps {
   currentUser: User | null;
@@ -13,10 +13,11 @@ interface NavbarProps {
   logo?: string;
   categories: Category[];
   onSelectCategory: (id: string | null) => void;
+  onClearAffiliate: () => void;
 }
 
 const Navbar: React.FC<NavbarProps> = ({
-  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, logo, categories, onSelectCategory
+  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, onClearAffiliate, logo, categories, onSelectCategory
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [showCategoriesMenu, setShowCategoriesMenu] = useState(false);
@@ -49,13 +50,33 @@ const Navbar: React.FC<NavbarProps> = ({
   return (
     <nav className="bg-white border-b border-slate-200 sticky top-0 z-50">
       {activeAffiliate && (
-        <div className="bg-[#002b5c] text-white py-1.5 px-4 text-[10px] font-black uppercase tracking-[0.2em] flex items-center justify-center gap-3 animate-in fade-in slide-in-from-top-1">
-          <Link2 size={12} className="animate-pulse" /> Navegando com indicação de: <span className="underline decoration-2 underline-offset-2">{activeAffiliate.name}</span>
+        <div className="bg-gradient-to-r from-[#001f42] via-[#002b5c] to-[#001f42] text-white py-2.5 px-4 text-[10px] sm:text-xs font-black uppercase tracking-[0.15em] flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-6 animate-in fade-in slide-in-from-top-2 duration-500 shadow-inner border-b border-white/5 relative overflow-hidden">
+          <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-5 pointer-events-none"></div>
+          <div className="flex items-center gap-2 relative z-10">
+            <Link2 size={14} className="text-blue-300" />
+            <span>Você está comprando com <span className="text-blue-300">indicação especial</span> de:</span>
+            <span className="bg-white/10 px-3 py-1 rounded-lg border border-white/10 shadow-sm ml-1 text-white/90">
+              {activeAffiliate.name}
+            </span>
+          </div>
+          <div className="h-4 w-px bg-white/10 hidden sm:block relative z-10"></div>
+          <div className="flex items-center gap-2 text-emerald-400 font-black relative z-10">
+            <Sparkles size={14} className="animate-pulse" />
+            <span className="animate-pulse">Descontos de Afiliado Ativados em várias categorias!</span>
+          </div>
+
+          <button
+            onClick={onClearAffiliate}
+            className="absolute right-4 top-1/2 -translate-y-1/2 text-white/40 hover:text-white transition-colors p-1 z-20"
+            title="Remover indicação"
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
 
       <div className="container mx-auto px-4">
-        <div className="flex justify-between items-center h-20">
+        <div className="flex justify-between items-center h-16">
           <div className="flex items-center gap-10">
             <button
               onClick={() => { onSelectCategory(null); onViewChange('store'); }}
@@ -69,21 +90,21 @@ const Navbar: React.FC<NavbarProps> = ({
                 </div>
               )}
             </button>
-            <div className="hidden lg:flex items-center gap-10">
+            <div className="hidden lg:flex items-center gap-8">
               <button
                 onClick={() => { onSelectCategory(null); onViewChange('store'); }}
-                className="text-slate-600 hover:text-[#002b5c] font-black text-lg flex items-center gap-2 transition-all tracking-tight"
+                className="text-slate-600 hover:text-[#002b5c] font-black text-sm flex items-center gap-1.5 transition-all tracking-tight uppercase"
               >
-                <Home size={22} /> Loja
+                <Home size={18} /> Loja
               </button>
 
               <div className="relative">
                 <button
                   onMouseEnter={() => setShowCategoriesMenu(true)}
                   onClick={() => setShowCategoriesMenu(!showCategoriesMenu)}
-                  className="text-slate-600 hover:text-[#002b5c] font-black text-lg flex items-center gap-2 transition-all tracking-tight"
+                  className="text-slate-600 hover:text-[#002b5c] font-black text-sm flex items-center gap-1.5 transition-all tracking-tight uppercase"
                 >
-                  <List size={22} /> Categorias <ChevronDown size={16} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
+                  <List size={18} /> Categorias <ChevronDown size={14} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
                 </button>
                 {showCategoriesMenu && (
                   <div
@@ -112,9 +133,9 @@ const Navbar: React.FC<NavbarProps> = ({
 
               <button
                 onClick={() => onViewChange('about')}
-                className="text-slate-600 hover:text-[#002b5c] font-black text-lg flex items-center gap-2 transition-all tracking-tight"
+                className="text-slate-600 hover:text-[#002b5c] font-black text-sm flex items-center gap-1.5 transition-all tracking-tight uppercase"
               >
-                <Info size={22} /> Sobre
+                <Info size={18} /> Sobre
               </button>
 
               <div className="h-6 w-px bg-slate-200 my-auto mx-2"></div>

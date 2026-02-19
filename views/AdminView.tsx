@@ -10,7 +10,7 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -53,6 +53,8 @@ interface AdminViewProps {
   onUpdateOrder: (id: string, updates: Partial<Order>) => void;
   paymentConfig: PaymentConfig;
   onUpdatePaymentConfig: (config: PaymentConfig) => void;
+  onDeleteUser?: (id: string) => void;
+  onLoadUsers?: () => void;
 }
 
 const AdminView: React.FC<AdminViewProps> = ({
@@ -62,7 +64,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   onUpdateTiers, globalPaymentDays, onUpdateGlobalPaymentDays, customization,
   onUpdateCustomization, affiliateRequests, onApproveAffiliate, onRejectAffiliate,
   withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder,
-  paymentConfig, onUpdatePaymentConfig
+  paymentConfig, onUpdatePaymentConfig, onDeleteUser
 }) => {
   const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals'>('orders');
 
@@ -89,6 +91,8 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Estados para Categorias
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryDesc, setNewCategoryDesc] = useState('');
+  const [newCategoryDiscount, setNewCategoryDiscount] = useState('0');
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
   // Estados para Produtos
   const [showAddProduct, setShowAddProduct] = useState(false);
@@ -97,7 +101,8 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [productForm, setProductForm] = useState({
     name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', price: '', categoryId: '', images: [] as string[], stock: '',
     sizes: [] as string[], sizePrices: [] as string[],
-    weight: '', width: '', height: '', length: ''
+    weight: '', width: '', height: '', length: '',
+    variationDimensions: {} as { [key: string]: { weight: number, height: number, width: number, length: number } }
   });
 
   // Estados para Cupons
@@ -143,6 +148,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   // Estados para Config Mercado Pago
   const [showMpToken, setShowMpToken] = useState(false);
+  const [showWebhookSecret, setShowWebhookSecret] = useState(false);
   const [tempPayment, setTempPayment] = useState<PaymentConfig>(paymentConfig);
   useMemo(() => setTempPayment(paymentConfig), [paymentConfig]);
 
@@ -253,10 +259,16 @@ const AdminView: React.FC<AdminViewProps> = ({
       const orderProducts = order.items.map(item => {
         const product = products.find(p => p.id === item.productId);
         if (product) {
-          totalWeight += (product.weight || 0) * item.quantity;
+          const vDim = item.selectedSize && product.variationDimensions ? product.variationDimensions[item.selectedSize] : null;
+          const w = vDim?.weight || product.weight || 0;
+          const h = vDim?.height || product.height || 0;
+          const wd = vDim?.width || product.width || 0;
+          const l = vDim?.length || product.length || 0;
+
+          totalWeight += w * item.quantity;
 
           // Heurística de empilhamento: Mantemos as duas maiores dimensões e somamos a menor pela quantidade
-          const dims = [(product.height || 0), (product.width || 0), (product.length || 0)].sort((a, b) => b - a);
+          const dims = [h, wd, l].sort((a, b) => b - a);
           maxHeight = Math.max(maxHeight, dims[0]);
           maxWidth = Math.max(maxWidth, dims[1]);
           maxLength += dims[2] * item.quantity;
@@ -265,10 +277,10 @@ const AdminView: React.FC<AdminViewProps> = ({
             name: product.name,
             quantity: Number(item.quantity),
             unitary_value: Number(product.price),
-            weight: product.weight,
-            height: product.height,
-            width: product.width,
-            length: product.length
+            weight: w,
+            height: h,
+            width: wd,
+            length: l
           };
         }
         return null;
@@ -276,19 +288,20 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       const customer = users.find(u => u.id === order.customerId);
 
-      const orderData = {
+      const itemsSubtotal = order.items.reduce((acc, item) => acc + (item.price * item.quantity), 0);
+
+      const orderData: any = {
         from: {
-          name: admin.name.trim().includes(' ') ? admin.name : `Loja ${admin.name}`,
+          name: customization.logo ? "Onbio Oficial" : (admin.name.trim().includes(' ') ? admin.name : `Loja ${admin.name}`),
           document: admin.cpf || '00000000000',
           email: admin.email || 'contato@onbio.com',
           phone: admin.phone || '11999999999',
           address: admin.address.street,
           number: admin.address.number || '0',
-          complement: admin.address.complement || '',
           district: admin.address.neighborhood || 'Centro',
           city: admin.address.city,
-          state_abbr: admin.address.state.substring(0, 2).toUpperCase(),
-          postal_code: admin.address.zipCode.replace(/\D/g, '')
+          state_abbr: (admin.address.state || 'SP').substring(0, 2).toUpperCase(),
+          postal_code: (logisticsConfig.originZipCode || admin.address.zipCode || '').replace(/\D/g, '')
         },
         to: {
           name: customer?.name || 'Cliente Final',
@@ -297,29 +310,32 @@ const AdminView: React.FC<AdminViewProps> = ({
           phone: customer?.phone || '11999999999',
           address: order.shippingAddress?.street || '',
           number: order.shippingAddress?.number || '0',
-          complement: (order.shippingAddress as any)?.complement || '',
           district: order.shippingAddress?.neighborhood || 'Bairro',
           city: order.shippingAddress?.city || '',
-          state_abbr: order.shippingAddress?.state.substring(0, 2).toUpperCase() || '',
-          postal_code: order.shippingAddress?.zipCode.replace(/\D/g, '') || ''
+          state_abbr: (order.shippingAddress?.state || 'SP').substring(0, 2).toUpperCase(),
+          postal_code: (order.shippingAddress?.zipCode || '').replace(/\D/g, '') || ''
         },
         service: serviceId,
-        products: orderProducts,
         volumes: [
           {
             height: Math.ceil(Math.max(2, maxHeight)),
             width: Math.ceil(Math.max(11, maxWidth)),
             length: Math.ceil(Math.max(16, maxLength)),
-            weight: Math.max(0.3, totalWeight)
+            weight: Math.max(0.1, totalWeight),
+            products: orderProducts
           }
         ],
         options: {
-          insurance_value: orderProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0),
+          use_insurance_value: itemsSubtotal > 0,
+          insurance_value: itemsSubtotal,
           receipt: false,
           own_hand: false,
           non_commercial: true
         }
       };
+
+      if (admin.address.complement) orderData.from.complemento = admin.address.complement;
+      if (order.shippingAddress?.complement) orderData.to.complemento = order.shippingAddress.complement;
 
       console.log("=== [ADMIN] Gerando Etiqueta ===");
       console.log("Dimensões calculadas:");
@@ -345,21 +361,10 @@ const AdminView: React.FC<AdminViewProps> = ({
         ]
       };
 
-      // Atualiza o estado local imediatamente
+      // Atualiza o estado local e persiste no banco via App.tsx
       onUpdateOrder(orderId, updates);
       if (selectedOrderForView?.id === orderId) {
         setSelectedOrderForView({ ...selectedOrderForView, ...updates });
-      }
-
-      // Persiste no banco de dados via Supabase
-      const { error: updateError } = await supabase
-        .from('orders')
-        .update(updates)
-        .eq('id', orderId);
-
-      if (updateError) {
-        console.error("Erro ao salvar rastreio no banco:", updateError);
-        alert("Etiqueta gerada, mas houve erro ao salvar o rastreio no banco.");
       }
 
       alert(result.tracking ? `Etiqueta gerada! Código: ${result.tracking}` : "Etiqueta gerada com sucesso!");
@@ -430,16 +435,28 @@ const AdminView: React.FC<AdminViewProps> = ({
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCategoryName) return;
+
+    const discount = parseFloat(newCategoryDiscount.replace(',', '.')) / 100 || 0;
+
     const newCat: Category = {
-      id: `cat_${Date.now()}`,
+      id: editingCategory ? editingCategory.id : `cat_${Date.now()}`,
       name: newCategoryName,
       description: newCategoryDesc,
-      iconName: 'Droplets'
+      iconName: 'Droplets',
+      affiliateDiscountPercentage: discount
     };
-    onUpdateCategories([...categories, newCat]);
+
+    if (editingCategory) {
+      onUpdateCategories(categories.map(c => c.id === editingCategory.id ? newCat : c));
+    } else {
+      onUpdateCategories([...categories, newCat]);
+    }
+
     setNewCategoryName('');
     setNewCategoryDesc('');
-    alert('Categoria adicionada com sucesso!');
+    setNewCategoryDiscount('0');
+    setEditingCategory(null);
+    alert(editingCategory ? 'Categoria atualizada!' : 'Categoria adicionada com sucesso!');
   };
 
   const handleDeleteCategory = (id: string) => {
@@ -526,16 +543,20 @@ const AdminView: React.FC<AdminViewProps> = ({
     setProductForm(prev => ({
       ...prev,
       sizes: [...prev.sizes, ''],
-      sizePrices: [...prev.sizePrices, '']
+      sizePrices: [...prev.sizePrices, ''],
+      variationDimensions: { ...prev.variationDimensions }
     }));
   };
 
   const handleRemoveSize = (index: number) => {
     const newSizes = [...productForm.sizes];
     const newPrices = [...productForm.sizePrices];
+    const removedSize = newSizes[index];
     newSizes.splice(index, 1);
     newPrices.splice(index, 1);
-    setProductForm(prev => ({ ...prev, sizes: newSizes, sizePrices: newPrices }));
+    const newVariationDimensions = { ...productForm.variationDimensions };
+    if (removedSize) delete newVariationDimensions[removedSize];
+    setProductForm(prev => ({ ...prev, sizes: newSizes, sizePrices: newPrices, variationDimensions: newVariationDimensions }));
   };
 
   const handleProductImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -582,7 +603,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       weight: parseFloat(productForm.weight) || undefined,
       width: parseFloat(productForm.width) || undefined,
       height: parseFloat(productForm.height) || undefined,
-      length: parseFloat(productForm.length) || undefined
+      length: parseFloat(productForm.length) || undefined,
+      variationDimensions: productForm.variationDimensions
     };
     if (editingProduct) onUpdateProduct(data);
     else onAddProduct(data);
@@ -1185,15 +1207,87 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-6 flex items-center gap-2"><UserIcon size={14} /> Dados do Comprador</p>
                             {(() => {
                               const c = users.find(u => u.id === selectedOrderForView.customerId);
+                              const addr = selectedOrderForView.shippingAddress;
                               return (
                                 <div className="space-y-4">
                                   <div><p className="text-[9px] font-black text-slate-400 uppercase">Nome Completo</p><p className="font-black text-slate-900 tracking-tight italic uppercase">{c?.name || 'Visitante'}</p></div>
                                   <div><p className="text-[9px] font-black text-slate-400 uppercase">E-mail</p><p className="font-bold text-slate-700">{c?.email || '---'}</p></div>
                                   <div><p className="text-[9px] font-black text-slate-400 uppercase">Telefone</p><p className="font-bold text-slate-700">{c?.phone || '---'}</p></div>
+
+                                  {addr && (
+                                    <div className="pt-4 mt-4 border-t border-slate-100">
+                                      <div className="flex items-center justify-between mb-2">
+                                        <p className="text-[9px] font-black text-indigo-500 uppercase flex items-center gap-2"><MapPin size={10} /> Endereço de Entrega</p>
+                                        <button
+                                          onClick={() => {
+                                            const text = `${addr.street}, ${addr.number}${addr.complement ? ' - ' + addr.complement : ''}\n${addr.neighborhood}\n${addr.city} - ${addr.state}\nCEP: ${addr.zipCode}`;
+                                            navigator.clipboard.writeText(text);
+                                            alert('Endereço copiado!');
+                                          }}
+                                          className="text-[8px] font-black text-slate-400 hover:text-indigo-600 uppercase tracking-widest flex items-center gap-1"
+                                        >
+                                          <Copy size={10} /> Copiar
+                                        </button>
+                                      </div>
+                                      <p className="text-xs font-bold text-slate-700 leading-tight uppercase">
+                                        {addr.street}, {addr.number} {addr.complement && `- ${addr.complement}`}
+                                      </p>
+                                      <p className="text-[10px] text-slate-500 font-medium uppercase">
+                                        {addr.neighborhood} • {addr.city}/{addr.state}
+                                      </p>
+                                      <p className="text-[10px] text-slate-400 font-mono">{addr.zipCode}</p>
+                                    </div>
+                                  )}
+
+                                  <div className="pt-4 mt-4 border-t border-slate-100 space-y-3">
+                                    <p className="text-[9px] font-black text-blue-500 uppercase flex items-center gap-2 mb-1"><Users size={10} /> Indicação (Afiliado)</p>
+                                    <select
+                                      value={selectedOrderForView.affiliateId || ''}
+                                      onChange={(e) => {
+                                        const newAffId = e.target.value || undefined;
+                                        onUpdateOrder(selectedOrderForView.id, { affiliateId: newAffId });
+                                        setSelectedOrderForView({ ...selectedOrderForView, affiliateId: newAffId });
+                                      }}
+                                      className="w-full bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-xs outline-none focus:border-blue-500"
+                                    >
+                                      <option value="">Sem Afiliado / Venda Direta</option>
+                                      {users.filter(u => u.role === UserRole.AFFILIATE || u.role === UserRole.MANAGER).map(u => (
+                                        <option key={u.id} value={u.id}>
+                                          {u.name} ({u.role})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {selectedOrderForView.affiliateId && !selectedOrderForView.commissionCalculated && (
+                                      <p className="text-[9px] text-amber-600 font-bold bg-amber-50 p-2 rounded-lg border border-amber-100">
+                                        Comissão pendente de processamento.
+                                      </p>
+                                    )}
+                                  </div>
                                 </div>
                               );
                             })()}
                           </section>
+                          {selectedOrderForView.paymentId && (
+                            <section className="bg-[#002b5c] text-white p-8 rounded-[2.5rem] shadow-lg shadow-blue-900/10">
+                              <p className="text-[10px] font-black uppercase text-blue-200 tracking-widest border-b border-white/10 pb-4 mb-6 flex items-center gap-2"><CreditCard size={14} /> Dados do Pagamento</p>
+                              <div className="space-y-4">
+                                <div>
+                                  <p className="text-[9px] font-black text-blue-300 uppercase">Gateway / ID Transação</p>
+                                  <p className="font-mono text-sm font-black truncate">Mercado Pago • {selectedOrderForView.paymentId}</p>
+                                </div>
+                                <div className="grid grid-cols-2 gap-4">
+                                  <div>
+                                    <p className="text-[9px] font-black text-blue-300 uppercase">Status Pagto</p>
+                                    <p className="font-black text-xs uppercase tracking-widest">{selectedOrderForView.paymentStatus}</p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[9px] font-black text-blue-300 uppercase">Detalhe</p>
+                                    <p className="font-bold text-[10px] uppercase truncate">{selectedOrderForView.paymentStatusDetail?.replace(/_/g, ' ')}</p>
+                                  </div>
+                                </div>
+                              </div>
+                            </section>
+                          )}
                           <section className="bg-white border border-slate-200 p-8 rounded-[2.5rem] shadow-sm">
                             <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-6 flex items-center gap-2"><Clock size={14} /> Status do Pedido</p>
                             <div className="flex flex-col gap-3">
@@ -1244,6 +1338,19 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     <ArrowRight size={16} className="rotate-180" /> Estornar Pedido
                                   </button>
                                 )}
+                                {selectedOrderForView.status === OrderStatus.APPROVED && !selectedOrderForView.commissionCalculated && selectedOrderForView.affiliateId && (
+                                  <button
+                                    onClick={() => {
+                                      if (confirm("Deseja processar as comissões deste pedido agora?")) {
+                                        onUpdateOrderStatus(selectedOrderForView.id, OrderStatus.APPROVED);
+                                        alert("Processamento de comissões disparado!");
+                                      }
+                                    }}
+                                    className="w-full bg-blue-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-blue-700 transition-all shadow-lg"
+                                  >
+                                    <Wallet size={16} /> Processar Comissões
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </section>
@@ -1279,7 +1386,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-2xl outline-none focus:border-[#002b5c] transition-all"
                   />
                 </div>
-                <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowUserForm(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 transition-all"><PlusCircle size={20} /> Novo Usuário</button>
+                <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowUserForm(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 transition-all"><PlusCircle size={20} /> Novo Usuário</button>
               </div>
 
               {showUserForm && (
@@ -1402,6 +1509,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </div>
                             </div>
                             <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">COMPLEMENTO</label>
+                              <input value={userForm.address?.complement} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, complement: e.target.value } })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                            </div>
+                            <div className="space-y-2">
                               <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">BAIRRO</label>
                               <input value={userForm.address?.neighborhood} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, neighborhood: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                             </div>
@@ -1498,12 +1609,24 @@ const AdminView: React.FC<AdminViewProps> = ({
                           </span>
                         </td>
                         <td className="px-8 py-5 text-right">
-                          <button
-                            onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowUserForm(true); }}
-                            className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
-                          >
-                            <Edit size={20} />
-                          </button>
+                          <div className="flex justify-end gap-2">
+                            <button
+                              onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowUserForm(true); }}
+                              className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
+                              title="Editar Usuário"
+                            >
+                              <Edit size={20} />
+                            </button>
+                            {onDeleteUser && (
+                              <button
+                                onClick={() => onDeleteUser(u.id)}
+                                className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                                title="Excluir do Sistema"
+                              >
+                                <Trash2 size={20} />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1567,7 +1690,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <div className="space-y-6">
               <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
                 <div className="relative w-full max-w-md"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} /><input type="text" placeholder="Pesquisar produtos..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-12 py-3.5 rounded-2xl font-medium outline-none focus:border-[#002b5c] transition-all" /></div>
-                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', price: '', categoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '' }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
+                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', price: '', categoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
               </div>
               {showAddProduct && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -1581,7 +1704,107 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-10 space-y-8">
                       {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div></div>}
                       {productFormTab === 'tech' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-8"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 border-t border-slate-50"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div></div>}
-                      {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="space-y-4">{productForm.sizes.map((s, idx) => (<div key={idx} className="flex gap-4"><div className="flex-1 space-y-1"><label className="text-[9px] font-black uppercase text-slate-400 ml-1">Descrição</label><input value={s} onChange={e => { const ns = [...productForm.sizes]; ns[idx] = e.target.value; setProductForm({ ...productForm, sizes: ns }); }} className="w-full bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl" /></div><div className="w-40 space-y-1"><label className="text-[9px] font-black uppercase text-slate-400 ml-1">Preço (R$)</label><input type="number" step="0.01" value={productForm.sizePrices[idx]} onChange={e => { const np = [...productForm.sizePrices]; np[idx] = e.target.value; setProductForm({ ...productForm, sizePrices: np }); }} className="w-full bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl" /></div><button type="button" onClick={() => handleRemoveSize(idx)} className="mt-7 p-3.5 text-red-400 bg-red-50 rounded-2xl"><Trash2 size={18} /></button></div>))}<button type="button" onClick={handleAddSize} className="w-full py-5 border-2 border-dashed border-slate-200 rounded-[1.5rem] text-[10px] font-black uppercase text-slate-400 hover:text-[#002b5c] transition-all flex items-center justify-center gap-2"><PlusCircle size={18} /> Adicionar Variação</button></div></div>}
+                      {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300">
+                        <div className="space-y-6">
+                          {productForm.sizes.map((s, idx) => (
+                            <div key={idx} className="bg-slate-50 p-6 rounded-[2rem] border border-slate-100 space-y-6">
+                              <div className="flex gap-4">
+                                <div className="flex-1 space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Descrição do Tamanho / Variação</label>
+                                  <input
+                                    value={s}
+                                    placeholder="Ex: P, M, G ou 1 Litro"
+                                    onChange={e => {
+                                      const oldName = productForm.sizes[idx];
+                                      const newName = e.target.value;
+                                      const ns = [...productForm.sizes];
+                                      ns[idx] = newName;
+
+                                      const nvd = { ...productForm.variationDimensions };
+                                      if (oldName && nvd[oldName]) {
+                                        nvd[newName] = nvd[oldName];
+                                        delete nvd[oldName];
+                                      }
+
+                                      setProductForm({ ...productForm, sizes: ns, variationDimensions: nvd });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-6 py-3.5 rounded-2xl font-bold"
+                                  />
+                                </div>
+                                <div className="w-40 space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Preço (R$)</label>
+                                  <input type="number" step="0.01" value={productForm.sizePrices[idx]} onChange={e => { const np = [...productForm.sizePrices]; np[idx] = e.target.value; setProductForm({ ...productForm, sizePrices: np }); }} className="w-full bg-white border border-slate-200 px-6 py-3.5 rounded-2xl font-bold" />
+                                </div>
+                                <button type="button" onClick={() => handleRemoveSize(idx)} className="mt-7 p-3.5 text-red-400 bg-white border border-red-100 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-sm"><Trash2 size={18} /></button>
+                              </div>
+
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-200/50">
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><Scale size={10} /> Peso (kg)</label>
+                                  <input
+                                    type="number" step="0.001"
+                                    value={productForm.variationDimensions?.[s]?.weight || ''}
+                                    onChange={e => {
+                                      const nvd = { ...(productForm.variationDimensions || {}) };
+                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), weight: parseFloat(e.target.value) || 0 };
+                                      setProductForm({ ...productForm, variationDimensions: nvd });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><Ruler size={10} className="rotate-90" /> Altura (cm)</label>
+                                  <input
+                                    type="number"
+                                    value={productForm.variationDimensions?.[s]?.height || ''}
+                                    onChange={e => {
+                                      const nvd = { ...(productForm.variationDimensions || {}) };
+                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), height: parseFloat(e.target.value) || 0 };
+                                      setProductForm({ ...productForm, variationDimensions: nvd });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><Ruler size={10} /> Largh (cm)</label>
+                                  <input
+                                    type="number"
+                                    value={productForm.variationDimensions?.[s]?.width || ''}
+                                    onChange={e => {
+                                      const nvd = { ...(productForm.variationDimensions || {}) };
+                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), width: parseFloat(e.target.value) || 0 };
+                                      setProductForm({ ...productForm, variationDimensions: nvd });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><ArrowRight size={10} /> Comp (cm)</label>
+                                  <input
+                                    type="number"
+                                    value={productForm.variationDimensions?.[s]?.length || ''}
+                                    onChange={e => {
+                                      const nvd = { ...(productForm.variationDimensions || {}) };
+                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), length: parseFloat(e.target.value) || 0 };
+                                      setProductForm({ ...productForm, variationDimensions: nvd });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                          <button type="button" onClick={handleAddSize} className="w-full py-5 border-2 border-dashed border-slate-200 rounded-[2rem] text-[10px] font-black uppercase text-slate-400 hover:text-[#002b5c] hover:border-[#002b5c] hover:bg-white transition-all flex items-center justify-center gap-2 shadow-sm">
+                            <PlusCircle size={20} /> Adicionar Variação / Tamanho
+                          </button>
+                        </div>
+                        <div className="bg-amber-50 p-6 rounded-[2rem] border border-amber-100 flex gap-4">
+                          <Info className="text-amber-600 shrink-0" size={24} />
+                          <p className="text-[10px] font-bold text-amber-800 leading-relaxed uppercase">
+                            <span className="font-black">Dica:</span> As dimensões acima serão usadas para o cálculo do frete. Se deixadas em zero, o sistema usará as dimensões globais do produto informadas na aba "Dados Técnicos".
+                          </p>
+                        </div>
+                      </div>}
                     </form>
                     <div className="p-8 border-t border-slate-100 bg-slate-50/50 flex gap-4 justify-between"><button type="button" onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="px-10 py-4 text-slate-400 font-black uppercase text-[10px]">Descartar</button><div className="flex gap-4">{productFormTab !== 'info' && <button type="button" onClick={() => setProductFormTab(productFormTab === 'tech' ? 'info' : 'tech')} className="px-10 py-4 bg-white border border-slate-200 rounded-2xl font-black uppercase text-[10px]">Voltar</button>}{productFormTab !== 'sizes' ? <button type="button" onClick={() => setProductFormTab(productFormTab === 'info' ? 'tech' : 'sizes')} className="px-10 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px]">Próximo</button> : <button type="button" onClick={handleProductSubmit} className="px-12 py-4 bg-[#002b5c] text-white rounded-2xl font-black uppercase text-[10px] tracking-widest">{editingProduct ? 'Salvar' : 'Concluir'}</button>}</div></div>
                   </div>
@@ -1594,7 +1817,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase())).map(p => (
-                      <tr key={p.id} className="hover:bg-slate-50 group"><td className="px-8 py-5"><div className="flex items-center gap-4"><div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0"><img src={p.images[0]} className="w-full h-full object-contain" /></div><div className="max-w-xs"><p className="font-black text-slate-900 italic truncate">{p.name}</p><p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p></div></div></td><td className="px-8 py-5"><span className="px-3 py-1 rounded-full bg-blue-50 text-[#002b5c] text-[9px] font-black uppercase">{categories.find(c => c.id === p.categoryId)?.name || '---'}</span></td><td className="px-8 py-5"><p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(p.price)}</p></td><td className="px-8 py-5"><div className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span><p className="font-black">{p.stock} un</p></div></td><td className="px-8 py-5 text-right"><div className="flex justify-end gap-2"><button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '' }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button><button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button></div></td></tr>
+                      <tr key={p.id} className="hover:bg-slate-50 group"><td className="px-8 py-5"><div className="flex items-center gap-4"><div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0"><img src={p.images[0]} className="w-full h-full object-contain" /></div><div className="max-w-xs"><p className="font-black text-slate-900 italic truncate">{p.name}</p><p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p></div></div></td><td className="px-8 py-5"><span className="px-3 py-1 rounded-full bg-blue-50 text-[#002b5c] text-[9px] font-black uppercase">{categories.find(c => c.id === p.categoryId)?.name || '---'}</span></td><td className="px-8 py-5"><p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(p.price)}</p></td><td className="px-8 py-5"><div className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span><p className="font-black">{p.stock} un</p></div></td><td className="px-8 py-5 text-right"><div className="flex justify-end gap-2"><button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button><button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button></div></td></tr>
                     ))}
                   </tbody>
                 </table>
@@ -1604,8 +1827,87 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'categories' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><LayoutList /> Nova Categoria</h3><form onSubmit={handleAddCategory} className="space-y-4"><div><label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Nome</label><input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none" /></div><div><label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Descrição</label><textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl resize-none" /></div><button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl">Criar Categoria</button></form></div>
-              <div className="space-y-4 overflow-y-auto max-h-[600px] pr-2">{categories.map(cat => (<div key={cat.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex items-center justify-between group"><div className="flex items-center gap-4"><div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center"><Droplets size={24} /></div><div><p className="font-black text-slate-900 italic">{cat.name}</p></div></div><button onClick={() => handleDeleteCategory(cat.id)} className="p-2.5 bg-slate-50 text-slate-400 hover:text-red-500 rounded-xl opacity-0 group-hover:opacity-100 transition-all"><Trash2 size={16} /></button></div>))}</div>
+              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+                <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2">
+                  <LayoutList /> {editingCategory ? 'Editar Categoria' : 'Nova Categoria'}
+                </h3>
+                <form onSubmit={handleAddCategory} className="space-y-4">
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Nome</label>
+                    <input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="col-span-1">
+                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Desconto Afiliado (%)</label>
+                      <input
+                        type="text"
+                        value={newCategoryDiscount}
+                        onChange={e => setNewCategoryDiscount(e.target.value)}
+                        placeholder="0"
+                        className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Descrição</label>
+                    <textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl resize-none h-24" />
+                  </div>
+                  <div className="flex gap-2">
+                    {editingCategory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCategory(null);
+                          setNewCategoryName('');
+                          setNewCategoryDesc('');
+                          setNewCategoryDiscount('0');
+                        }}
+                        className="flex-1 bg-slate-100 text-slate-400 py-4 rounded-xl font-black uppercase"
+                      >
+                        Cancelar
+                      </button>
+                    )}
+                    <button type="submit" className="flex-[2] bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all">
+                      {editingCategory ? 'Salvar Alterações' : 'Criar Categoria'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+              <div className="space-y-4 overflow-y-auto max-h-[600px] pr-2">
+                {categories.map(cat => (
+                  <div key={cat.id} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm flex items-center justify-between group">
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center">
+                        <Droplets size={24} />
+                      </div>
+                      <div>
+                        <p className="font-black text-slate-900 italic">{cat.name}</p>
+                        {cat.affiliateDiscountPercentage !== undefined && cat.affiliateDiscountPercentage > 0 && (
+                          <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest">
+                            {(cat.affiliateDiscountPercentage * 100).toFixed(0)}% de desconto afiliado
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-all">
+                      <button
+                        onClick={() => {
+                          setEditingCategory(cat);
+                          setNewCategoryName(cat.name);
+                          setNewCategoryDesc(cat.description || '');
+                          setNewCategoryDiscount(((cat.affiliateDiscountPercentage || 0) * 100).toString());
+                        }}
+                        className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all"
+                      >
+                        <Edit size={16} />
+                      </button>
+                      <button onClick={() => handleDeleteCategory(cat.id)} className="p-2.5 bg-red-50 text-red-400 hover:bg-red-500 hover:text-white rounded-xl transition-all">
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1616,551 +1918,581 @@ const AdminView: React.FC<AdminViewProps> = ({
             </div>
           )}
 
-          {activeTab === 'testimonials' && (
-            <div className="space-y-8">
-              <div className="flex justify-between items-center"><div><h3 className="text-2xl font-black text-[#002b5c] italic">Depoimentos</h3><p className="text-xs text-slate-500">Gestão de prova social da loja.</p></div><button onClick={() => { setEditingTestimonial(null); setTestimonialForm({ name: '', role: '', content: '', rating: 5, avatar: '' }); setShowTestimonialForm(true); }} className="bg-[#002b5c] text-white px-8 py-3 rounded-xl font-black text-xs uppercase shadow-lg">Novo Depoimento</button></div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {testimonials.map(t => {
-                  const product = products.find(p => p.id === t.productId);
-                  return (
-                    <div key={t.id} className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col group relative overflow-hidden">
-                      {/* Status Badge */}
-                      <div className="absolute top-0 right-0">
-                        <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${t.status === 'APPROVED' ? 'bg-green-100 text-green-700' :
-                          t.status === 'REJECTED' ? 'bg-red-100 text-red-700' :
-                            'bg-amber-100 text-amber-700'
-                          }`}>
-                          {t.status === 'APPROVED' ? 'Aprovado' : t.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
-                        </span>
-                      </div>
+          {
+            activeTab === 'testimonials' && (
+              <div className="space-y-8">
+                <div className="flex justify-between items-center"><div><h3 className="text-2xl font-black text-[#002b5c] italic">Depoimentos</h3><p className="text-xs text-slate-500">Gestão de prova social da loja.</p></div><button onClick={() => { setEditingTestimonial(null); setTestimonialForm({ name: '', role: '', content: '', rating: 5, avatar: '' }); setShowTestimonialForm(true); }} className="bg-[#002b5c] text-white px-8 py-3 rounded-xl font-black text-xs uppercase shadow-lg">Novo Depoimento</button></div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {testimonials.map(t => {
+                    const product = products.find(p => p.id === t.productId);
+                    return (
+                      <div key={t.id} className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col group relative overflow-hidden">
+                        {/* Status Badge */}
+                        <div className="absolute top-0 right-0">
+                          <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${t.status === 'APPROVED' ? 'bg-green-100 text-green-700' :
+                            t.status === 'REJECTED' ? 'bg-red-100 text-red-700' :
+                              'bg-amber-100 text-amber-700'
+                            }`}>
+                            {t.status === 'APPROVED' ? 'Aprovado' : t.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
+                          </span>
+                        </div>
 
-                      <div className="flex gap-1 mb-6">
-                        {[...Array(5)].map((_, i) => (
-                          <Star key={i} size={14} className={i < t.rating ? 'text-amber-400' : 'text-slate-200'} fill={i < t.rating ? 'currentColor' : 'none'} />
-                        ))}
-                      </div>
+                        <div className="flex gap-1 mb-6">
+                          {[...Array(5)].map((_, i) => (
+                            <Star key={i} size={14} className={i < t.rating ? 'text-amber-400' : 'text-slate-200'} fill={i < t.rating ? 'currentColor' : 'none'} />
+                          ))}
+                        </div>
 
-                      <p className="text-slate-600 font-medium italic mb-6 flex-1 leading-relaxed">"{t.content}"</p>
+                        <p className="text-slate-600 font-medium italic mb-6 flex-1 leading-relaxed">"{t.content}"</p>
 
-                      {product && (
-                        <div className="mb-6 p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center gap-3">
-                          <div className="w-8 h-8 bg-white rounded-lg border border-slate-100 flex items-center justify-center overflow-hidden">
-                            <img src={product.images[0]} className="w-full h-full object-contain" />
+                        {product && (
+                          <div className="mb-6 p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center gap-3">
+                            <div className="w-8 h-8 bg-white rounded-lg border border-slate-100 flex items-center justify-center overflow-hidden">
+                              <img src={product.images[0]} className="w-full h-full object-contain" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Produto Avaliado</p>
+                              <p className="text-[10px] font-bold text-slate-700 truncate">{product.name}</p>
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Produto Avaliado</p>
-                            <p className="text-[10px] font-bold text-slate-700 truncate">{product.name}</p>
+                        )}
+
+                        <div className="flex items-center gap-4">
+                          {t.avatar ? (
+                            <img src={t.avatar} className="w-12 h-12 rounded-2xl object-cover" />
+                          ) : (
+                            <div className="w-12 h-12 bg-blue-50 text-[#002b5c] flex items-center justify-center rounded-2xl font-black uppercase">{t.name.charAt(0)}</div>
+                          )}
+                          <div>
+                            <h4 className="font-black text-slate-900 text-sm">{t.name}</h4>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase">{t.role}</p>
                           </div>
                         </div>
-                      )}
 
-                      <div className="flex items-center gap-4">
-                        {t.avatar ? (
-                          <img src={t.avatar} className="w-12 h-12 rounded-2xl object-cover" />
-                        ) : (
-                          <div className="w-12 h-12 bg-blue-50 text-[#002b5c] flex items-center justify-center rounded-2xl font-black uppercase">{t.name.charAt(0)}</div>
-                        )}
-                        <div>
-                          <h4 className="font-black text-slate-900 text-sm">{t.name}</h4>
-                          <p className="text-[10px] font-bold text-slate-400 uppercase">{t.role}</p>
+                        <div className="mt-8 flex gap-2">
+                          {t.status === 'PENDING' && (
+                            <>
+                              <button
+                                onClick={() => onUpdateTestimonialStatus?.(t.id, 'APPROVED')}
+                                className="flex-1 bg-green-50 text-green-600 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-green-600 hover:text-white transition-all"
+                              >
+                                Aprovar
+                              </button>
+                              <button
+                                onClick={() => onUpdateTestimonialStatus?.(t.id, 'REJECTED')}
+                                className="flex-1 bg-red-50 text-red-600 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-red-600 hover:text-white transition-all"
+                              >
+                                Rejeitar
+                              </button>
+                            </>
+                          )}
+                          {(t.status === 'APPROVED' || t.status === 'REJECTED') && (
+                            <button
+                              onClick={() => onUpdateTestimonialStatus?.(t.id, 'PENDING')}
+                              className="flex-1 bg-slate-50 text-slate-400 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-slate-200 transition-all"
+                            >
+                              Mudar para Pendente
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="absolute bottom-6 right-6 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button onClick={() => { setEditingTestimonial(t); setTestimonialForm({ ...t, avatar: t.avatar || '' }); setShowTestimonialForm(true); }} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                          <button onClick={() => { if (confirm('Excluir?')) onUpdateTestimonials(testimonials.filter(x => x.id !== t.id)); }} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
                         </div>
                       </div>
-
-                      <div className="mt-8 flex gap-2">
-                        {t.status === 'PENDING' && (
-                          <>
-                            <button
-                              onClick={() => onUpdateTestimonialStatus?.(t.id, 'APPROVED')}
-                              className="flex-1 bg-green-50 text-green-600 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-green-600 hover:text-white transition-all"
-                            >
-                              Aprovar
-                            </button>
-                            <button
-                              onClick={() => onUpdateTestimonialStatus?.(t.id, 'REJECTED')}
-                              className="flex-1 bg-red-50 text-red-600 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-red-600 hover:text-white transition-all"
-                            >
-                              Rejeitar
-                            </button>
-                          </>
-                        )}
-                        {(t.status === 'APPROVED' || t.status === 'REJECTED') && (
-                          <button
-                            onClick={() => onUpdateTestimonialStatus?.(t.id, 'PENDING')}
-                            className="flex-1 bg-slate-50 text-slate-400 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-slate-200 transition-all"
-                          >
-                            Mudar para Pendente
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="absolute bottom-6 right-6 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => { setEditingTestimonial(t); setTestimonialForm({ ...t, avatar: t.avatar || '' }); setShowTestimonialForm(true); }} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button>
-                        <button onClick={() => { if (confirm('Excluir?')) onUpdateTestimonials(testimonials.filter(x => x.id !== t.id)); }} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'design' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Palette /> Identidade Visual</h3><div className="space-y-10"><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Logo</label><div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'logo')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><Upload size={18} /> Selecionar Logo</div></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Banners (Até 3)</label><div className="grid gap-3">{customization.banners.map((banner, idx) => (<div key={idx} className="flex items-center gap-3 bg-slate-50 p-2 rounded-xl border group"><img src={banner} className="w-16 h-10 object-cover rounded-lg" /><span className="flex-1 text-[10px] font-bold text-slate-400">Banner #{idx + 1}</span><button onClick={() => handleRemoveBanner(idx)} className="p-2 text-red-400"><Trash2 size={16} /></button></div>))}{customization.banners.length < 3 && (<div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'banner')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><PlusCircle size={18} /> Novo Banner</div></div>)}</div></div></div></div>
-            </div>
-          )}
-
-
-
-
-          {activeTab === 'withdrawals' && (
-            <div className="space-y-6">
-              <div className="flex justify-between items-center bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-                <div>
-                  <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Solicitações de Saque</h3>
-                  <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Gestão de pagamentos aos parceiros</p>
-                </div>
-                <div className="bg-emerald-50 text-emerald-600 px-6 py-2 rounded-xl font-black text-xs uppercase tracking-widest">
-                  {withdrawalRequests.filter(r => r.status === 'PENDING').length} Pendentes
+                    );
+                  })}
                 </div>
               </div>
+            )
+          }
 
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                    <tr>
-                      <th className="px-8 py-5">Solicitante</th>
-                      <th className="px-8 py-5">Valor</th>
-                      <th className="px-8 py-5">Dados Bancários / PIX</th>
-                      <th className="px-8 py-5">Data</th>
-                      <th className="px-8 py-5 text-right">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {withdrawalRequests.map(req => {
-                      const user = users.find(u => u.id === req.userId);
-                      return (
-                        <tr key={req.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="px-8 py-5">
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center font-black text-slate-500 text-xs">
-                                {user?.name.charAt(0) || '?'}
-                              </div>
-                              <div>
-                                <p className="font-black text-slate-900 leading-none mb-1">{user?.name || '---'}</p>
-                                <p className="text-[9px] font-bold text-slate-400 uppercase">{user?.email}</p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-8 py-5">
-                            <p className="font-black text-emerald-600 text-lg">R$ {formatCurrency(req.amount)}</p>
-                          </td>
-                          <td className="px-8 py-5">
-                            <div className="text-xs text-slate-600 space-y-1">
-                              <p className="font-bold flex items-center gap-1"><img src="https://icongr.am/fontawesome/bank.svg?size=12&color=64748b" /> {req.bankInfo.bankName}</p>
-                              <p>PIX: <span className="font-mono bg-slate-100 px-1 rounded">{req.bankInfo.pixKey}</span></p>
-                            </div>
-                          </td>
-                          <td className="px-8 py-5">
-                            <p className="text-[10px] font-bold text-slate-500 uppercase">{new Date(req.createdAt).toLocaleDateString()}</p>
-                          </td>
-                          <td className="px-8 py-5 text-right">
-                            {req.status === 'PENDING' ? (
-                              <div className="flex justify-end gap-2">
-                                <button
-                                  onClick={() => onApproveWithdrawal(req.id)}
-                                  className="p-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 hover:scale-105 transition-all"
-                                  title="Marcar como Pago"
-                                >
-                                  <CheckCircle size={18} />
-                                </button>
-                                <button
-                                  onClick={() => onRejectWithdrawal(req.id)}
-                                  className="p-2 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 hover:scale-105 transition-all"
-                                  title="Rejeitar Saque"
-                                >
-                                  <XCircle size={18} />
-                                </button>
-                              </div>
-                            ) : (
-                              <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                                }`}>
-                                {req.status === 'APPROVED' ? 'Pago' : 'Rejeitado'}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {withdrawalRequests.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="px-8 py-10 text-center text-slate-400 italic">Nenhuma solicitação de saque.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-
-          {activeTab === 'config' && (
-            <div className="space-y-8">
+          {
+            activeTab === 'design' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
-                  <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Calculator /> Regras Globais</h3>
-                  <div className="space-y-6">
-                    <div>
-                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Afiliado (%)</label>
-                      <input
-                        type="text"
-                        value={affiliateRateStr}
-                        onChange={e => {
-                          const val = e.target.value.replace(/[^0-9,.]/g, '');
-                          setAffiliateRateStr(val);
-                          const parsed = parseFloat(val.replace(',', '.')) / 100;
-                          if (!isNaN(parsed)) {
-                            setTempRules({ ...tempRules, AFFILIATE_FIXED_PERCENTAGE: parsed });
-                          }
-                        }}
-                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
-                      />
-                      <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Percentual fixo pago ao afiliado vendedor</p>
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Base Gestor (%)</label>
-                      <input
-                        type="text"
-                        value={managerRateStr}
-                        onChange={e => {
-                          const val = e.target.value.replace(/[^0-9,.]/g, '');
-                          setManagerRateStr(val);
-                          const parsed = parseFloat(val.replace(',', '.')) / 100;
-                          if (!isNaN(parsed)) {
-                            setTempRules({ ...tempRules, MANAGER_BASE_PERCENTAGE: parsed });
-                          }
-                        }}
-                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
-                      />
-                      <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Valor fixo + bônus de nível variável</p>
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Período de Liberação (Dias)</label>
-                      <input
-                        type="number"
-                        value={tempRules.RELEASE_DAYS}
-                        onChange={e => setTempRules({ ...tempRules, RELEASE_DAYS: parseInt(e.target.value) || 0 })}
-                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Prazo para Pagamento Automático (Dias)</label>
-                      <input
-                        type="number"
-                        value={globalPaymentDays}
-                        onChange={e => onUpdateGlobalPaymentDays(parseInt(e.target.value) || 0)}
-                        className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
-                      />
-                      <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Tempo para processar o saque após liberação</p>
-                    </div>
-                    <button
-                      onClick={() => onUpdateRules(tempRules)}
-                      className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-3"
-                    >
-                      <Save size={18} /> Salvar Regras
-                    </button>
-                  </div>
-                </div>
-
-                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Trophy /> Níveis de Carreira</h3>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Metas e bônus por nível batido</p>
-                    </div>
-                    <button onClick={() => { setEditingTier(null); setTierForm({ name: '', minSales: '', managerBonusPercentage: '' }); setShowTierForm(true); }} className="p-2.5 bg-blue-50 text-[#002b5c] rounded-xl hover:bg-blue-100 transition-all shadow-sm">
-                      <Plus size={20} strokeWidth={3} />
-                    </button>
-                  </div>
-
-                  {showTierForm && (
-                    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-                      <div className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-                        <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                          <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">{editingTier ? 'Editar Nível' : 'Novo Nível'}</h3>
-                          <button onClick={() => setShowTierForm(false)} className="p-2 text-slate-400 hover:text-red-500"><X size={20} /></button>
-                        </div>
-                        <form onSubmit={handleTierSubmit} className="p-8 space-y-6">
-                          <div className="space-y-2">
-                            <label className="text-[10px] font-black uppercase text-slate-400 ml-1">NOME DO NÍVEL (Ex: Ouro)</label>
-                            <input required value={tierForm.name} onChange={e => setTierForm({ ...tierForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
-                          </div>
-                          <div className="space-y-2">
-                            <label className="text-[10px] font-black uppercase text-slate-400 ml-1">META DE VENDAS (R$)</label>
-                            <input required type="number" value={tierForm.minSales} onChange={e => setTierForm({ ...tierForm, minSales: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
-                          </div>
-                          <div className="space-y-2">
-                            <label className="text-[10px] font-black uppercase text-slate-400 ml-1">BÔNUS ADICIONAL (%)</label>
-                            <input required type="number" step="0.1" value={tierForm.managerBonusPercentage} onChange={e => setTierForm({ ...tierForm, managerBonusPercentage: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
-                          </div>
-                          <button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all">
-                            {editingTier ? 'Salvar Alterações' : 'Criar Nível'}
-                          </button>
-                        </form>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-3">
-                    {tiers.sort((a, b) => a.minSales - b.minSales).map(t => (
-                      <div key={t.id} className="bg-slate-50 p-6 rounded-[1.5rem] border border-slate-100 flex justify-between items-center group hover:bg-white hover:border-[#002b5c]/20 transition-all">
-                        <div>
-                          <p className="text-sm font-black text-slate-900 tracking-tight italic flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${t.name.toLowerCase().includes('ouro') ? 'bg-amber-400' : t.name.toLowerCase().includes('prata') ? 'bg-slate-300' : 'bg-orange-400'}`}></span>
-                            Nível {t.name}
-                          </p>
-                          <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">Faturamento: R$ {formatCurrency(t.minSales)}</p>
-                        </div>
-                        <div className="flex items-center gap-6">
-                          <div className="text-right">
-                            <p className="text-[10px] font-black text-purple-600 uppercase tracking-tighter">Bônus Adic.</p>
-                            <p className="text-lg font-black text-purple-700 tracking-tighter">+{(t.managerBonusPercentage * 100).toFixed(1)}%</p>
-                          </div>
-                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => { setEditingTier(t); setTierForm({ name: t.name, minSales: t.minSales.toString(), managerBonusPercentage: (t.managerBonusPercentage * 100).toString() }); setShowTierForm(true); }} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button>
-                            <button onClick={() => handleDeleteTier(t.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Palette /> Identidade Visual</h3><div className="space-y-10"><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Logo</label><div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'logo')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><Upload size={18} /> Selecionar Logo</div></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Banners (Até 3)</label><div className="grid gap-3">{customization.banners.map((banner, idx) => (<div key={idx} className="flex items-center gap-3 bg-slate-50 p-2 rounded-xl border group"><img src={banner} className="w-16 h-10 object-cover rounded-lg" /><span className="flex-1 text-[10px] font-bold text-slate-400">Banner #{idx + 1}</span><button onClick={() => handleRemoveBanner(idx)} className="p-2 text-red-400"><Trash2 size={16} /></button></div>))}{customization.banners.length < 3 && (<div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'banner')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><PlusCircle size={18} /> Novo Banner</div></div>)}</div></div></div></div>
               </div>
+            )
+          }
 
-              {/* SEÇÃO SUPER FRETE */}
-              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 bg-indigo-50 text-[#5c56e9] rounded-2xl flex items-center justify-center shadow-inner">
-                      <Globe size={28} />
-                    </div>
-                    <div>
-                      <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Integração Logística (Super Frete)</h3>
-                      <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Conecte sua conta para cálculo automático de frete e emissão de etiquetas.</p>
-                    </div>
+
+
+
+          {
+            activeTab === 'withdrawals' && (
+              <div className="space-y-6">
+                <div className="flex justify-between items-center bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
+                  <div>
+                    <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Solicitações de Saque</h3>
+                    <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Gestão de pagamentos aos parceiros</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${logisticsConfig.enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
-                      {logisticsConfig.enabled ? 'Integração Ativa' : 'Desconectado'}
-                    </span>
+                  <div className="bg-emerald-50 text-emerald-600 px-6 py-2 rounded-xl font-black text-xs uppercase tracking-widest">
+                    {withdrawalRequests.filter(r => r.status === 'PENDING').length} Pendentes
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
-                  <div className="space-y-6">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">API TOKEN (Super Frete)</label>
-                        <button onClick={() => setShowToken(!showToken)} className="text-indigo-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
-                          {showToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
-                        </button>
-                      </div>
-                      <div className="relative">
-                        <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                        <input
-                          type={showToken ? "text" : "password"}
-                          value={tempLogistics.superFreteToken}
-                          onChange={e => setTempLogistics({ ...tempLogistics, superFreteToken: e.target.value })}
-                          placeholder="Insira seu token da API Super Frete"
-                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-indigo-600 outline-none focus:bg-white focus:border-[#5c56e9] transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">CEP DE ORIGEM MESTRE</label>
-                      <div className="relative">
-                        <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                        <input
-                          type="text"
-                          value={tempLogistics.originZipCode}
-                          onChange={e => setTempLogistics({ ...tempLogistics, originZipCode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
-                          placeholder="00000-000"
-                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-4 pt-4">
-                      <button
-                        onClick={() => {
-                          onUpdateLogistics({ ...tempLogistics, enabled: true });
-                          alert('Configurações do Super Frete salvas e ativadas!');
-                        }}
-                        className="bg-indigo-600 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-indigo-100 flex items-center gap-3 hover:brightness-110 transition-all"
-                      >
-                        <Save size={18} /> {logisticsConfig.enabled ? 'Salvar Alterações' : 'Salvar & Ativar'}
-                      </button>
-
-                      {logisticsConfig.enabled ? (
-                        <button
-                          onClick={() => {
-                            onUpdateLogistics({ ...tempLogistics, enabled: false });
-                            alert('Integração desativada.');
-                          }}
-                          className="bg-red-50 text-red-500 border border-red-100 px-6 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"
-                        >
-                          Desativar
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            onUpdateLogistics({ ...tempLogistics, enabled: false });
-                            alert('Configurações salvas (Inativo).');
-                          }}
-                          className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-indigo-600 transition-all"
-                        >
-                          Apenas Salvar
-                        </button>
+                <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                      <tr>
+                        <th className="px-8 py-5">Solicitante</th>
+                        <th className="px-8 py-5">Valor</th>
+                        <th className="px-8 py-5">Dados Bancários / PIX</th>
+                        <th className="px-8 py-5">Data</th>
+                        <th className="px-8 py-5 text-right">Ação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {withdrawalRequests.map(req => {
+                        const user = users.find(u => u.id === req.userId);
+                        return (
+                          <tr key={req.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-8 py-5">
+                              <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center font-black text-slate-500 text-xs">
+                                  {user?.name.charAt(0) || '?'}
+                                </div>
+                                <div>
+                                  <p className="font-black text-slate-900 leading-none mb-1">{user?.name || '---'}</p>
+                                  <p className="text-[9px] font-bold text-slate-400 uppercase">{user?.email}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-8 py-5">
+                              <p className="font-black text-emerald-600 text-lg">R$ {formatCurrency(req.amount)}</p>
+                            </td>
+                            <td className="px-8 py-5">
+                              <div className="text-xs text-slate-600 space-y-1">
+                                <p className="font-bold flex items-center gap-1"><img src="https://icongr.am/fontawesome/bank.svg?size=12&color=64748b" /> {req.bankInfo.bankName}</p>
+                                <p>PIX: <span className="font-mono bg-slate-100 px-1 rounded">{req.bankInfo.pixKey}</span></p>
+                              </div>
+                            </td>
+                            <td className="px-8 py-5">
+                              <p className="text-[10px] font-bold text-slate-500 uppercase">{new Date(req.createdAt).toLocaleDateString()}</p>
+                            </td>
+                            <td className="px-8 py-5 text-right">
+                              {req.status === 'PENDING' ? (
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    onClick={() => onApproveWithdrawal(req.id)}
+                                    className="p-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 hover:scale-105 transition-all"
+                                    title="Marcar como Pago"
+                                  >
+                                    <CheckCircle size={18} />
+                                  </button>
+                                  <button
+                                    onClick={() => onRejectWithdrawal(req.id)}
+                                    className="p-2 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 hover:scale-105 transition-all"
+                                    title="Rejeitar Saque"
+                                  >
+                                    <XCircle size={18} />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                                  }`}>
+                                  {req.status === 'APPROVED' ? 'Pago' : 'Rejeitado'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {withdrawalRequests.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-8 py-10 text-center text-slate-400 italic">Nenhuma solicitação de saque.</td>
+                        </tr>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
-                    <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
-                      <Info size={16} className="text-indigo-500" /> Como obter o Token?
-                    </h4>
-                    <ol className="space-y-4 text-xs text-slate-500 font-medium leading-relaxed">
-                      <li className="flex gap-3">
-                        <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">1</span>
-                        <p>Acesse sua conta no painel do <a href="https://superfrete.com" target="_blank" className="text-indigo-600 font-black underline">Super Frete</a>.</p>
-                      </li>
-                      <li className="flex gap-3">
-                        <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">2</span>
-                        <p>Vá em <strong>Configurações</strong> {'>'} <strong>API</strong> e gere seu Token de Acesso.</p>
-                      </li>
-                    </ol>
-                  </div>
+                    </tbody>
+                  </table>
                 </div>
               </div>
+            )
+          }
 
-              {/* SEÇÃO MERCADO PAGO */}
-              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8 mt-8">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 bg-blue-50 text-[#009ee3] rounded-2xl flex items-center justify-center shadow-inner">
-                      <CreditCard size={28} />
-                    </div>
-                    <div>
-                      <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Pagamento (Mercado Pago)</h3>
-                      <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Configuração do Checkout Pro e credenciais.</p>
+
+          {
+            activeTab === 'config' && (
+              <div className="space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+                    <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Calculator /> Regras Globais</h3>
+                    <div className="space-y-6">
+                      <div>
+                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Afiliado (%)</label>
+                        <input
+                          type="text"
+                          value={affiliateRateStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setAffiliateRateStr(val);
+                            const parsed = parseFloat(val.replace(',', '.')) / 100;
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, AFFILIATE_FIXED_PERCENTAGE: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Percentual fixo pago ao afiliado vendedor</p>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Base Gestor (%)</label>
+                        <input
+                          type="text"
+                          value={managerRateStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setManagerRateStr(val);
+                            const parsed = parseFloat(val.replace(',', '.')) / 100;
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, MANAGER_BASE_PERCENTAGE: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Valor fixo + bônus de nível variável</p>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Período de Liberação (Dias)</label>
+                        <input
+                          type="number"
+                          value={tempRules.RELEASE_DAYS}
+                          onChange={e => setTempRules({ ...tempRules, RELEASE_DAYS: parseInt(e.target.value) || 0 })}
+                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Prazo para Pagamento Automático (Dias)</label>
+                        <input
+                          type="number"
+                          value={globalPaymentDays}
+                          onChange={e => onUpdateGlobalPaymentDays(parseInt(e.target.value) || 0)}
+                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Tempo para processar o saque após liberação</p>
+                      </div>
+                      <button
+                        onClick={() => onUpdateRules(tempRules)}
+                        className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-3"
+                      >
+                        <Save size={18} /> Salvar Regras
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${paymentConfig.mercadopagoEnabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
-                      {paymentConfig.mercadopagoEnabled ? 'Ativo' : 'Inativo'}
-                    </span>
+
+                  <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Trophy /> Níveis de Carreira</h3>
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Metas e bônus por nível batido</p>
+                      </div>
+                      <button onClick={() => { setEditingTier(null); setTierForm({ name: '', minSales: '', managerBonusPercentage: '' }); setShowTierForm(true); }} className="p-2.5 bg-blue-50 text-[#002b5c] rounded-xl hover:bg-blue-100 transition-all shadow-sm">
+                        <Plus size={20} strokeWidth={3} />
+                      </button>
+                    </div>
+
+                    {showTierForm && (
+                      <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                        <div className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+                          <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                            <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">{editingTier ? 'Editar Nível' : 'Novo Nível'}</h3>
+                            <button onClick={() => setShowTierForm(false)} className="p-2 text-slate-400 hover:text-red-500"><X size={20} /></button>
+                          </div>
+                          <form onSubmit={handleTierSubmit} className="p-8 space-y-6">
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 ml-1">NOME DO NÍVEL (Ex: Ouro)</label>
+                              <input required value={tierForm.name} onChange={e => setTierForm({ ...tierForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 ml-1">META DE VENDAS (R$)</label>
+                              <input required type="number" value={tierForm.minSales} onChange={e => setTierForm({ ...tierForm, minSales: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-[10px] font-black uppercase text-slate-400 ml-1">BÔNUS ADICIONAL (%)</label>
+                              <input required type="number" step="0.1" value={tierForm.managerBonusPercentage} onChange={e => setTierForm({ ...tierForm, managerBonusPercentage: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
+                            </div>
+                            <button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all">
+                              {editingTier ? 'Salvar Alterações' : 'Criar Nível'}
+                            </button>
+                          </form>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-3">
+                      {tiers.sort((a, b) => a.minSales - b.minSales).map(t => (
+                        <div key={t.id} className="bg-slate-50 p-6 rounded-[1.5rem] border border-slate-100 flex justify-between items-center group hover:bg-white hover:border-[#002b5c]/20 transition-all">
+                          <div>
+                            <p className="text-sm font-black text-slate-900 tracking-tight italic flex items-center gap-2">
+                              <span className={`w-2 h-2 rounded-full ${t.name.toLowerCase().includes('ouro') ? 'bg-amber-400' : t.name.toLowerCase().includes('prata') ? 'bg-slate-300' : 'bg-orange-400'}`}></span>
+                              Nível {t.name}
+                            </p>
+                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">Faturamento: R$ {formatCurrency(t.minSales)}</p>
+                          </div>
+                          <div className="flex items-center gap-6">
+                            <div className="text-right">
+                              <p className="text-[10px] font-black text-purple-600 uppercase tracking-tighter">Bônus Adic.</p>
+                              <p className="text-lg font-black text-purple-700 tracking-tighter">+{(t.managerBonusPercentage * 100).toFixed(1)}%</p>
+                            </div>
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button onClick={() => { setEditingTier(t); setTierForm({ name: t.name, minSales: t.minSales.toString(), managerBonusPercentage: (t.managerBonusPercentage * 100).toString() }); setShowTierForm(true); }} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                              <button onClick={() => handleDeleteTier(t.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
-                  <div className="space-y-6">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Access Token de Produção</label>
-                        <button onClick={() => setShowMpToken(!showMpToken)} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
-                          {showMpToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
-                        </button>
+                {/* SEÇÃO SUPER FRETE */}
+                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <div className="w-14 h-14 bg-indigo-50 text-[#5c56e9] rounded-2xl flex items-center justify-center shadow-inner">
+                        <Globe size={28} />
                       </div>
-                      <div className="relative">
-                        <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                        <input
-                          type={showMpToken ? "text" : "password"}
-                          value={tempPayment.mercadopagoAccessToken}
-                          onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoAccessToken: e.target.value })}
-                          placeholder="APP_USR-..."
-                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-[#009ee3] outline-none focus:bg-white focus:border-[#009ee3] transition-all"
-                        />
+                      <div>
+                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Integração Logística (Super Frete)</h3>
+                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Conecte sua conta para cálculo automático de frete e emissão de etiquetas.</p>
                       </div>
                     </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${logisticsConfig.enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
+                        {logisticsConfig.enabled ? 'Integração Ativa' : 'Desconectado'}
+                      </span>
+                    </div>
+                  </div>
 
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Public Key de Produção</label>
-                      <div className="relative">
-                        <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                        <input
-                          type="text"
-                          value={tempPayment.mercadopagoPublicKey}
-                          onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoPublicKey: e.target.value })}
-                          placeholder="APP_USR-..."
-                          className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                        />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
+                    <div className="space-y-6">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">API TOKEN (Super Frete)</label>
+                          <button onClick={() => setShowToken(!showToken)} className="text-indigo-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
+                            {showToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <input
+                            type={showToken ? "text" : "password"}
+                            value={tempLogistics.superFreteToken}
+                            onChange={e => setTempLogistics({ ...tempLogistics, superFreteToken: e.target.value })}
+                            placeholder="Insira seu token da API Super Frete"
+                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-indigo-600 outline-none focus:bg-white focus:border-[#5c56e9] transition-all"
+                          />
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Chave Pix Direta (QR Code)</label>
-                      <input
-                        value={tempPayment.directPixKey || ''}
-                        onChange={(e) => setTempPayment({ ...tempPayment, directPixKey: e.target.value })}
-                        className="w-full bg-white border border-slate-200 px-6 py-4 rounded-xl font-bold outline-none focus:border-[#009ee3] transition-all"
-                        placeholder="CPF, Email, ou Chave Aleatória"
-                      />
-                    </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">CEP DE ORIGEM MESTRE</label>
+                        <div className="relative">
+                          <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <input
+                            type="text"
+                            value={tempLogistics.originZipCode}
+                            onChange={e => setTempLogistics({ ...tempLogistics, originZipCode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+                            placeholder="00000-000"
+                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                          />
+                        </div>
+                      </div>
 
-                    <div className="flex items-center gap-4 pt-4">
-                      {tempPayment.mercadopagoEnabled ? (
+                      <div className="flex items-center gap-4 pt-4">
                         <button
                           onClick={() => {
-                            onUpdatePaymentConfig(tempPayment);
-                            alert('Configurações salvas e ativadas!');
+                            onUpdateLogistics({ ...tempLogistics, enabled: true });
+                            alert('Configurações do Super Frete salvas e ativadas!');
                           }}
-                          className="w-full bg-[#009ee3] text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-blue-100 hover:brightness-110 active:scale-[0.98] transition-all"
+                          className="bg-indigo-600 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-indigo-100 flex items-center gap-3 hover:brightness-110 transition-all"
                         >
-                          Salvar Configurações
+                          <Save size={18} /> {logisticsConfig.enabled ? 'Salvar Alterações' : 'Salvar & Ativar'}
                         </button>
-                      ) : (
-                        <div className="flex gap-2">
+
+                        {logisticsConfig.enabled ? (
                           <button
                             onClick={() => {
-                              onUpdatePaymentConfig({ ...tempPayment, mercadopagoEnabled: true });
-                              alert('Configurações salvas e Mercado Pago ATIVADO!');
+                              onUpdateLogistics({ ...tempLogistics, enabled: false });
+                              alert('Integração desativada.');
                             }}
-                            className="flex-1 bg-emerald-600 text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-emerald-100 hover:brightness-110 transition-all"
+                            className="bg-red-50 text-red-500 border border-red-100 px-6 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"
                           >
-                            Ativar Mercado Pago
+                            Desativar
                           </button>
+                        ) : (
                           <button
                             onClick={() => {
-                              onUpdatePaymentConfig(tempPayment);
+                              onUpdateLogistics({ ...tempLogistics, enabled: false });
                               alert('Configurações salvas (Inativo).');
                             }}
-                            className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-blue-600 transition-all"
+                            className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-indigo-600 transition-all"
                           >
                             Apenas Salvar
                           </button>
-                        </div>
-                      )}
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
+                      <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
+                        <Info size={16} className="text-indigo-500" /> Como obter o Token?
+                      </h4>
+                      <ol className="space-y-4 text-xs text-slate-500 font-medium leading-relaxed">
+                        <li className="flex gap-3">
+                          <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">1</span>
+                          <p>Acesse sua conta no painel do <a href="https://superfrete.com" target="_blank" className="text-indigo-600 font-black underline">Super Frete</a>.</p>
+                        </li>
+                        <li className="flex gap-3">
+                          <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">2</span>
+                          <p>Vá em <strong>Configurações</strong> {'>'} <strong>API</strong> e gere seu Token de Acesso.</p>
+                        </li>
+                      </ol>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SEÇÃO MERCADO PAGO */}
+                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8 mt-8">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <div className="w-14 h-14 bg-blue-50 text-[#009ee3] rounded-2xl flex items-center justify-center shadow-inner">
+                        <CreditCard size={28} />
+                      </div>
+                      <div>
+                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Pagamento (Mercado Pago)</h3>
+                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Configuração do Checkout Pro e credenciais.</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${paymentConfig.mercadopagoEnabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
+                        {paymentConfig.mercadopagoEnabled ? 'Ativo' : 'Inativo'}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
-                    <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
-                      <Info size={16} className="text-[#009ee3]" /> Credenciais
-                    </h4>
-                    <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                      Para obter suas credenciais, acesse <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" className="text-[#009ee3] font-black underline">Seus Desenvolvimentos</a> no Mercado Pago e crie uma aplicação.
-                    </p>
-                    <div className="bg-yellow-50 p-4 rounded-xl border border-yellow-100">
-                      <p className="text-[10px] font-bold text-yellow-700 uppercase flex items-center gap-2"><AlertTriangle size={14} /> Atenção</p>
-                      <p className="text-[10px] text-yellow-800 mt-1">Utilize credenciais de <strong>Produção</strong> para processar pagamentos reais.</p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
+                    <div className="space-y-6">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Access Token de Produção</label>
+                          <button onClick={() => setShowMpToken(!showMpToken)} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
+                            {showMpToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <input
+                            type={showMpToken ? "text" : "password"}
+                            value={tempPayment.mercadopagoAccessToken}
+                            onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoAccessToken: e.target.value })}
+                            placeholder="APP_USR-..."
+                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-[#009ee3] outline-none focus:bg-white focus:border-[#009ee3] transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Webhook Secret</label>
+                          <button onClick={() => setShowWebhookSecret(!showWebhookSecret)} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
+                            {showWebhookSecret ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <input
+                            type={showWebhookSecret ? "text" : "password"}
+                            value={tempPayment.mercadopagoWebhookSecret || ''}
+                            onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoWebhookSecret: e.target.value })}
+                            placeholder="SecretKey_..."
+                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#009ee3] transition-all"
+                          />
+                        </div>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest leading-relaxed">
+                          Chave secreta para validar se as notificações são genuínas.
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Public Key de Produção</label>
+                        <div className="relative">
+                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <input
+                            type="text"
+                            value={tempPayment.mercadopagoPublicKey}
+                            onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoPublicKey: e.target.value })}
+                            placeholder="APP_USR-..."
+                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Chave Pix Direta (QR Code)</label>
+                        <input
+                          value={tempPayment.directPixKey || ''}
+                          onChange={(e) => setTempPayment({ ...tempPayment, directPixKey: e.target.value })}
+                          className="w-full bg-white border border-slate-200 px-6 py-4 rounded-xl font-bold outline-none focus:border-[#009ee3] transition-all"
+                          placeholder="CPF, Email, ou Chave Aleatória"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-4 pt-4">
+                        {tempPayment.mercadopagoEnabled ? (
+                          <button
+                            onClick={() => {
+                              onUpdatePaymentConfig(tempPayment);
+                              alert('Configurações salvas e ativadas!');
+                            }}
+                            className="w-full bg-[#009ee3] text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-blue-100 hover:brightness-110 active:scale-[0.98] transition-all"
+                          >
+                            Salvar Configurações
+                          </button>
+                        ) : (
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => {
+                                onUpdatePaymentConfig({ ...tempPayment, mercadopagoEnabled: true });
+                                alert('Configurações salvas e Mercado Pago ATIVADO!');
+                              }}
+                              className="flex-1 bg-emerald-600 text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-emerald-100 hover:brightness-110 transition-all"
+                            >
+                              Ativar Mercado Pago
+                            </button>
+                            <button
+                              onClick={() => {
+                                onUpdatePaymentConfig(tempPayment);
+                                alert('Configurações salvas (Inativo).');
+                              }}
+                              className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-blue-600 transition-all"
+                            >
+                              Apenas Salvar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
+                      <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
+                        <Info size={16} className="text-[#009ee3]" /> Credenciais
+                      </h4>
+                      <p className="text-xs text-slate-500 font-medium leading-relaxed">
+                        Para obter suas credenciais, acesse <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" className="text-[#009ee3] font-black underline">Seus Desenvolvimentos</a> no Mercado Pago e crie uma aplicação.
+                      </p>
+                      <div className="bg-yellow-50 p-4 rounded-xl border border-yellow-100">
+                        <p className="text-[10px] font-bold text-yellow-700 uppercase flex items-center gap-2"><AlertTriangle size={14} /> Atenção</p>
+                        <p className="text-[10px] text-yellow-800 mt-1">Utilize credenciais de <strong>Produção</strong> para processar pagamentos reais.</p>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
-        </div>
+            )
+          }
+        </div >
       </main >
     </div >
   );

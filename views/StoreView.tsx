@@ -55,35 +55,47 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
   const ProductCard: React.FC<{ product: Product }> = ({ product }) => (
     <div
       onClick={() => onProductClick(product)}
-      className="group cursor-pointer bg-white rounded-[2rem] border border-slate-200 overflow-hidden hover:border-[#002b5c]/30 hover:shadow-xl transition-all duration-300 flex flex-col h-full"
+      className="group cursor-pointer bg-white rounded-[1.5rem] border border-slate-200 overflow-hidden hover:border-[#002b5c]/30 hover:shadow-lg transition-all duration-300 flex flex-col h-full"
     >
-      <div className="relative overflow-hidden aspect-[1.2/1] p-4 bg-[#fcfcfc] flex items-center justify-center">
+      <div className="relative overflow-hidden aspect-[1.3/1] p-3 bg-[#fcfcfc] flex items-center justify-center">
         <img
           src={product.images[0]}
           alt={product.name}
           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 ease-out"
         />
-        {product.subCategoryId === 'sub_prestige' && (
-          <div className="absolute top-4 right-4 bg-[#002b5c] text-white p-2 rounded-xl shadow-lg">
-            <Star size={12} fill="white" />
+        {product.discountPrice && (
+          <div className="absolute top-3 left-3 bg-emerald-600 text-white px-2 py-1 rounded-lg font-black text-[9px] uppercase tracking-widest shadow flex items-center gap-1 animate-pulse">
+            <Sparkles size={10} /> -{Math.round((1 - product.discountPrice / (product.originalPrice || product.price)) * 100)}%
           </div>
         )}
       </div>
 
-      <div className="p-8 flex-1 flex flex-col">
-        <h3 className="text-2xl font-black text-slate-900 mb-3 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight h-[4rem] line-clamp-2">
+      <div className="p-5 flex-1 flex flex-col">
+        <h3 className="text-lg font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight h-[3rem] line-clamp-2 uppercase italic">
           {product.name}
         </h3>
-        <p className="text-slate-500 text-base font-medium line-clamp-2 mb-6 opacity-80 leading-relaxed h-[3.5rem]">
+        <p className="text-slate-500 text-xs font-medium line-clamp-2 mb-4 opacity-80 leading-relaxed h-[2.5rem]">
           {product.description}
         </p>
-        <div className="flex items-center justify-between pt-6 border-t border-slate-100 mt-auto">
-          <div className="flex flex-col">
-            <span className="text-xs font-black text-slate-400 uppercase tracking-widest mb-1">Valor Unitário</span>
-            <span className="text-3xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(product.price)}</span>
+        <div className="flex items-center justify-between pt-4 border-t border-slate-100 mt-auto">
+          <div className="flex flex-col gap-0.5">
+            {product.discountPrice ? (
+              <div className="flex flex-col">
+                <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest leading-none mb-0.5">De R$ {formatCurrency(product.originalPrice || product.price)}</span>
+                <div className="flex flex-col">
+                  <span className="text-[9px] font-black text-emerald-600 uppercase tracking-widest leading-none">Por</span>
+                  <span className="text-xl font-black text-emerald-600 tracking-tighter">R$ {formatCurrency(product.discountPrice)}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col">
+                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Apenas</span>
+                <span className="text-xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(product.price)}</span>
+              </div>
+            )}
           </div>
-          <div className="bg-slate-100 p-3 rounded-2xl text-[#002b5c] group-hover:bg-[#002b5c] group-hover:text-white transition-all shadow-sm">
-            <Plus size={24} strokeWidth={3} />
+          <div className="bg-slate-50 p-2.5 rounded-xl text-[#002b5c] group-hover:bg-[#002b5c] group-hover:text-white transition-all">
+            <Plus size={20} strokeWidth={3} />
           </div>
         </div>
       </div>
@@ -91,9 +103,9 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
   );
 
   return (
-    <div className="space-y-24">
+    <div className="space-y-12">
       <section className="px-4 md:px-8 lg:px-12">
-        <div className="relative overflow-hidden bg-[#002b5c] rounded-[2.5rem] min-h-[250px] md:min-h-[450px] flex items-center shadow-2xl group/banner">
+        <div className="relative overflow-hidden bg-[#002b5c] rounded-[1.5rem] min-h-[200px] md:min-h-[300px] flex items-center shadow-lg group/banner">
           {banners.length > 0 ? (
             <>
               {banners.map((img, idx) => (
@@ -142,50 +154,50 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         </div>
       </section>
 
-      <section className="flex items-center justify-center sticky top-24 z-30 -mt-16">
-        <div className="bg-white/90 backdrop-blur-md p-2 rounded-[2rem] flex gap-1 shadow-xl border border-slate-100 overflow-x-auto scrollbar-hide">
-          <button onClick={() => onSelectCategory(null)} className={`px-10 py-4 rounded-[1.5rem] font-black text-sm transition-all uppercase tracking-widest ${!selectedCategoryId ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>Início</button>
+      <section className="flex items-center justify-center sticky top-24 z-30 -mt-8">
+        <div className="bg-white/90 backdrop-blur-md p-1.5 rounded-[1.5rem] flex gap-1 shadow-lg border border-slate-100 overflow-x-auto scrollbar-hide">
+          <button onClick={() => onSelectCategory(null)} className={`px-6 py-2.5 rounded-[1rem] font-black text-xs transition-all uppercase tracking-widest ${!selectedCategoryId ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>Início</button>
           {categories.map(cat => (
-            <button key={cat.id} onClick={() => onSelectCategory(cat.id)} className={`px-10 py-4 rounded-[1.5rem] font-black text-sm transition-all uppercase tracking-widest ${selectedCategoryId === cat.id ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>{cat.name}</button>
+            <button key={cat.id} onClick={() => onSelectCategory(cat.id)} className={`px-6 py-2.5 rounded-[1rem] font-black text-xs transition-all uppercase tracking-widest ${selectedCategoryId === cat.id ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>{cat.name}</button>
           ))}
         </div>
       </section>
 
       {selectedCategoryId ? (
         <section className="animate-in fade-in duration-500 px-4 md:px-8 lg:px-16">
-          <h2 className="text-4xl font-black text-slate-900 mb-12 tracking-tighter uppercase border-l-[10px] border-[#002b5c] pl-8 italic">{categories.find(c => c.id === selectedCategoryId)?.name}</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+          <h2 className="text-xl font-black text-slate-900 mb-6 tracking-tighter uppercase border-l-[6px] border-[#002b5c] pl-4 italic">{categories.find(c => c.id === selectedCategoryId)?.name}</h2>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
             {filteredProducts?.map(p => <ProductCard key={p.id} product={p} />)}
           </div>
         </section>
       ) : (
-        <div className="space-y-32">
+        <div className="space-y-16">
           <section className="px-4 md:px-8 lg:px-16">
-            <div className="flex items-center gap-6 mb-12">
-              <div className="w-14 h-14 rounded-2xl bg-[#002b5c] text-white flex items-center justify-center shadow-lg"><Droplets size={32} /></div>
-              <h2 className="text-3xl font-black text-slate-900 tracking-tighter uppercase italic">Limpadores Multi-uso Onbio</h2>
+            <div className="flex items-center gap-4 mb-6">
+              <div className="w-10 h-10 rounded-xl bg-[#002b5c] text-white flex items-center justify-center shadow-md"><Droplets size={20} /></div>
+              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Limpadores Multi-uso Onbio</h2>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
               {sectionLimpadores.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           </section>
 
           <section className="px-4 md:px-8 lg:px-16">
-            <div className="flex items-center gap-6 mb-12">
-              <div className="w-14 h-14 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-lg"><Sparkles size={32} /></div>
-              <h2 className="text-3xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente Linha Gold</h2>
+            <div className="flex items-center gap-4 mb-6">
+              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-md"><Sparkles size={20} /></div>
+              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente Linha Gold</h2>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
               {sectionGold.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           </section>
 
           <section className="px-4 md:px-8 lg:px-16">
-            <div className="flex items-center gap-6 mb-12">
-              <div className="w-14 h-14 rounded-2xl bg-[#1a2b6d] text-white flex items-center justify-center shadow-lg"><Star size={32} /></div>
-              <h2 className="text-3xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente linha Prestigie</h2>
+            <div className="flex items-center gap-4 mb-6">
+              <div className="w-10 h-10 rounded-xl bg-[#1a2b6d] text-white flex items-center justify-center shadow-md"><Star size={20} /></div>
+              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente linha Prestigie</h2>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
               {sectionPrestige.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           </section>

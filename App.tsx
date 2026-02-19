@@ -46,7 +46,8 @@ const App: React.FC = () => {
       mustResetPassword: userData.must_reset_password,
       joinedAt: userData.joined_at,
       auth_id: userData.auth_id,
-      teamGoal: userData.team_goal ? parseFloat(userData.team_goal) : undefined
+      teamGoal: userData.team_goal ? parseFloat(userData.team_goal) : undefined,
+      deletedAt: userData.deleted_at
     };
   };
 
@@ -63,6 +64,7 @@ const App: React.FC = () => {
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeAffiliate, setActiveAffiliate] = useState<User | null>(null);
+  const [lastActivity, setLastActivity] = useState<number>(Date.now());
   const [orders, setOrders] = useState<Order[]>([]);
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -96,6 +98,14 @@ const App: React.FC = () => {
   const [selectedStoreCategory, setSelectedStoreCategory] = useState<string | null>(null);
   const [redirectAfterLogin, setRedirectAfterLogin] = useState<'checkout' | null>(null);
 
+  // Helper para limpar cache de dados (Produtos/Categorias)
+  const clearDataCache = () => {
+    localStorage.removeItem('onbio_products_cache');
+    localStorage.removeItem('onbio_categories_cache');
+    localStorage.removeItem('onbio_cache_timestamp');
+    console.log('[Cache] Cache de dados invalidado manualmente.');
+  };
+
   const [customization, setCustomization] = useState<SiteCustomization>({
     logo: 'https://storage.googleapis.com/a1aa/image/onbio_logo_placeholder.png',
     banners: [
@@ -105,6 +115,34 @@ const App: React.FC = () => {
     primaryColor: '#002b5c',
     secondaryColor: '#004a99'
   });
+
+  // Cálculo de Descontos por Categoria (Afiliado/Gerente)
+  const productsWithDiscounts = React.useMemo(() => {
+    if (!activeAffiliate) return products;
+
+    return products.map(product => {
+      const category = categories.find(c => String(c.id) === String(product.categoryId));
+      // O AdminView armazena como decimal (0.10 para 10%), então usamos direto.
+      const discountPct = category?.affiliateDiscountPercentage || 0;
+
+      // Proteção contra desconto duplo: se já tiver originalPrice, assume que já foi processado
+      if ((product as any).originalPrice) {
+        return product;
+      }
+
+      if (discountPct > 0) {
+        return {
+          ...product,
+          originalPrice: product.price,
+          originalSizePrices: product.sizePrices ? [...product.sizePrices] : undefined,
+          price: product.price * (1 - discountPct),
+          discountPrice: product.price * (1 - discountPct),
+          sizePrices: product.sizePrices ? product.sizePrices.map(p => p * (1 - discountPct)) : undefined
+        };
+      }
+      return product;
+    });
+  }, [products, categories, activeAffiliate]);
 
   const adminUser = users.find(u => u.role === UserRole.ADMIN);
 
@@ -221,6 +259,7 @@ const App: React.FC = () => {
             width: p.width ? parseFloat(p.width) : undefined,
             height: p.height ? parseFloat(p.height) : undefined,
             length: p.length ? parseFloat(p.length) : undefined,
+            variationDimensions: p.variation_dimensions,
             sku: p.sku,
             ncm: p.ncm,
             cfop: p.cfop,
@@ -248,7 +287,8 @@ const App: React.FC = () => {
             name: c.name,
             iconName: c.icon_name,
             description: c.description,
-            subCategories: c.sub_categories
+            subCategories: c.sub_categories,
+            affiliateDiscountPercentage: c.affiliate_discount_percentage ? parseFloat(c.affiliate_discount_percentage) : 0
           }));
           setCategories(processedCategories);
 
@@ -348,7 +388,7 @@ const App: React.FC = () => {
         ] = await Promise.all([
           supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(50),
           supabase.from('coupons').select('*').limit(100),
-          supabase.from('testimonials').select('*').eq('status', 'approved').limit(50),
+          supabase.from('testimonials').select('*').eq('status', 'APPROVED').limit(50),
           supabase.from('affiliate_requests').select('*'),
           supabase.from('commissions').select('*') // Adicionado carregamento de comissões
         ]);
@@ -387,7 +427,10 @@ const App: React.FC = () => {
             shippingAddress: o.shipping_address,
             shippingLabelUrl: o.shipping_label_url,
             labelId: o.superfrete_label_id,
-            trackingHistory: o.tracking_history
+            trackingHistory: o.tracking_history,
+            paymentId: o.payment_id,
+            paymentStatus: o.payment_status,
+            paymentStatusDetail: o.payment_status_detail
           })));
         }
 
@@ -526,6 +569,7 @@ const App: React.FC = () => {
             .from('users')
             .select('*')
             .eq('auth_id', session.user.id)
+            .is('deleted_at', null)
             .maybeSingle();
 
           if (dbUser) {
@@ -539,6 +583,7 @@ const App: React.FC = () => {
               .from('users')
               .select('*')
               .eq('email', session.user.email)
+              .is('deleted_at', null)
               .maybeSingle();
 
             if (emailUser) {
@@ -741,7 +786,7 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const handleTracking = () => {
+    const handleTracking = async () => {
       const searchParams = new URLSearchParams(window.location.search);
       let refCode = searchParams.get('ref');
 
@@ -754,7 +799,29 @@ const App: React.FC = () => {
       }
 
       if (refCode) {
-        const affiliate = users.find(u => u.affiliateCode?.toUpperCase() === refCode?.toUpperCase());
+        // Primeiro tenta encontrar na memória (se users estiver carregado)
+        let affiliate = users.find(u => u.affiliateCode?.toUpperCase() === refCode?.toUpperCase());
+
+        // Se não encontrar na memória, busca direto no banco (essencial pois users é lazy loaded)
+        if (!affiliate) {
+          console.log('[Tracking] Ref encontrado na URL mas não em memória. Buscando no DB:', refCode);
+          try {
+            const { data, error } = await supabase
+              .from('users')
+              .select('*')
+              .ilike('affiliate_code', refCode) // Nota: Busca case-insensitive no Postgres
+              .is('deleted_at', null)
+              .maybeSingle();
+
+            if (data) {
+              affiliate = formatUserData(data);
+              console.log('[Tracking] Afiliado encontrado no DB:', affiliate.name);
+            }
+          } catch (err) {
+            console.error('[Tracking] Erro ao buscar afiliado por código:', err);
+          }
+        }
+
         if (affiliate) {
           setActiveAffiliate(affiliate);
           localStorage.setItem('onbio_active_affiliate_id', affiliate.id);
@@ -764,6 +831,12 @@ const App: React.FC = () => {
         if (savedId && !activeAffiliate) {
           const affiliate = users.find(u => u.id === savedId);
           if (affiliate) setActiveAffiliate(affiliate);
+          else {
+            // Fallback: busca por ID no banco se o salvo no localstorage não estiver em memória
+            supabase.from('users').select('*').eq('id', savedId).maybeSingle().then(({ data }) => {
+              if (data) setActiveAffiliate(formatUserData(data));
+            });
+          }
         }
       }
     };
@@ -772,6 +845,53 @@ const App: React.FC = () => {
     window.addEventListener('hashchange', handleTracking);
     return () => window.removeEventListener('hashchange', handleTracking);
   }, [users, activeAffiliate]);
+
+  const handleClearAffiliate = () => {
+    console.log('[App] Clearing affiliate indication.');
+    setActiveAffiliate(null);
+    localStorage.removeItem('onbio_active_affiliate_id');
+    localStorage.removeItem('onbio_last_activity');
+  };
+
+  // Inactivity Timeout for Affiliate Indication
+  useEffect(() => {
+    if (!activeAffiliate) return;
+
+    const INACTIVITY_LIMIT = 5 * 60 * 1000; // 5 minutes
+
+    const checkInactivity = () => {
+      const last = localStorage.getItem('onbio_last_activity');
+      if (last) {
+        const timeSinceLastActivity = Date.now() - parseInt(last);
+        if (timeSinceLastActivity > INACTIVITY_LIMIT) {
+          console.log('[Inactivity] Affiliate session expired after 5 minutes.');
+          handleClearAffiliate();
+        }
+      } else {
+        // Se não tem timestamp, inicia agora
+        localStorage.setItem('onbio_last_activity', Date.now().toString());
+      }
+    };
+
+    const updateActivity = () => {
+      localStorage.setItem('onbio_last_activity', Date.now().toString());
+    };
+
+    // Initial check
+    checkInactivity();
+
+    // Listeners for activity
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach(event => window.addEventListener(event, updateActivity));
+
+    // Interval check every 1 minute
+    const interval = setInterval(checkInactivity, 60000);
+
+    return () => {
+      events.forEach(event => window.removeEventListener(event, updateActivity));
+      clearInterval(interval);
+    };
+  }, [activeAffiliate]);
 
   const handleUpdateOrder = async (id: string, updates: Partial<Order>) => {
     try {
@@ -786,8 +906,15 @@ const App: React.FC = () => {
       if (updates.paymentMethod !== undefined) dbUpdates.payment_method = updates.paymentMethod;
 
       if (Object.keys(dbUpdates).length > 0) {
-        const { error } = await supabase.from('orders').update(dbUpdates).eq('id', id);
+        console.log('[handleUpdateOrder] Updating order:', id, 'with:', dbUpdates);
+        const { data, error } = await supabase.from('orders').update(dbUpdates).eq('id', id).select();
         if (error) throw error;
+        if (data && data.length > 0) {
+          console.log('[handleUpdateOrder] Persistence successful:', data);
+        } else {
+          // Expected for payment updates due to RLS security - handled server-side
+          console.log('[handleUpdateOrder] Update handled (server-side persistence expected)');
+        }
       }
 
       setOrders(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o));
@@ -824,9 +951,12 @@ const App: React.FC = () => {
       return; // Já carregados
     }
 
-    console.log('[LoadUsers] Carregando usuários sob demanda...');
+    console.log('[LoadUsers] Carregando usuários ativos sob demanda...');
     try {
-      const { data, error } = await supabase.from('users').select('*');
+      const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .is('deleted_at', null);
       if (error) throw error;
 
       if (data) {
@@ -1259,13 +1389,13 @@ const App: React.FC = () => {
     return sortedTiers.find(t => teamTotalSales >= t.minSales) || tiers[0];
   };
 
-  const handlePlaceOrder = async (order: Order) => {
+  const handlePlaceOrder = async (order: Order, options?: { silent?: boolean }) => {
     const finalAffiliateId = activeAffiliate?.id || localStorage.getItem('onbio_active_affiliate_id') || undefined;
     const orderWithAffiliate = {
       ...order,
       affiliateId: finalAffiliateId,
       customerId: currentUser?.id || 'guest_' + Date.now(),
-      status: OrderStatus.PENDING,
+      status: order.status || OrderStatus.PENDING,
       commissionCalculated: false
     };
 
@@ -1326,18 +1456,21 @@ const App: React.FC = () => {
         }
       }
 
-      setCart([]);
-      setView(currentUser ? 'customer-dashboard' : 'store');
+      if (!options?.silent) {
+        setCart([]);
+        setView(currentUser ? 'customer-dashboard' : 'store');
+        alert(`Pedido registrado com sucesso via ${order.paymentMethod}!`);
+      }
 
       // Enviar E-mail de Confirmação (Async, não bloqueia o UI)
       if (currentUser) {
         sendOrderConfirmationEmail(orderWithAffiliate, currentUser, products);
       }
-
-      alert(`Pedido registrado com sucesso via ${order.paymentMethod}!`);
     } catch (error) {
       console.error('Erro ao salvar pedido:', error);
-      alert('Erro ao processar pedido. Por favor, tente novamente.');
+      if (!options?.silent) {
+        alert('Erro ao processar pedido. Por favor, tente novamente.');
+      }
     }
   };
 
@@ -1401,8 +1534,35 @@ const App: React.FC = () => {
         const affiliateUser = users.find(u => u.id === order.affiliateId);
         // Só sobe comissão indireta se o vendedor for um AFILIADO (Gestores não sobem comissão para seus antigos gestores)
         if (affiliateUser?.managerId && affiliateUser.role !== UserRole.MANAGER) {
-          const managerTier = getManagerActiveTier(affiliateUser.managerId, orders.map(o => o.id === orderId ? updatedOrder : o));
-          const totalManagerRate = rules.MANAGER_BASE_PERCENTAGE + managerTier.managerBonusPercentage;
+          const managerId = affiliateUser.managerId;
+          const today = new Date();
+          const currentMonth = today.getMonth();
+          const currentYear = today.getFullYear();
+
+          const teamMembers = users.filter(u => u.managerId === managerId);
+          const teamMemberIds = new Set(teamMembers.map(m => m.id));
+
+          // Cálculo do faturamento do mês do gestor (para cumulativo)
+          const teamOrders = orders.map(o => o.id === orderId ? updatedOrder : o).filter(o => {
+            const orderDate = new Date(o.createdAt);
+            return o.status === OrderStatus.APPROVED &&
+              o.affiliateId &&
+              teamMemberIds.has(o.affiliateId) &&
+              orderDate.getMonth() === currentMonth &&
+              orderDate.getFullYear() === currentYear;
+          });
+
+          const teamTotalSales = teamOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
+
+          // Lógica CUMULATIVA: Ganha a base (5%) + a soma de todos os bônus dos níveis atingidos
+          let cumulativeBonusRate = 0;
+          tiers.forEach(t => {
+            if (teamTotalSales >= t.minSales) {
+              cumulativeBonusRate += t.managerBonusPercentage;
+            }
+          });
+
+          const totalManagerRate = rules.MANAGER_BASE_PERCENTAGE + cumulativeBonusRate;
           const managerCommissionAmount = baseAmountForCommission * totalManagerRate;
           newCommissions.push({
             id: `com_i_${Math.random().toString(36).substr(2, 9)}`,
@@ -1516,10 +1676,30 @@ const App: React.FC = () => {
 
   const handleAddToCart = (product: Product, quantity: number = 1, variation?: string, size?: string) => {
     let itemPrice = product.price;
+    let itemOriginalPrice = product.originalPrice;
+    let itemDiscountPrice = product.discountPrice;
+
     if (size && product.sizes && product.sizePrices) {
       const sizeIndex = product.sizes.indexOf(size);
       if (sizeIndex !== -1 && product.sizePrices[sizeIndex] !== undefined) {
+        // Se temos um tamanho, usamos o preço desse tamanho
         itemPrice = product.sizePrices[sizeIndex];
+
+        // Se temos preços originais por tamanho (caso de desconto promocional), usamos o correspondente
+        if (product.originalSizePrices && product.originalSizePrices[sizeIndex] !== undefined) {
+          itemOriginalPrice = product.originalSizePrices[sizeIndex];
+          // O preço atual (sizePrice) já é o preço com desconto promocional
+          itemDiscountPrice = itemPrice;
+        } else if (product.discountPrice && product.price) {
+          // Caso de desconto de AFILIADO: aplicamos a mesma proporção do desconto base ao preço do tamanho
+          const discountRatio = product.discountPrice / product.price;
+          itemOriginalPrice = itemPrice;
+          itemDiscountPrice = Number((itemPrice * discountRatio).toFixed(2));
+        } else {
+          // Se não há desconto específico, resetamos os campos de desconto
+          itemOriginalPrice = undefined;
+          itemDiscountPrice = undefined;
+        }
       }
     }
 
@@ -1532,13 +1712,29 @@ const App: React.FC = () => {
       if (existing) {
         return prev.map(item =>
           (item.id === product.id && item.selectedVariation === variation && item.selectedSize === size)
-            ? { ...item, quantity: item.quantity + quantity, price: itemPrice }
+            ? {
+              ...item,
+              quantity: item.quantity + quantity,
+              price: itemPrice,
+              originalPrice: itemOriginalPrice,
+              discountPrice: itemDiscountPrice
+            }
             : item
         );
       }
-      return [...prev, { ...product, price: itemPrice, quantity, selectedVariation: variation, selectedSize: size }];
+      return [...prev, {
+        ...product,
+        price: itemPrice,
+        originalPrice: itemOriginalPrice,
+        discountPrice: itemDiscountPrice,
+        quantity,
+        selectedVariation: variation,
+        selectedSize: size,
+        selected: true
+      }];
     });
   };
+
 
   const handleOpenProduct = (product: Product) => {
     setSelectedProduct(product);
@@ -1549,6 +1745,20 @@ const App: React.FC = () => {
   const handleNavbarLogin = (role: UserRole) => {
     setRedirectAfterLogin(null);
     setView('login');
+  };
+
+  const handleToggleCartItemSelection = (id: string, size?: string, variation?: string) => {
+    setCart(prev => prev.map(item =>
+      (item.id === id && item.selectedSize === size && item.selectedVariation === variation)
+        ? { ...item, selected: !item.selected }
+        : item
+    ));
+  };
+
+  const handleRemoveFromCart = (id: string, size?: string, variation?: string) => {
+    setCart(prev => prev.filter(item =>
+      !(item.id === id && item.selectedSize === size && item.selectedVariation === variation)
+    ));
   };
 
   const handleSelectCategory = (id: string | null) => {
@@ -1655,13 +1865,15 @@ const App: React.FC = () => {
         id: c.id,
         name: c.name,
         description: c.description,
-        icon_name: c.iconName
+        icon_name: c.iconName,
+        affiliate_discount_percentage: c.affiliateDiscountPercentage
       }));
 
       const { error } = await supabase.from('categories').upsert(payload);
 
       if (error) throw error;
       setCategories(newCategories);
+      clearDataCache();
       alert('Categorias atualizadas com sucesso!');
     } catch (err) {
       console.error('Erro ao salvar categorias:', err);
@@ -1892,13 +2104,15 @@ const App: React.FC = () => {
         sku: product.sku,
         ncm: product.ncm,
         cfop: product.cfop,
-        cst_csosn: product.cstCsosn
+        cst_csosn: product.cstCsosn,
+        variation_dimensions: product.variationDimensions
       });
 
       const { error } = await supabase.from('products').insert(payload);
 
       if (error) throw error;
       setProducts(prev => [...prev, product]);
+      clearDataCache();
       alert('Produto adicionado com sucesso!');
     } catch (err) {
       console.error('Erro ao adicionar produto:', err);
@@ -1926,13 +2140,15 @@ const App: React.FC = () => {
         sku: updatedProduct.sku,
         ncm: updatedProduct.ncm,
         cfop: updatedProduct.cfop,
-        cst_csosn: updatedProduct.cstCsosn
+        cst_csosn: updatedProduct.cstCsosn,
+        variation_dimensions: updatedProduct.variationDimensions
       });
 
       const { error } = await supabase.from('products').update(payload).eq('id', updatedProduct.id);
 
       if (error) throw error;
       setProducts(prev => prev.map(p => p.id === updatedProduct.id ? updatedProduct : p));
+      clearDataCache();
       alert('Produto atualizado com sucesso!');
     } catch (err) {
       console.error('Erro ao atualizar produto:', err);
@@ -1941,24 +2157,23 @@ const App: React.FC = () => {
   };
 
   const handleDeleteUser = async (userId: string) => {
-    if (!window.confirm('TEM CERTEZA? Esta ação excluirá o usuário e é irreversível.')) return;
+    if (!window.confirm('Tem certeza que deseja remover este usuário do sistema? (Os dados permanecerão no banco de dados)')) return;
 
     try {
-      // 1. Delete from public.users
-      const { error } = await supabase.from('users').delete().eq('id', userId);
+      // Soft Delete: Atualiza o campo deleted_at em vez de deletar
+      const { error } = await supabase
+        .from('users')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', userId);
+
       if (error) throw error;
 
-      // 2. Tentar deletar da tabela auth (Requer trigger ou RPC, mas vamos manter o fluxo front-end)
-      // Como não temos acesso direto ao admin auth client aqui (sem expor service role),
-      // confiamos que o banco (trigger) ou o admin fará a limpeza, ou aceitamos o "soft delete" do auth.
-      // Se fosse crítico, chamaríamos uma Edge Function.
-
-      // 3. Update local state
+      // Update local state: remove da lista ativa
       setUsers(prev => prev.filter(u => u.id !== userId));
-      alert('Usuário excluído com sucesso.');
-    } catch (error) {
-      console.error('Erro ao excluir usuário:', error);
-      alert('Erro ao excluir usuário. Verifique se existem dependências (vendas/comissões) vinculadas.');
+      alert('Usuário removido do sistema com sucesso.');
+    } catch (error: any) {
+      console.error('Erro ao remover usuário:', error);
+      alert(`Erro ao remover usuário: ${error.message}`);
     }
   };
 
@@ -1968,6 +2183,7 @@ const App: React.FC = () => {
       const { error } = await supabase.from('products').delete().eq('id', id);
       if (error) throw error;
       setProducts(prev => prev.filter(p => p.id !== id));
+      clearDataCache();
       alert('Produto removido com sucesso!');
     } catch (err) {
       console.error('Erro ao remover produto:', err);
@@ -2093,6 +2309,7 @@ const App: React.FC = () => {
         onLogin={handleNavbarLogin}
         onLogout={handleLogout}
         onSimulateAffiliate={handleManualAffiliate}
+        onClearAffiliate={handleClearAffiliate}
         logo={customization.logo}
         categories={categories}
         onSelectCategory={handleSelectCategory}
@@ -2183,7 +2400,7 @@ const App: React.FC = () => {
 
           {view === 'store' && (
             <StoreView
-              products={products}
+              products={productsWithDiscounts}
               categories={categories}
               testimonials={testimonials}
               onAddToCart={(p) => handleAddToCart(p, 1)}
@@ -2205,7 +2422,7 @@ const App: React.FC = () => {
 
           {view === 'product-detail' && selectedProduct && (
             <ProductDetailView
-              product={selectedProduct}
+              product={productsWithDiscounts.find(p => p.id === selectedProduct?.id) || selectedProduct!}
               onAddToCart={handleAddToCart}
               onBack={() => setView('store')}
               currentUser={currentUser}
@@ -2219,10 +2436,17 @@ const App: React.FC = () => {
               cart={cart}
               coupons={coupons}
               currentUser={currentUser}
-              onRemove={(id) => setCart(prev => prev.filter(i => i.id !== id))}
+              onRemove={handleRemoveFromCart}
               onUpdateQty={(id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, quantity: Math.max(1, i.quantity + delta) } : i))}
+              onToggleSelect={handleToggleCartItemSelection}
+              onToggleSelectAll={(selected) => setCart(prev => prev.map(i => ({ ...i, selected })))}
               activeAffiliate={activeAffiliate}
               onPlaceOrder={handlePlaceOrder}
+              onCheckoutSuccess={() => {
+                setCart(prev => prev.filter(i => i.selected === false));
+                setView(currentUser ? 'customer-dashboard' : 'store');
+                window.scrollTo(0, 0);
+              }}
               onRequireLogin={() => {
                 setRedirectAfterLogin('checkout');
                 setView('login');
@@ -2239,7 +2463,7 @@ const App: React.FC = () => {
               <CustomerDashboardView
                 user={currentUser}
                 orders={orders.filter(o => o.customerId === currentUser.id)}
-                products={products}
+                products={productsWithDiscounts}
                 onUpdateProfile={handleUpdateUser}
                 onGoToStore={() => { setView('store'); window.scrollTo(0, 0); }}
                 onUpdateOrder={handleUpdateOrder}
@@ -2310,6 +2534,7 @@ const App: React.FC = () => {
                 onUpdatePaymentConfig={handleUpdatePaymentConfig}
                 onUpdateOrder={handleUpdateOrder}
                 onLoadUsers={loadUsers}
+                onDeleteUser={handleDeleteUser}
               />
             </Suspense>
           )}

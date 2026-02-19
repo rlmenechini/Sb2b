@@ -4,7 +4,7 @@ import { Product, User, Testimonial } from '../types';
 import {
   Plus, Minus, ShoppingBag, ArrowLeft, ShieldCheck,
   Star, ChevronDown, ChevronUp, QrCode, CreditCard,
-  MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send
+  MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send, Sparkles
 } from 'lucide-react';
 
 interface ProductDetailViewProps {
@@ -35,14 +35,34 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  const currentPrice = React.useMemo(() => {
+  const { currentPrice, originalPriceForSize } = React.useMemo(() => {
     if (product.sizes && product.sizePrices && selectedSize) {
       const idx = product.sizes.indexOf(selectedSize);
       if (idx !== -1 && product.sizePrices[idx] !== undefined) {
-        return product.sizePrices[idx];
+        let basePrice = product.sizePrices[idx];
+        let originalPrice = undefined;
+
+        // Caso de desconto promocional por tamanho (campo originalSizePrices existe)
+        if (product.originalSizePrices && product.originalSizePrices[idx] !== undefined) {
+          originalPrice = product.originalSizePrices[idx];
+        }
+        // Caso de desconto de AFILIADO (proporcional ao desconto do produto base)
+        else if (product.discountPrice && product.price && product.price > 0) {
+          const discountRatio = product.discountPrice / product.price;
+          originalPrice = basePrice;
+          basePrice = Number((basePrice * discountRatio).toFixed(2));
+        }
+
+        return {
+          currentPrice: basePrice,
+          originalPriceForSize: originalPrice
+        };
       }
     }
-    return product.price;
+    return {
+      currentPrice: product.discountPrice || product.price,
+      originalPriceForSize: product.discountPrice ? (product.originalPrice || product.price) : undefined
+    };
   }, [product, selectedSize]);
 
   const installments = (currentPrice / 6).toFixed(2).replace('.', ',');
@@ -58,19 +78,19 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !comment) return;
+    if (!comment) return;
 
     setIsSubmitting(true);
     try {
       const newReview: Testimonial = {
         id: `rev_${Date.now()}`,
-        name: currentUser.name,
-        role: currentUser.role === 'CUSTOMER' ? 'Cliente' : 'Afiliado',
+        name: currentUser?.name || 'Cliente',
+        role: currentUser?.role === 'CUSTOMER' ? 'Cliente' : 'Afiliado',
         content: comment,
         rating: rating,
         avatar: undefined,
         status: 'PENDING',
-        userId: currentUser.id,
+        userId: currentUser?.id,
         productId: product.id
       };
 
@@ -88,12 +108,12 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   return (
     <div className="max-w-7xl mx-auto pb-20 animate-in fade-in">
       {/* Breadcrumb simulado conforme imagem */}
-      <nav className="flex items-center gap-2 text-[10px] text-slate-400 font-medium mb-8">
+      <nav className="flex items-center gap-2 text-[9px] text-slate-400 font-medium mb-6">
         <button onClick={onBack} className="hover:text-slate-900">Home</button>
-        <ChevronRight size={10} />
+        <ChevronRight size={8} />
         <button onClick={onBack} className="hover:text-slate-900">Produtos</button>
-        <ChevronRight size={10} />
-        <span className="text-slate-900 font-black">{product.name}</span>
+        <ChevronRight size={8} />
+        <span className="text-slate-900 font-bold uppercase">{product.name}</span>
       </nav>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
@@ -121,13 +141,18 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
         {/* COLUNA 2: Imagem Principal */}
         <div className="lg:col-span-5">
-          <div className="bg-white rounded-[1.5rem] border border-slate-50 overflow-hidden aspect-square flex items-center justify-center p-12">
+          <div className="bg-white rounded-[1rem] border border-slate-50 overflow-hidden aspect-square flex items-center justify-center p-8 relative">
             <img
               key={mainImage}
               src={mainImage}
               alt={product.name}
               className="w-full h-full object-contain animate-in fade-in duration-500"
             />
+            {product.discountPrice && (
+              <div className="absolute top-4 left-4 bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-black text-[9px] uppercase tracking-widest shadow-lg flex items-center gap-1.5 animate-pulse">
+                <Sparkles size={12} /> Desconto Ativo
+              </div>
+            )}
           </div>
           {/* Thumbnails para mobile */}
           <div className="flex lg:hidden gap-3 mt-4 overflow-x-auto pb-2">
@@ -146,16 +171,15 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         {/* COLUNA 3: Informações */}
         <div className="lg:col-span-6 flex flex-col space-y-8">
 
-          <div className="space-y-4">
-            <div className="bg-amber-100/50 text-amber-600 px-3 py-1 rounded text-[9px] font-black uppercase tracking-widest w-fit flex items-center gap-1">
-              <Star size={10} fill="currentColor" /> Best Seller
+          <div className="space-y-3">
+            <div className="bg-amber-100/50 text-amber-600 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest w-fit flex items-center gap-1">
+              <Star size={8} fill="currentColor" /> Best Seller
             </div>
 
-            <h1 className="text-4xl font-black text-slate-900 tracking-tight leading-tight uppercase italic">{product.name}</h1>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight leading-tight uppercase italic">{product.name}</h1>
 
-            <div className="space-y-1 text-[11px] font-bold uppercase tracking-tight">
+            <div className="space-y-0.5 text-[9px] font-bold uppercase tracking-tight">
               <p className="text-slate-400">Marca: <span className="text-[#002b5c] font-black">ONBIO INDÚSTRIA LTDA</span></p>
-              <p className="text-slate-400">Disponibilidade: <span className="text-emerald-500 font-black">IMEDIATA</span></p>
               <p className="text-slate-400">Referência: <span className="text-slate-900 font-black uppercase">{product.id.toUpperCase()}</span></p>
             </div>
 
@@ -179,16 +203,16 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-8 space-y-4">
-            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-              <Plus size={14} className="text-blue-500" /> Escolha o tamanho
+          <div className="border-t border-slate-100 pt-6 space-y-3">
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+              <Plus size={12} className="text-blue-500" /> Escolha o tamanho
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {product.sizes?.map((size) => (
                 <button
                   key={size}
                   onClick={() => { setSelectedSize(size); setQuantity(1); }}
-                  className={`px-6 py-2.5 rounded-lg text-xs font-black transition-all border ${selectedSize === size ? 'bg-[#002b5c] text-white border-[#002b5c]' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}
+                  className={`px-4 py-2 rounded-lg text-[10px] font-black transition-all border ${selectedSize === size ? 'bg-[#002b5c] text-white border-[#002b5c]' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}
                 >
                   {size}
                 </button>
@@ -196,13 +220,31 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-4xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
-            <div className="flex items-center gap-2 text-emerald-600">
-              <QrCode size={18} />
-              <p className="text-sm font-black uppercase tracking-tight">R$ {formatCurrency(currentPrice)} <span className="font-medium text-xs">no pix</span></p>
+          <div className="space-y-3">
+            {originalPriceForSize && Math.round(originalPriceForSize * 100) !== Math.round(currentPrice * 100) ? (
+              <div className="space-y-3">
+                <div className="flex flex-col">
+                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Valor Real</span>
+                  <p className="text-base font-bold text-slate-400 line-through leading-none">R$ {formatCurrency(originalPriceForSize)}</p>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col">
+                    <span className="text-[9px] font-black text-emerald-600 uppercase tracking-widest">Valor com Desconto</span>
+                    <p className="text-4xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col">
+                <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Valor Unitário</span>
+                <p className="text-4xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
+              </div>
+            )}
+            <div className="flex items-center gap-1.5 text-emerald-600">
+              <QrCode size={16} />
+              <p className="text-xs font-black uppercase tracking-tight">R$ {formatCurrency(currentPrice)} <span className="font-medium text-[10px]">no pix</span></p>
             </div>
-            <p className="text-slate-400 text-[11px] font-bold uppercase">ou 6x de R$ {installments} Sem juros</p>
+            <p className="text-slate-400 text-[9px] font-bold uppercase">ou 6x de R$ {installments} Sem juros</p>
           </div>
 
           <div className="flex flex-wrap gap-4 pt-4 items-center">

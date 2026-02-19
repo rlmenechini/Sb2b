@@ -29,6 +29,7 @@ export interface LogisticsConfig {
 export interface PaymentConfig {
   mercadopagoAccessToken: string;
   mercadopagoPublicKey: string;
+  mercadopagoWebhookSecret?: string;
   mercadopagoEnabled: boolean;
   directPixKey?: string;
 }
@@ -44,6 +45,7 @@ export interface Category {
   iconName: string;
   description?: string;
   subCategories?: SubCategory[];
+  affiliateDiscountPercentage?: number;
 }
 
 export interface Product {
@@ -57,6 +59,9 @@ export interface Product {
   price: number;
   images: string[];
   categoryId: string;
+  discountPrice?: number;
+  originalPrice?: number;
+  originalSizePrices?: number[];
   subCategoryId?: string;
   stock: number;
   variations?: string[];
@@ -66,11 +71,20 @@ export interface Product {
   width?: number;  // em cm
   height?: number; // em cm
   length?: number; // em cm
+  variationDimensions?: {
+    [key: string]: {
+      weight: number;
+      height: number;
+      width: number;
+      length: number;
+    }
+  };
 }
 
 export interface UserAddress {
   street: string;
   number: string;
+  complement?: string;
   zipCode: string;
   neighborhood: string;
   city: string;
@@ -108,6 +122,7 @@ export interface User {
     account: string;
     pixKey: string;
   };
+  deletedAt?: string;
 }
 
 export interface UserCard {
@@ -167,6 +182,9 @@ export interface Order {
   shippingLabelUrl?: string;
   labelId?: string; // ID da etiqueta no Super Frete
   trackingHistory?: TrackingEvent[];
+  paymentId?: string;
+  paymentStatus?: string;
+  paymentStatusDetail?: string;
 }
 
 export interface Coupon {
@@ -201,6 +219,7 @@ export interface CartItem extends Product {
   quantity: number;
   selectedVariation?: string;
   selectedSize?: string;
+  selected?: boolean;
 }
 
 export interface SiteCustomization {

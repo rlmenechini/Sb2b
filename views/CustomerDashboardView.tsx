@@ -45,15 +45,62 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     getSavedCards(user.id).then(setSavedCards);
   }, [user.id]);
 
+  // Helper function to identify payment method from card BIN
+  const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
+    if (mp) {
+      try {
+        const paymentMethods = await mp.getPaymentMethods({ bin });
+        if (paymentMethods?.results?.[0]) {
+          return paymentMethods.results[0].id;
+        }
+      } catch (err) {
+        console.warn('[MP Dashboard] Failed SDK detection:', err);
+      }
+    }
+    if (bin.startsWith('4')) return 'visa';
+    if (bin.startsWith('5')) return 'master';
+    if (bin.startsWith('37') || bin.startsWith('34')) return 'amex';
+    if (bin.startsWith('6')) return 'elo';
+    if (bin.startsWith('38') || bin.startsWith('36')) return 'diners';
+    return 'visa'; // default fallback
+  };
+
   const handlePayOrder = async (order: Order, newMethod?: PaymentMethod) => {
     const finalMethod = newMethod || order.paymentMethod;
     setIsPaying(order.id);
 
     try {
       if (finalMethod === PaymentMethod.PIX) {
-        if (!paymentConfig.directPixKey) throw new Error("Pix não configurado.");
-        const data = generatePixData(paymentConfig.directPixKey, order.total, `Pedido ${order.id}`);
-        setPixData(data);
+        const { processDirectPayment } = await import('../src/services/mercadopago');
+
+        // Split name
+        const nameParts = (user.name || 'Cliente Onbio').trim().split(' ');
+        const firstName = nameParts[0];
+        const lastName = nameParts.slice(1).join(' ') || ' ';
+
+        const paymentResult = await processDirectPayment(
+          null,
+          'pix',
+          user.email,
+          order.total,
+          `Pagamento Pedido #${order.id}`,
+          1,
+          'CPF',
+          user.cpf || '',
+          order.id,
+          firstName,
+          lastName
+        );
+
+        if (paymentResult?.point_of_interaction?.transaction_data) {
+          const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
+          setPixData({
+            payload: qr_code,
+            qrCodeUrl: `data:image/png;base64,${qr_code_base64}`
+          });
+        } else {
+          throw new Error("Não foi possível gerar o QR Code do Pix.");
+        }
         return;
       }
 
@@ -63,6 +110,12 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         }
 
         const { processDirectPayment } = await import('../src/services/mercadopago');
+
+        // Ensure SDK is ready
+        if (!(window as any).MercadoPago) {
+          throw new Error("SDK do Mercado Pago não carregado. Tente novamente em instantes.");
+        }
+
         const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey);
 
         let cardNumber = cardData.number.replace(/\s/g, '');
@@ -73,53 +126,96 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           }
         }
 
-        const [expMonth, expYear] = cardData.expiry.split('/');
+        // Parse expiry with better robustness
+        let [expMonth, expYear] = cardData.expiry.split('/').map(s => s.trim());
+        if (!expMonth || !expYear) throw new Error("Validade do cartão inválida. Use MM/AA.");
+
+        // Correct year if 2 digits
+        if (expYear.length === 2) expYear = `20${expYear}`;
 
         const tokenData = {
           cardNumber: cardNumber,
           cardholderName: cardData.name,
           cardExpirationMonth: expMonth,
-          cardExpirationYear: `20${expYear}`,
+          cardExpirationYear: expYear,
           securityCode: cardData.cvv,
           identification: { type: 'CPF', number: user.cpf || '' }
         };
 
-        const cardTokenResponse = await mp.createCardToken(tokenData);
-        if (!cardTokenResponse?.id) throw new Error('Erro ao tokenizar cartão');
+        if (!user.cpf) {
+          throw new Error("Seu CPF não está preenchido no perfil. O Mercado Pago exige CPF para pagamentos com cartão.");
+        }
 
-        const paymentMethodId = cardNumber.startsWith('4') ? 'visa' : 'master'; // Simple fallback
+        console.log('[MP Dashboard] Tokenizing with identification:', { type: 'CPF', number: user.cpf });
 
-        const paymentResult = await processDirectPayment(
-          cardTokenResponse.id,
-          paymentMethodId,
-          user.email,
-          order.total,
-          `Pagamento Pedido #${order.id}`,
-          1,
-          'CPF',
-          user.cpf || '',
-          order.id
-        );
-
-        if (paymentResult.status === 'approved') {
-          if (shouldSaveCard && selectedCardId === 'new') {
-            try {
-              const lastFour = cardNumber.slice(-4);
-              await saveCard({
-                userId: user.id,
-                lastFour,
-                brand: paymentMethodId,
-                holderName: cardData.name,
-                cardNumber: cardNumber
-              });
-            } catch (saveErr) {
-              console.error('Error saving card:', saveErr);
-            }
+        try {
+          const cardTokenResponse = await mp.createCardToken(tokenData);
+          if (!cardTokenResponse?.id) {
+            console.error('[MP Dashboard] No token ID in response:', cardTokenResponse);
+            throw new Error('Erro ao gerar token do cartão.');
           }
-          await onUpdateOrder(order.id, { status: OrderStatus.APPROVED, paymentMethod: PaymentMethod.MERCADO_PAGO });
-          alert("Pagamento aprovado com sucesso!");
-        } else {
-          alert(`Pagamento recusado: ${paymentResult.status_detail}`);
+
+          const paymentMethodId = await getPaymentMethodId(cardNumber.substring(0, 6), mp);
+
+          // Split name
+          const nameParts = cardData.name.trim().split(' ');
+          const firstName = nameParts[0];
+          const lastName = nameParts.slice(1).join(' ') || ' ';
+
+          const paymentResult = await processDirectPayment(
+            cardTokenResponse.id,
+            paymentMethodId,
+            user.email,
+            order.total,
+            `Pagamento Pedido #${order.id}`,
+            1,
+            'CPF',
+            user.cpf || '',
+            order.id,
+            firstName,
+            lastName
+          );
+
+          if (paymentResult.status === 'approved') {
+            if (shouldSaveCard && selectedCardId === 'new') {
+              try {
+                const lastFour = cardNumber.slice(-4);
+                await saveCard({
+                  userId: user.id,
+                  lastFour,
+                  brand: paymentMethodId,
+                  holderName: cardData.name,
+                  cardNumber: cardNumber
+                });
+              } catch (saveErr) {
+                console.error('Error saving card:', saveErr);
+              }
+            }
+            // The server-side Edge Function (process-payment) already updated the DB status to APPROVED.
+            // We don't try to update it from the client side to avoid RLS security errors.
+            alert("Pagamento aprovado com sucesso! Atualize a página se o status não mudar em instantes.");
+          } else {
+            alert(`Pagamento recusado: ${paymentResult.status_detail || paymentResult.status}`);
+          }
+        } catch (mpErr: any) {
+          console.error('[MP Dashboard] Detailed error caught:', mpErr);
+
+          let errorDetail = "";
+          if (Array.isArray(mpErr)) {
+            errorDetail = mpErr.map((e: any) => e.message || e.description || e.code || JSON.stringify(e)).join(', ');
+          } else if (mpErr && typeof mpErr === 'object') {
+            // Check for array-like or nested errors
+            const nested = mpErr.cause || mpErr.errors || (mpErr.length ? Array.from(mpErr) : null);
+            if (Array.isArray(nested)) {
+              errorDetail = nested.map((e: any) => e.message || e.description || e.code || JSON.stringify(e)).join(', ');
+            } else {
+              errorDetail = mpErr.message || JSON.stringify(mpErr);
+            }
+          } else {
+            errorDetail = String(mpErr);
+          }
+
+          throw new Error(`Mercado Pago: ${errorDetail}`);
         }
         return;
       }
@@ -129,8 +225,10 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         await onUpdateOrder(order.id, { paymentMethod: newMethod });
       }
     } catch (err: any) {
-      console.error("Erro ao processar pagamento:", err);
-      alert(err.message || "Erro ao processar pagamento.");
+      console.error("Erro final no processamento:", err);
+      // Robust alert for any type of error
+      const finalMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
+      alert(finalMsg || "Erro ao processar pagamento.");
     } finally {
       setIsPaying(null);
       setShowPaymentSelector(null);

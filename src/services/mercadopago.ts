@@ -11,7 +11,7 @@ export interface MercadoPagoPreferenceResponse {
  * Calls the Supabase Edge Function to create a Mercado Pago preference.
  */
 export async function createMercadoPagoPreference(order: Order, items: CartItem[]): Promise<MercadoPagoPreferenceResponse> {
-    const { data, error } = await supabase.functions.invoke('mercadopago', {
+    const { data, error } = await supabase.functions.invoke('process-payment', {
         body: {
             action: 'create-preference',
             siteUrl: window.location.origin,
@@ -44,10 +44,10 @@ export async function createMercadoPagoPreference(order: Order, items: CartItem[
 }
 
 /**
- * Process direct payment via Mercado Pago API
+ * Process direct payment via Mercado Pago API (Card or PIX)
  */
 export async function processDirectPayment(
-    token: string,
+    token: string | null,
     paymentMethodId: string,
     payerEmail: string,
     amount: number,
@@ -55,7 +55,9 @@ export async function processDirectPayment(
     installments: number,
     identificationType: string,
     identificationNumber: string,
-    orderId: string
+    orderId: string,
+    firstName?: string,
+    lastName?: string
 ): Promise<any> {
     const numericAmount = Number(amount);
     const numericInstallments = Number(installments);
@@ -71,6 +73,8 @@ export async function processDirectPayment(
             description,
             payer: {
                 email: payerEmail,
+                first_name: firstName,
+                last_name: lastName,
                 identification: {
                     type: identificationType,
                     number: identificationNumber
@@ -82,11 +86,37 @@ export async function processDirectPayment(
 
     if (error) {
         console.error('Error invoking process-payment function:', error);
-        throw new Error('Erro ao processar pagamento.');
+        // Extract detailed error from Edge Function response
+        let errorData: any = null;
+        try {
+            errorData = await (error as any).context?.json?.();
+            console.error('[MP Debug] Full error response:', JSON.stringify(errorData, null, 2));
+        } catch (parseErr) {
+            console.error('[MP Debug] Could not parse error body:', parseErr);
+        }
+
+        // Build descriptive error message
+        const mpResponse = errorData?.mercadopago_response;
+        const debugInfo = errorData?.debug_info;
+
+        if (mpResponse || debugInfo) {
+            const mpMsg = mpResponse?.message || 'Erro desconhecido';
+            const mpCause = mpResponse?.cause?.[0]?.description || '';
+            const payerEmail = debugInfo?.payer_email_sent || 'N/A';
+            const payerCpf = debugInfo?.payer_cpf_sent || 'N/A';
+            const tokenSuffix = debugInfo?.token_suffix || 'N/A';
+            const fullDetails = `Mercado Pago: ${mpMsg}${mpCause ? ` (${mpCause})` : ''}\n\nDetalhes MP: ${JSON.stringify(mpResponse, null, 2)}\n\nDebug: Email=${payerEmail}, CPF=${payerCpf}, Token=...${tokenSuffix}`;
+            throw new Error(fullDetails);
+        }
+
+        const msg = errorData?.error || errorData?.message || error.message;
+        const details = errorData?.detail ? `\n\nDetalhes MP: ${JSON.stringify(errorData.detail, null, 2)}` : '';
+        throw new Error(`${msg}${details}`);
     }
 
-    if (data.error) {
-        throw new Error(data.error);
+    if (data?.error) {
+        const details = data.detail ? `\n\nDetalhes MP: ${JSON.stringify(data.detail, null, 2)}` : '';
+        throw new Error(`${data.error}${details}`);
     }
 
     return data as PaymentResponse;

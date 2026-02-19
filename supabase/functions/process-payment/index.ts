@@ -20,6 +20,7 @@ serve(async (req) => {
             { global: { headers: { Authorization: req.headers.get('Authorization')! } } }
         )
 
+        const body = await req.json()
         const {
             token: cardToken,
             payment_method_id: paymentMethodId,
@@ -27,24 +28,16 @@ serve(async (req) => {
             installments,
             description,
             payer,
-            orderId
-        } = await req.json()
+            orderId,
+            action = 'process-payment' // Default to direct payment
+        } = body
 
-        const email = payer?.email;
-
-        console.log(`[LOG] Processing payment for order: ${orderId}`)
-        console.log(`[LOG] Payment details:`, {
-            amount,
-            method: paymentMethodId,
-            installments,
-            hasToken: !!cardToken,
-            email
-        })
+        console.log(`[LOG] Action: ${action} for order: ${orderId}`)
 
         // 1. Get payment configuration
         const { data: config, error: configError } = await supabaseClient
             .from('payment_config')
-            .select('mercadopago_access_token')
+            .select('*')
             .single()
 
         if (configError || !config?.mercadopago_access_token) {
@@ -52,77 +45,144 @@ serve(async (req) => {
             throw new Error('Configuração de pagamento não encontrada')
         }
 
+        const webhookUrl = `https://kvidtdqphevzxbpbkadq.supabase.co/functions/v1/mercadopago-webhook`;
         const accessToken = config.mercadopago_access_token;
         const isTestToken = accessToken.startsWith('TEST-');
-        const isProdToken = accessToken.startsWith('APP_USR-');
 
-        console.log(`[LOG] Using Access Token type: ${isTestToken ? 'TEST' : (isProdToken ? 'PRODUCTION' : 'UNKNOWN')}`)
+        console.log(`[LOG] Mercado Pago Config - Token Prefix: ${accessToken.substring(0, 15)}... | Type: ${isTestToken ? 'SANDBOX' : 'PRODUCTION'}`)
+        console.log(`[LOG] Project Webhook URL: ${webhookUrl}`)
 
-        // 2. Prepare payment data according to official docs
-        // Ref: https://www.mercadopago.com.br/developers/pt/reference/payments/_payments/post
+        if (action === 'create-preference') {
+            // Implementation for Checkout Pro (Redirect)
+            console.log('[LOG] Creating preference...')
+            const preferenceData = {
+                items: body.items.map((item: any) => ({
+                    id: item.id,
+                    title: item.title,
+                    quantity: Number(item.quantity),
+                    unit_price: Number(item.unit_price),
+                    currency_id: 'BRL'
+                })),
+                back_urls: {
+                    success: `${body.siteUrl}/dashboard?payment=success`,
+                    failure: `${body.siteUrl}/checkout?payment=failure`,
+                    pending: `${body.siteUrl}/dashboard?payment=pending`
+                },
+                auto_return: 'approved',
+                external_reference: orderId,
+                notification_url: webhookUrl,
+                payer: {
+                    email: body.payer?.email || body.order?.customerEmail || payer?.email
+                }
+            }
+
+            const response = await fetch('https://api.mercadopago.com/checkout/preferences', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(preferenceData)
+            })
+
+            const result = await response.json()
+            if (!response.ok) {
+                console.error('[ERROR] MP Preference Error:', JSON.stringify(result, null, 2))
+                throw new Error(`MP Preference: ${result.message || 'Erro desconhecido'}`)
+            }
+
+            return new Response(
+                JSON.stringify(result),
+                { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+            )
+        }
+
+        // Default: Process Direct Payment (Card Token)
+        console.log(`[LOG] Processing direct payment:`, {
+            amount,
+            method: paymentMethodId,
+            installments,
+            hasToken: !!cardToken,
+            email: payer?.email,
+            identification: payer?.identification?.number ? 'PROVIDED' : 'MISSING'
+        })
+
         const paymentData = {
             transaction_amount: Number(amount),
             token: cardToken,
-            description: description,
+            description: description || `Pedido Onbio #${orderId}`,
             installments: Number(installments),
             payment_method_id: paymentMethodId,
             payer: {
-                email: email
-            }
+                email: payer?.email,
+                first_name: payer?.first_name,
+                last_name: payer?.last_name,
+                identification: payer?.identification
+            },
+            notification_url: webhookUrl,
+            external_reference: orderId
         };
 
-        console.log('[LOG] Calling Mercado Pago API /v1/payments')
-
-        // 3. Call Mercado Pago API
         const response = await fetch('https://api.mercadopago.com/v1/payments', {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json',
-                'X-Idempotency-Key': `payment_${orderId}` // Prevent duplicate charges
+                'X-Idempotency-Key': `payment_${orderId}_${Date.now()}`
             },
             body: JSON.stringify(paymentData)
         })
 
         const paymentResult = await response.json()
 
-        console.log('[LOG] Mercado Pago Response Status:', response.status)
-
-        if (paymentResult.status === 'rejected') {
-            console.error('[WARN] Payment Rejected:', JSON.stringify(paymentResult, null, 2));
-        }
-
-        // Handle specific errors
         if (!response.ok) {
-            console.error('[ERROR] Mercado Pago API Error:', JSON.stringify(paymentResult, null, 2))
-
+            console.error('[ERROR] MP Direct Payment Error:', JSON.stringify(paymentResult, null, 2))
             const errorMessage = paymentResult.message || 'Erro ao processar pagamento';
-            const errorCause = paymentResult.cause?.[0]?.description || paymentResult.error || '';
-
-            // Check for credential mismatch
+            const errorCause = paymentResult.cause ? JSON.stringify(paymentResult.cause) : '';
             if (errorMessage === 'Unauthorized use of live credentials') {
-                throw new Error('ERRO DE CONFIGURAÇÃO: Você está usando credenciais de PRODUÇÃO com dados de TESTE (ou vice-versa). Verifique seu Access Token no Painel Admin.')
+                throw new Error('ERRO DE CONFIGURAÇÃO: Credenciais inválidas para o ambiente (Sandbox vs Produção).')
             }
-
-            throw new Error(`Mercado Pago: ${errorMessage} ${errorCause ? `(${errorCause})` : ''}`)
+            throw new Error(`Mercado Pago (${response.status}): ${errorMessage}. Detalhes: ${errorCause || JSON.stringify(paymentResult)}`)
         }
 
-        console.log('[LOG] Payment approved/processed:', paymentResult.status)
+        console.log('[LOG] Payment Result Status:', paymentResult.status, '| Detail:', paymentResult.status_detail)
 
-        // 4. Update order status
+        // Log full body if not approved to help debug rejections like cc_rejected_other_reason
+        if (paymentResult.status !== 'approved') {
+            console.log('[LOG] Detailed Rejection Info:', JSON.stringify(paymentResult, null, 2))
+
+            // Update order before returning error
+            await supabaseClient
+                .from('orders')
+                .update({
+                    payment_id: paymentResult.id?.toString(),
+                    payment_status: paymentResult.status,
+                    payment_status_detail: paymentResult.status_detail,
+                    status: 'PENDING'
+                })
+                .eq('id', orderId)
+
+            return new Response(
+                JSON.stringify({
+                    error: `Pagamento ${paymentResult.status}: ${paymentResult.status_detail}.`,
+                    detail: paymentResult
+                }),
+                { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+            )
+        }
+
+        // 4. Update order status (Approved)
         const { error: updateError } = await supabaseClient
             .from('orders')
             .update({
-                payment_id: paymentResult.id.toString(),
+                payment_id: paymentResult.id?.toString(),
                 payment_status: paymentResult.status,
                 payment_status_detail: paymentResult.status_detail,
-                status: paymentResult.status === 'approved' ? 'CONFIRMED' : 'PENDING' // Update based on status
+                status: 'APPROVED'
             })
             .eq('id', orderId)
 
-        if (updateError) {
-            console.error('[ERROR] Failed to update order:', updateError)
-        }
+        if (updateError) console.error('[ERROR] Order sync error:', updateError)
 
         return new Response(
             JSON.stringify(paymentResult),
@@ -130,7 +190,7 @@ serve(async (req) => {
         )
 
     } catch (error) {
-        console.error('[ERROR] Function error:', error)
+        console.error('[ERROR] Function exception:', error)
         return new Response(
             JSON.stringify({ error: error.message }),
             { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }

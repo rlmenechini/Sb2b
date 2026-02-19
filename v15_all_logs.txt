@@ -1,0 +1,4 @@
+POST | 400 | https://kvidtdqphevzxbpbkadq.supabase.co/functions/v1/process-payment
+OPTIONS | 200 | https://kvidtdqphevzxbpbkadq.supabase.co/functions/v1/process-payment
+POST | 400 | https://kvidtdqphevzxbpbkadq.supabase.co/functions/v1/process-payment
+OPTIONS | 200 | https://kvidtdqphevzxbpbkadq.supabase.co/functions/v1/process-payment
