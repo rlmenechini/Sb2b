@@ -1,5 +1,9 @@
-# Task: Debug and Fix Super Frete Sandbox Integration
+# Shipping & Address Task Status
 
-- [x] Correct HTML Response error (revert to v0 endpoints) <!-- id: 5 -->
-- [x] Implement orders wrapper for v0 compatibility <!-- id: 6 -->
-- [x] Test end-to-end flow with hybrid structure <!-- id: 2 -->
+- [x] Align origin ZIP codes between Checkout and Admin
+- [x] Fix circular insurance calculation in AdminView
+- [x] Standardize sender name to "Onbio Oficial"
+- [x] Implement "Complemento" field in Checkout form
+- [x] Implement "Complemento" field in Admin user form
+- [x] Update calculate-shipping Edge Function (V43)
+- [x] Sync project with GitHub

@@ -1,28 +1,26 @@
-# Plan: Fix Super Frete Sandbox Integration
+# Shipping Cost Discrepancy & Address Fixes
 
-The goal is to resolve the validation errors occurring during shipping label generation and enable automatic payment from the Super Frete balance.
+## Goal
+Resolve differences between quoted prices and label prices, and improve address handling (Complemento).
 
 ## Proposed Changes
+### [Logistics Component]
+#### [AdminView.tsx]
+- Aligned origin ZIP code to use `logisticsConfig.originZipCode`.
+- Standardized insurance to use `itemsSubtotal` (product value only) to prevent circular shipping costs.
+- Updated default sender to "Onbio Oficial".
+- Added "Complemento" field to address display/edit.
 
-### 1. Edge Function Instrumentation (Diagnosis)
-- Update the `calculate-shipping` Edge Function to log:
-    - The final payload sent to Super Frete.
-    - The raw response body from Super Frete.
-- This will provide the exact field names and validation errors required by the Sandbox environment.
+#### [CheckoutView.tsx]
+- Added "Complemento" input field to address form.
+- Updated order data structure.
 
-### 2. Payload Structure Refinement (Sandbox Hybrid)
-- Revert all endpoints to `v0` (Sandbox V1 is currently HTML/404).
-- Apply strict formatting discovered in manual:
-    - **`products`**: Root level (V1 manual suggestion).
-    - **`unitary_value`**: Send as **String** (e.g., "15.00").
-    - **`quantity`**: Send as **String** (e.g., "1").
-    - **`insurance_value`**: Send as **null** if zero.
-    - **`volumes`**: Use plural array structure (V0 requirement confirmed by error logs).
+### [Edge Functions]
+#### [calculate-shipping]
+- Set `non_commercial: true` flag in calculator.
+- Added session logging for price debugging.
 
-### 3. Workflow Logic Update
-- Update `superfrete.ts` to ensure the sequence `add-to-cart` -> `checkout` correctly handles the `labelId`.
-
-## Verification Plan
-1. Trigger "Gerar Etiqueta" in the Admin panel.
-2. Observe the improved error messages (if any) or the successful label generation.
-3. Verify via Supabase logs that the `checkout` call was successful and the PDF URL was retrieved.
+## Verification
+- Verified ZIP code parity.
+- Verified insurance value alignment.
+- Verified sender name validation.
