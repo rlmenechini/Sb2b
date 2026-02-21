@@ -51,7 +51,9 @@ export async function getProducts(): Promise<Product[]> {
         weight: p.weight ? parseFloat(p.weight) : undefined,
         width: p.width ? parseFloat(p.width) : undefined,
         height: p.height ? parseFloat(p.height) : undefined,
-        length: p.length ? parseFloat(p.length) : undefined
+        length: p.length ? parseFloat(p.length) : undefined,
+        variationDimensions: p.variation_dimensions,
+        variationSkus: p.variation_skus
     }));
 }
 
@@ -77,7 +79,9 @@ export async function addProduct(product: Product): Promise<void> {
             weight: product.weight,
             width: product.width,
             height: product.height,
-            length: product.length
+            length: product.length,
+            variation_dimensions: product.variationDimensions,
+            variation_skus: product.variationSkus
         });
 
     if (error) throw error;
@@ -192,10 +196,11 @@ export async function getSiteCustomization() {
 
     if (error) throw error;
 
-    logo: data.logo,
+    return {
+        logo: data.logo,
         banners: data.banners,
-            primaryColor: data.primary_color,
-                secondaryColor: data.secondary_color
-};
+        primaryColor: data.primary_color,
+        secondaryColor: data.secondary_color
+    };
 }
 

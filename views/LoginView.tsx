@@ -409,9 +409,13 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
               </div>
 
               <div className="space-y-4">
-                <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2"><MapIcon size={14} /> Endereço Residencial</p>
-                <div className="grid grid-cols-1 gap-3">
-                  <div className="relative">
+                <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2">
+                  <MapIcon size={14} /> Endereço Residencial
+                </p>
+
+                <div className="grid grid-cols-12 gap-3">
+                  {/* CEP */}
+                  <div className="col-span-12 relative">
                     <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                     <input
                       required
@@ -421,45 +425,60 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
                       className="w-full bg-white border-2 border-blue-500/10 rounded-2xl pl-12 pr-4 py-4 font-black text-blue-900 outline-none transition-all focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
-                  <div className="grid grid-cols-12 gap-3">
+
+                  {/* Cidade e UF */}
+                  <div className="col-span-12 md:col-span-9">
                     <input
                       required
                       placeholder="Cidade"
                       value={address.city}
                       onChange={(e) => setAddress({ ...address, city: e.target.value })}
-                      className="col-span-8 md:col-span-9 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                      className="w-full bg-white border-2 border-slate-100 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                     />
+                  </div>
+                  <div className="col-span-12 md:col-span-3">
                     <input
                       required
                       placeholder="UF"
                       value={address.state}
                       maxLength={2}
                       onChange={(e) => setAddress({ ...address, state: e.target.value.toUpperCase() })}
-                      className="col-span-4 md:col-span-3 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold text-center focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                      className="w-full bg-white border-2 border-slate-100 rounded-2xl px-4 py-4 font-bold text-center focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                     />
                   </div>
-                  <div className="grid grid-cols-12 gap-3">
+
+                  {/* Rua / Logradouro */}
+                  <div className="col-span-12 md:col-span-9">
                     <input
                       required
                       placeholder="Rua / Logradouro"
                       value={address.street}
                       onChange={(e) => setAddress({ ...address, street: e.target.value })}
-                      className="col-span-12 md:col-span-9 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                      className="w-full bg-white border-2 border-slate-100 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                     />
+                  </div>
+
+                  {/* Número */}
+                  <div className="col-span-12 md:col-span-3">
                     <input
                       required
                       placeholder="Nº"
                       value={address.number}
                       onChange={(e) => setAddress({ ...address, number: e.target.value })}
-                      className="col-span-12 md:col-span-3 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                      className="w-full bg-white border-2 border-slate-100 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                     />
                   </div>
-                  <input
-                    placeholder="Bairro"
-                    value={address.neighborhood}
-                    onChange={(e) => setAddress({ ...address, neighborhood: e.target.value })}
-                    className="col-span-12 w-full bg-slate-50 border-2 border-slate-50 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                  />
+
+                  {/* Bairro */}
+                  <div className="col-span-12">
+                    <input
+                      required
+                      placeholder="Bairro"
+                      value={address.neighborhood}
+                      onChange={(e) => setAddress({ ...address, neighborhood: e.target.value })}
+                      className="w-full bg-white border-2 border-slate-100 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    />
+                  </div>
                 </div>
               </div>
             </div>

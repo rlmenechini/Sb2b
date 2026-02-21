@@ -40,6 +40,13 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   const [rating, setRating] = useState(5);
   const [content, setContent] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const processingRef = React.useRef(false);
+
+  const releaseLock = () => {
+    (window as any).__onbio_checkout_lock = false;
+    processingRef.current = false;
+    setIsPaying(null);
+  };
 
   React.useEffect(() => {
     getSavedCards(user.id).then(setSavedCards);
@@ -66,7 +73,14 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   };
 
   const handlePayOrder = async (order: Order, newMethod?: PaymentMethod) => {
+    if (isPaying || processingRef.current || (window as any).__onbio_checkout_lock) {
+      console.warn('[MP Dashboard] Blocked - already processing');
+      return;
+    }
+
     const finalMethod = newMethod || order.paymentMethod;
+    processingRef.current = true;
+    (window as any).__onbio_checkout_lock = true;
     setIsPaying(order.id);
 
     try {
@@ -101,6 +115,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         } else {
           throw new Error("Não foi possível gerar o QR Code do Pix.");
         }
+        releaseLock();
         return;
       }
 
@@ -118,7 +133,16 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
 
         const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey);
 
+        // EXTRA DEFENSIVE: Check sessionStorage lock
+        const sessionLock = sessionStorage.getItem(`onbio_pay_lock_${order.id}`);
+        if (sessionLock && Date.now() - Number(sessionLock) < 30000) { // 30s lock
+          console.warn('[MP Dashboard] Session storage lock active for order', order.id);
+          throw new Error("Já existe um processamento em curso para este pedido. Aguarde 30 segundos.");
+        }
+        sessionStorage.setItem(`onbio_pay_lock_${order.id}`, Date.now().toString());
+
         let cardNumber = cardData.number.replace(/\s/g, '');
+        // ... (rest of card numbering logic)
         if (selectedCardId !== 'new') {
           const savedCard = savedCards.find(c => c.id === selectedCardId);
           if (savedCard) {
@@ -146,7 +170,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           throw new Error("Seu CPF não está preenchido no perfil. O Mercado Pago exige CPF para pagamentos com cartão.");
         }
 
-        console.log('[MP Dashboard] Tokenizing with identification:', { type: 'CPF', number: user.cpf });
+        console.log('[MP Dashboard] Tokenizing for order:', order.id);
 
         try {
           const cardTokenResponse = await mp.createCardToken(tokenData);
@@ -155,12 +179,19 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             throw new Error('Erro ao gerar token do cartão.');
           }
 
+          console.log('[MP Dashboard] Token created:', cardTokenResponse.id);
           const paymentMethodId = await getPaymentMethodId(cardNumber.substring(0, 6), mp);
 
           // Split name
           const nameParts = cardData.name.trim().split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || ' ';
+
+          // Small delay to ensure MP Sandbox settles token
+          await new Promise(resolve => setTimeout(resolve, 1000));
+
+          // Generation of a unique attemptId for this specific click
+          const attemptId = `att_${Date.now()}_${Math.random().toString(36).substring(7)}`;
 
           const paymentResult = await processDirectPayment(
             cardTokenResponse.id,
@@ -173,7 +204,8 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             user.cpf || '',
             order.id,
             firstName,
-            lastName
+            lastName,
+            attemptId
           );
 
           if (paymentResult.status === 'approved') {
@@ -194,8 +226,10 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             // The server-side Edge Function (process-payment) already updated the DB status to APPROVED.
             // We don't try to update it from the client side to avoid RLS security errors.
             alert("Pagamento aprovado com sucesso! Atualize a página se o status não mudar em instantes.");
+            releaseLock();
           } else {
             alert(`Pagamento recusado: ${paymentResult.status_detail || paymentResult.status}`);
+            releaseLock();
           }
         } catch (mpErr: any) {
           console.error('[MP Dashboard] Detailed error caught:', mpErr);
@@ -226,11 +260,11 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       }
     } catch (err: any) {
       console.error("Erro final no processamento:", err);
-      // Robust alert for any type of error
       const finalMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
       alert(finalMsg || "Erro ao processar pagamento.");
+      sessionStorage.removeItem(`onbio_pay_lock_${order.id}`);
+      releaseLock();
     } finally {
-      setIsPaying(null);
       setShowPaymentSelector(null);
     }
   };

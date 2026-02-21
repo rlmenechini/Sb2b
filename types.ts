@@ -79,6 +79,9 @@ export interface Product {
       length: number;
     }
   };
+  variationSkus?: {
+    [key: string]: string;
+  };
 }
 
 export interface UserAddress {

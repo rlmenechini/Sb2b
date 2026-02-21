@@ -35,20 +35,13 @@ serve(async (req) => {
             const { items, originZip, destinationZip, totalValue } = body;
             const insurance = Number(totalValue) > 0 ? Number(totalValue) : 0;
 
-            let totalWeight = 0;
-            let maxHeight = 0;
-            let maxWidth = 0;
-            let totalLength = 0;
-
-            items.forEach((item: any) => {
-                const q = Number(item.quantity) || 1;
-                totalWeight += (Number(item.weight) || 0.1) * q;
-
-                const dims = [Number(item.height) || 1, Number(item.width) || 1, Number(item.length) || 1].sort((a, b) => b - a);
-                maxHeight = Math.max(maxHeight, dims[0]);
-                maxWidth = Math.max(maxWidth, dims[1]);
-                totalLength += dims[2] * q;
-            });
+            const mappedProducts = items.map((item: any) => ({
+                quantity: Number(item.quantity) || 1,
+                weight: Math.max(0.1, Number(item.weight) || 0.1),
+                height: Math.ceil(Math.max(2, Number(item.height) || 2)),
+                width: Math.ceil(Math.max(11, Number(item.width) || 11)),
+                length: Math.ceil(Math.max(16, Number(item.length) || 16))
+            }));
 
             payload = {
                 from: { postal_code: originZip.replace(/\D/g, '') },
@@ -61,13 +54,7 @@ serve(async (req) => {
                     insurance_value: insurance,
                     non_commercial: true // ALIGNED WITH LABEL GENERATION
                 },
-                products: [{
-                    quantity: 1,
-                    weight: Math.max(0.1, totalWeight), // STANDARDIZED TO 0.1
-                    height: Math.ceil(Math.max(2, maxHeight)),
-                    width: Math.ceil(Math.max(11, maxWidth)),
-                    length: Math.ceil(Math.max(16, totalLength))
-                }]
+                products: mappedProducts
             };
         } else if (action === 'add-to-cart') {
             payload = body.orderData;

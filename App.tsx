@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import { User, UserRole, Product, CartItem, Order, OrderStatus, Commission, Category, CommissionTier, SiteCustomization, Coupon, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig } from './types';
 // Mock data imports removed
 
@@ -21,8 +21,19 @@ import { supabase } from './src/lib/supabase';
 import { hashPassword } from './src/lib/auth';
 import { sendOrderConfirmationEmail } from './src/services/email';
 
+// Helper centralizado para geração de códigos de parceiro únicos
+const generateAffiliateCode = () => {
+  // Gera um número de 6 dígitos baseado no timestamp + aleatório para evitar colisões
+  const part1 = Date.now().toString().slice(-4);
+  const part2 = Math.floor(Math.random() * 100).toString().padStart(2, '0');
+  return `${part1}${part2}`;
+};
+
 const App: React.FC = () => {
-  console.log('[App] v1.1.0 - Inicializando (Optimized Load)');
+  useEffect(() => {
+    console.log('[App] v1.1.0 - Inicializando (Optimized Load)');
+  }, []);
+
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
 
@@ -62,6 +73,7 @@ const App: React.FC = () => {
   });
   const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'product-detail' | 'customer-dashboard' | 'login' | 'about' | 'security'>('store');
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+  const [isCartLoading, setIsCartLoading] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeAffiliate, setActiveAffiliate] = useState<User | null>(null);
   const [lastActivity, setLastActivity] = useState<number>(Date.now());
@@ -125,19 +137,20 @@ const App: React.FC = () => {
       // O AdminView armazena como decimal (0.10 para 10%), então usamos direto.
       const discountPct = category?.affiliateDiscountPercentage || 0;
 
-      // Proteção contra desconto duplo: se já tiver originalPrice, assume que já foi processado
-      if ((product as any).originalPrice) {
-        return product;
-      }
-
+      // Proteção: apenas aplica se houver desconto definido na categoria
       if (discountPct > 0) {
+        // Se o produto já possui um Preço Original (desconto promocional de admin),
+        // nós NÃO aplicamos o desconto de afiliado por cima para não "quebrar"
+        // as regras de negócio de promoções fixas, a menos que queiramos cumulativo.
+        // Baseado no feedback, vamos garantir que o originalPrice seja sempre o de referência.
+        if ((product as any).originalPrice) {
+          return product;
+        }
+
         return {
           ...product,
           originalPrice: product.price,
-          originalSizePrices: product.sizePrices ? [...product.sizePrices] : undefined,
-          price: product.price * (1 - discountPct),
-          discountPrice: product.price * (1 - discountPct),
-          sizePrices: product.sizePrices ? product.sizePrices.map(p => p * (1 - discountPct)) : undefined
+          discountPrice: Number((product.price * (1 - discountPct)).toFixed(2))
         };
       }
       return product;
@@ -161,7 +174,7 @@ const App: React.FC = () => {
 
         // OTIMIZAÇÃO: Tentar carregar produtos e categorias do cache
         const CACHE_TTL = 60 * 60 * 1000; // 1 hora
-        const CACHE_VERSION = 'v1'; // Increment this to force clear cache
+        const CACHE_VERSION = 'v2'; // Increment this to force clear cache
 
         const cachedProducts = localStorage.getItem('onbio_products_cache');
         const cachedCategories = localStorage.getItem('onbio_categories_cache');
@@ -260,6 +273,7 @@ const App: React.FC = () => {
             height: p.height ? parseFloat(p.height) : undefined,
             length: p.length ? parseFloat(p.length) : undefined,
             variationDimensions: p.variation_dimensions,
+            variationSkus: p.variation_skus,
             sku: p.sku,
             ncm: p.ncm,
             cfop: p.cfop,
@@ -613,7 +627,19 @@ const App: React.FC = () => {
         handleUserLoad(session);
       } else if (event === 'SIGNED_OUT') {
         console.log('[Auth] Usuário deslogado.');
+
+        // Só limpamos o carrinho se o usuário estava realmente logado
+        // Isso evita limpar o carrinho de um visitante se houver um evento SIGNED_OUT inesperado
+        if (currentUser) {
+          setCart([]);
+          localStorage.removeItem('onbio_cart');
+        }
+
         setCurrentUser(null);
+        // Limpar flags do sessionStorage para permitir recarga no próximo login
+        Object.keys(sessionStorage).forEach(key => {
+          if (key.startsWith('cart_loaded_')) sessionStorage.removeItem(key);
+        });
         setView('store');
       }
     });
@@ -634,7 +660,95 @@ const App: React.FC = () => {
   // Persistir carrinho sempre que mudar
   useEffect(() => {
     localStorage.setItem('onbio_cart', JSON.stringify(cart));
-  }, [cart]);
+
+    // Sincronizar com Supabase se logado e não estiver em processo de carga
+    if (currentUser && !isLoadingAuth && !isCartLoading) {
+      const syncTimeout = setTimeout(() => {
+        syncCartToSupabase(currentUser.id, cart);
+      }, 1000); // Debounce de 1s
+      return () => clearTimeout(syncTimeout);
+    }
+  }, [cart, currentUser, isLoadingAuth, isCartLoading]);
+
+  const syncCartToSupabase = async (userId: string, currentCart: CartItem[]) => {
+    if (isCartLoading || !userId) return;
+
+    try {
+      // 1. Deletar itens antigos (Limpeza para sincronização total)
+      // OTIMIZAÇÃO FUTURA: Usar UPSERT se o volume crescer muito
+      await supabase.from('cart_items').delete().eq('user_id', userId);
+
+      // 2. Inserir novos (se houver)
+      if (currentCart.length > 0) {
+        const { error } = await supabase.from('cart_items').insert(
+          currentCart.map(item => ({
+            user_id: userId,
+            product_id: item.id,
+            quantity: item.quantity,
+            selected_variation: item.selectedVariation,
+            selected_size: item.selectedSize,
+            selected: item.selected !== false
+          }))
+        );
+        if (error) throw error;
+      }
+    } catch (err) {
+      console.error('[CartSync] Erro ao sincronizar carrinho:', err);
+    }
+  };
+
+  const loadCartFromSupabase = async (userId: string) => {
+    if (!userId || isCartLoading) return;
+    setIsCartLoading(true);
+
+    try {
+      console.log('[CartLoad] Buscando itens do Supabase para:', userId);
+      const { data, error } = await supabase
+        .from('cart_items')
+        .select('*')
+        .eq('user_id', userId);
+
+      if (error) throw error;
+
+      if (data && data.length > 0) {
+        // Precisamos dos produtos carregados para remontar o CartItem
+        setCart(prevLocalCart => {
+          const merged = [...prevLocalCart];
+
+          data.forEach(dbItem => {
+            const product = products.find(p => p.id === dbItem.product_id);
+            if (!product) return;
+
+            const existingIndex = merged.findIndex(m =>
+              m.id === dbItem.product_id &&
+              m.selectedSize === dbItem.selected_size &&
+              m.selectedVariation === dbItem.selected_variation
+            );
+
+            if (existingIndex !== -1) {
+              // Já existe no carrinho local, somamos as quantidades
+              merged[existingIndex].quantity += dbItem.quantity;
+            } else {
+              // Não existe, adicionamos
+              merged.push({
+                ...product,
+                quantity: dbItem.quantity,
+                selectedVariation: dbItem.selected_variation,
+                selectedSize: dbItem.selected_size,
+                selected: dbItem.selected
+              });
+            }
+          });
+          return merged;
+        });
+        console.log(`[CartLoad] ${data.length} itens mesclados do banco.`);
+      }
+    } catch (err) {
+      console.error('[CartLoad] Erro ao carregar carrinho:', err);
+    } finally {
+      setIsCartLoading(false);
+    }
+  };
 
   // Carregar dados específicos do usuário sempre que ele logar ou mudar (Reseta após logout/login)
   useEffect(() => {
@@ -746,6 +860,18 @@ const App: React.FC = () => {
     }
   }, [currentUser]);
 
+  // Carregar carrinho do banco após o login e carregamento de produtos
+  useEffect(() => {
+    if (currentUser && products.length > 0 && !isCartLoading) {
+      // Usamos o ID do usuário como chave para carregar apenas uma vez por login nesta aba
+      const loadedKey = `cart_loaded_${currentUser.id}`;
+      if (!sessionStorage.getItem(loadedKey)) {
+        loadCartFromSupabase(currentUser.id);
+        sessionStorage.setItem(loadedKey, 'true');
+      }
+    }
+  }, [currentUser, products.length, isCartLoading]);
+
   // Realtime subscription for orders
   useEffect(() => {
     const channel = supabase
@@ -785,6 +911,18 @@ const App: React.FC = () => {
     };
   }, []);
 
+
+  // Refs para evitar loops infinitos em useEffects que dependem desses valores
+  const activeAffiliateRef = useRef<User | null>(null);
+  useEffect(() => {
+    activeAffiliateRef.current = activeAffiliate;
+  }, [activeAffiliate]);
+
+  const usersRef = useRef<User[]>([]);
+  useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
+
   useEffect(() => {
     const handleTracking = async () => {
       const searchParams = new URLSearchParams(window.location.search);
@@ -799,17 +937,17 @@ const App: React.FC = () => {
       }
 
       if (refCode) {
-        // Primeiro tenta encontrar na memória (se users estiver carregado)
-        let affiliate = users.find(u => u.affiliateCode?.toUpperCase() === refCode?.toUpperCase());
+        // Primeiro tenta encontrar na memória
+        let affiliate = usersRef.current.find(u => u.affiliateCode?.toUpperCase() === refCode?.toUpperCase());
 
-        // Se não encontrar na memória, busca direto no banco (essencial pois users é lazy loaded)
+        // Se não encontrar na memória, busca direto no banco
         if (!affiliate) {
           console.log('[Tracking] Ref encontrado na URL mas não em memória. Buscando no DB:', refCode);
           try {
-            const { data, error } = await supabase
+            const { data } = await supabase
               .from('users')
               .select('*')
-              .ilike('affiliate_code', refCode) // Nota: Busca case-insensitive no Postgres
+              .ilike('affiliate_code', refCode)
               .is('deleted_at', null)
               .maybeSingle();
 
@@ -822,29 +960,39 @@ const App: React.FC = () => {
           }
         }
 
-        if (affiliate) {
+        if (affiliate && affiliate.id !== activeAffiliateRef.current?.id) {
           setActiveAffiliate(affiliate);
           localStorage.setItem('onbio_active_affiliate_id', affiliate.id);
         }
       } else {
         const savedId = localStorage.getItem('onbio_active_affiliate_id');
-        if (savedId && !activeAffiliate) {
-          const affiliate = users.find(u => u.id === savedId);
-          if (affiliate) setActiveAffiliate(affiliate);
-          else {
-            // Fallback: busca por ID no banco se o salvo no localstorage não estiver em memória
+        if (savedId && !activeAffiliateRef.current) {
+          const affiliate = usersRef.current.find(u => u.id === savedId);
+          if (affiliate) {
+            setActiveAffiliate(affiliate);
+          } else {
+            // Fallback: busca por ID no banco
             supabase.from('users').select('*').eq('id', savedId).maybeSingle().then(({ data }) => {
-              if (data) setActiveAffiliate(formatUserData(data));
+              if (data && isMounted) {
+                const foundAff = formatUserData(data);
+                if (foundAff.id !== activeAffiliateRef.current?.id) {
+                  setActiveAffiliate(foundAff);
+                }
+              }
             });
           }
         }
       }
     };
 
+    let isMounted = true;
     handleTracking();
     window.addEventListener('hashchange', handleTracking);
-    return () => window.removeEventListener('hashchange', handleTracking);
-  }, [users, activeAffiliate]);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('hashchange', handleTracking);
+    };
+  }, []); // Removido dependencies que causavam loop
 
   const handleClearAffiliate = () => {
     console.log('[App] Clearing affiliate indication.');
@@ -1043,6 +1191,12 @@ const App: React.FC = () => {
       // 4. Preparar payload completo para ATUALIZAR o registro do trigger
       const hashedPassword = user.password ? hashPassword(user.password) : hashPassword('Onbio123');
 
+      // Geração automática de código se for parceiro e não tiver um
+      let finalAffiliateCode = user.affiliateCode;
+      if ((user.role === UserRole.MANAGER || user.role === UserRole.AFFILIATE) && !finalAffiliateCode) {
+        finalAffiliateCode = generateAffiliateCode();
+      }
+
       const payload = sanitizeForSupabase({
         name: user.name,
         email: user.email,
@@ -1052,7 +1206,7 @@ const App: React.FC = () => {
         gender: user.gender,
         birth_date: user.birthDate,
         phone: user.phone,
-        affiliate_code: user.affiliateCode,
+        affiliate_code: finalAffiliateCode,
         manager_id: user.managerId,
         address: user.address,
         bank_account: user.bankAccount,
@@ -1075,7 +1229,7 @@ const App: React.FC = () => {
         }
 
         // Update local state
-        setUsers(prev => [...prev, { ...user, id: existingUser.id, auth_id: authId }]);
+        setUsers(prev => [...prev, { ...user, id: existingUser.id, auth_id: authId, affiliateCode: finalAffiliateCode }]);
         alert(`Usuário cadastrado com sucesso! \n\nLogin: ${user.email}\nSenha: Onbio123 \n(Será solicitado a troca no primeiro acesso)`);
       } else {
         // Fallback: Se o trigger não criou (improvável), criar manualmente
@@ -1093,7 +1247,7 @@ const App: React.FC = () => {
           throw error;
         }
 
-        setUsers(prev => [...prev, { ...user, id: manualPayload.id, auth_id: authId }]);
+        setUsers(prev => [...prev, { ...user, id: manualPayload.id, auth_id: authId, affiliateCode: finalAffiliateCode }]);
         alert(`Usuário cadastrado com sucesso! \n\nLogin: ${user.email}\nSenha: Onbio123 \n(Será solicitado a troca no primeiro acesso)`);
       }
     } catch (e: any) {
@@ -1110,18 +1264,33 @@ const App: React.FC = () => {
       const dbUpdates: any = {};
       if (updates.name !== undefined) dbUpdates.name = updates.name;
       if (updates.email !== undefined) dbUpdates.email = updates.email;
+
+      // Geração de código se for parceiro e não tiver um (Self-healing)
+      let autoAffiliateCode: string | undefined = undefined;
+      const currentUserData = users.find(u => u.id === id) || (currentUser?.id === id ? currentUser : null);
+      const targetRole = updates.role || currentUserData?.role;
+
+      if ((targetRole === UserRole.MANAGER || targetRole === UserRole.AFFILIATE) &&
+        !currentUserData?.affiliateCode && !updates.affiliateCode) {
+        autoAffiliateCode = generateAffiliateCode();
+        dbUpdates.affiliate_code = autoAffiliateCode;
+      }
+
       if (updates.role !== undefined) {
         dbUpdates.role = updates.role;
         if (updates.role === UserRole.MANAGER) {
           dbUpdates.manager_id = null;
         }
       }
+
       if (updates.cpf !== undefined) dbUpdates.cpf = updates.cpf;
       if (updates.rg !== undefined) dbUpdates.rg = updates.rg;
       if (updates.gender !== undefined) dbUpdates.gender = updates.gender;
       if (updates.birthDate !== undefined) dbUpdates.birth_date = updates.birthDate;
       if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
-      if (updates.affiliateCode !== undefined) dbUpdates.affiliate_code = updates.affiliateCode;
+      if (updates.affiliateCode !== undefined && !currentUserData?.affiliateCode) {
+        dbUpdates.affiliate_code = updates.affiliateCode;
+      }
       if (updates.managerId !== undefined && updates.role !== UserRole.MANAGER) dbUpdates.manager_id = updates.managerId;
 
       if (updates.password !== undefined && updates.password !== null) {
@@ -1135,7 +1304,6 @@ const App: React.FC = () => {
       if (updates.mustResetPassword !== undefined) dbUpdates.must_reset_password = updates.mustResetPassword;
 
       if (updates.address !== undefined) {
-        const currentUserData = users.find(u => u.id === id);
         dbUpdates.address = {
           ...(currentUserData?.address || {}),
           ...updates.address
@@ -1143,7 +1311,6 @@ const App: React.FC = () => {
       }
 
       if (updates.bankAccount !== undefined) {
-        const currentUserData = users.find(u => u.id === id);
         dbUpdates.bank_account = {
           ...(currentUserData?.bankAccount || {}),
           ...updates.bankAccount
@@ -1155,6 +1322,11 @@ const App: React.FC = () => {
 
       // Saneamento final antes de enviar
       const finalPayload = sanitizeForSupabase(dbUpdates);
+
+      if (Object.keys(finalPayload).length === 0) {
+        console.log('[handleUpdateUser] Nenhum dado para atualizar, pulando chamada de rede.');
+        return;
+      }
 
       console.log('[handleUpdateUser] Payload final sanitizado:', finalPayload);
 
@@ -1174,9 +1346,17 @@ const App: React.FC = () => {
         }
       }
 
-      setUsers(prev => prev.map(u => u.id === id ? { ...u, ...updates } : u));
+      setUsers(prev => prev.map(u => u.id === id ? {
+        ...u,
+        ...updates,
+        affiliateCode: autoAffiliateCode || updates.affiliateCode || u.affiliateCode
+      } : u));
       if (currentUser && currentUser.id === id) {
-        setCurrentUser(prev => prev ? { ...prev, ...updates } : null);
+        setCurrentUser(prev => prev ? {
+          ...prev,
+          ...updates,
+          affiliateCode: autoAffiliateCode || updates.affiliateCode || prev.affiliateCode
+        } : null);
       }
 
       console.log('[handleUpdateUser] Salvo com sucesso!');
@@ -1215,7 +1395,7 @@ const App: React.FC = () => {
   const handleApproveAffiliate = async (requestId: string) => {
     const request = affiliateRequests.find(r => r.id === requestId);
     if (request) {
-      const registrationNumber = Date.now().toString().slice(-6);
+      const registrationNumber = generateAffiliateCode();
       const newUser: User = {
         ...request.data as User,
         id: `u_aff_${registrationNumber}`,
@@ -1415,6 +1595,8 @@ const App: React.FC = () => {
           affiliate_id: orderWithAffiliate.affiliateId,
           manager_id: orderWithAffiliate.managerId,
           commission_calculated: orderWithAffiliate.commissionCalculated,
+          carrier: orderWithAffiliate.carrier,
+          estimated_delivery: orderWithAffiliate.estimatedDelivery,
           shipping_address: orderWithAffiliate.shippingAddress
         })
         .select()
@@ -1679,28 +1861,38 @@ const App: React.FC = () => {
     let itemOriginalPrice = product.originalPrice;
     let itemDiscountPrice = product.discountPrice;
 
+    // ALWAYS ensure originalPrice reflects the catalog price (without discounts)
+    // This is used by SuperFrete for insurance_value
     if (size && product.sizes && product.sizePrices) {
       const sizeIndex = product.sizes.indexOf(size);
       if (sizeIndex !== -1 && product.sizePrices[sizeIndex] !== undefined) {
-        // Se temos um tamanho, usamos o preço desse tamanho
+        // Se temos um tamanho, usamos o preço desse tamanho como base
         itemPrice = product.sizePrices[sizeIndex];
 
-        // Se temos preços originais por tamanho (caso de desconto promocional), usamos o correspondente
+        const basePrice = product.originalPrice || product.price;
+
+        // Caso 1: Desconto PROMOCIONAL (definido pelo admin no cadastro do produto)
         if (product.originalSizePrices && product.originalSizePrices[sizeIndex] !== undefined) {
           itemOriginalPrice = product.originalSizePrices[sizeIndex];
           // O preço atual (sizePrice) já é o preço com desconto promocional
           itemDiscountPrice = itemPrice;
-        } else if (product.discountPrice && product.price) {
-          // Caso de desconto de AFILIADO: aplicamos a mesma proporção do desconto base ao preço do tamanho
-          const discountRatio = product.discountPrice / product.price;
-          itemOriginalPrice = itemPrice;
+        }
+        // Caso 2: Desconto de AFILIADO (calculado dinamicamente via categoria)
+        else if (product.discountPrice && basePrice > 0) {
+          const discountRatio = product.discountPrice / basePrice;
+          itemOriginalPrice = itemPrice; // preço do tamanho SEM desconto
           itemDiscountPrice = Number((itemPrice * discountRatio).toFixed(2));
         } else {
-          // Se não há desconto específico, resetamos os campos de desconto
-          itemOriginalPrice = undefined;
+          // Sem desconto: originalPrice = preço do tamanho (para SuperFrete)
+          itemOriginalPrice = itemPrice;
           itemDiscountPrice = undefined;
         }
       }
+    }
+
+    // Fallback final: se originalPrice ainda não foi definido, usar o preço base do produto
+    if (itemOriginalPrice === undefined) {
+      itemOriginalPrice = product.price;
     }
 
     setCart(prev => {
@@ -2093,6 +2285,7 @@ const App: React.FC = () => {
         images: product.images,
         category_id: product.categoryId,
         sub_category_id: product.subCategoryId,
+        variation_skus: product.variationSkus,
         stock: product.stock,
         variations: product.variations,
         sizes: product.sizes,
@@ -2129,6 +2322,7 @@ const App: React.FC = () => {
         images: updatedProduct.images,
         category_id: updatedProduct.categoryId,
         sub_category_id: updatedProduct.subCategoryId,
+        variation_skus: updatedProduct.variationSkus,
         stock: updatedProduct.stock,
         variations: updatedProduct.variations,
         sizes: updatedProduct.sizes,
@@ -2278,8 +2472,14 @@ const App: React.FC = () => {
     setUsers([]);
     setCommissions([]);
     setWithdrawalRequests([]);
+    setCart([]);
+    localStorage.removeItem('onbio_cart');
     localStorage.removeItem('onbio_user_session');
     localStorage.removeItem('onbio_current_view');
+    // Limpar flag de carregamento do carrinho para permitir recarga no próximo login
+    Object.keys(sessionStorage).forEach(key => {
+      if (key.startsWith('cart_loaded_')) sessionStorage.removeItem(key);
+    });
     // View redirect is handled by listener but explicit support doesn't hurt
     setView('store');
     window.scrollTo(0, 0);
@@ -2372,13 +2572,20 @@ const App: React.FC = () => {
 
                   if (error) {
                     console.error('[App] Erro no INSERT/UPSERT:', error);
-                    if (error.code === '23505') {
+
+                    // Se o erro for 401 ou 403, pode ser que a confirmação de e-mail esteja pendente.
+                    // O trigger handle_new_auth_user já salvou os dados básicos via meta_data no signUp.
+                    const isAuthError = (error as any).status === 401 || (error as any).status === 403 || error.code === '401' || error.code === '403';
+
+                    if (isAuthError) {
+                      console.log('[App] Cadastro aceito (aguardando confirmação ou delay de trigger).');
+                    } else if (error.code === '23505') {
                       alert('Este E-mail ou CPF já está cadastrado!');
+                      return;
                     } else {
                       alert('Erro ao salvar perfil: ' + error.message);
-                      throw error;
+                      // Não lançamos erro aqui para não travar o fluxo se o usuário já foi criado no Auth
                     }
-                    return;
                   }
 
                   setCurrentUser(u);
@@ -2455,6 +2662,7 @@ const App: React.FC = () => {
               originAddress={users.find(u => u.role === UserRole.ADMIN)?.address}
               superFreteToken={logisticsConfig.superFreteToken}
               paymentConfig={paymentConfig}
+              products={products}
             />
           )}
 

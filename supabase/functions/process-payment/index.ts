@@ -13,11 +13,8 @@ serve(async (req) => {
 
     try {
         const supabaseClient = createClient(
-            // @ts-ignore
             Deno.env.get('SUPABASE_URL') ?? '',
-            // @ts-ignore
-            Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-            { global: { headers: { Authorization: req.headers.get('Authorization')! } } }
+            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
         )
 
         const body = await req.json()
@@ -45,7 +42,8 @@ serve(async (req) => {
             throw new Error('Configuração de pagamento não encontrada')
         }
 
-        const webhookUrl = `https://kvidtdqphevzxbpbkadq.supabase.co/functions/v1/mercadopago-webhook`;
+        const urlObj = new URL(req.url);
+        const webhookUrl = `${urlObj.origin}/functions/v1/mercadopago-webhook`;
         const accessToken = config.mercadopago_access_token;
         const isTestToken = accessToken.startsWith('TEST-');
 
@@ -107,41 +105,76 @@ serve(async (req) => {
             identification: payer?.identification?.number ? 'PROVIDED' : 'MISSING'
         })
 
-        const paymentData = {
-            transaction_amount: Number(amount),
+        // Use a stable attemptId based on the cardToken (or random if not present/pix)
+        // This ensures retries of the SAME request (same token) use the SAME idempotency key.
+        const providedAttemptId = body.attemptId;
+        const stableAttemptId = providedAttemptId || (cardToken ? cardToken.substring(cardToken.length - 8) : crypto.randomUUID().substring(0, 8));
+
+        console.log(`[MP] Processing payment for order ${orderId} (Stable Attempt: ${stableAttemptId})`);
+
+        let paymentData = {
+            transaction_amount: Number(Number(amount).toFixed(2)),
             token: cardToken,
             description: description || `Pedido Onbio #${orderId}`,
-            installments: Number(installments),
+            installments: Number(installments) || 1,
             payment_method_id: paymentMethodId,
             payer: {
-                email: payer?.email,
-                first_name: payer?.first_name,
-                last_name: payer?.last_name,
-                identification: payer?.identification
+                email: payer?.email?.trim(),
+                first_name: payer?.first_name || 'Comprador',
+                last_name: payer?.last_name || 'Teste',
+                identification: {
+                    type: payer?.identification?.type || 'CPF',
+                    number: payer?.identification?.number?.replace(/\D/g, '') || '19119119100'
+                }
             },
             notification_url: webhookUrl,
-            external_reference: orderId
+            // external_reference must be stable for the same attempt to avoid "Duplicate external_reference"
+            external_reference: `${orderId}_${stableAttemptId}`
         };
 
-        const response = await fetch('https://api.mercadopago.com/v1/payments', {
+        // Create a truly stable and fixed-length idempotency key
+        const tokenSuffix = cardToken ? cardToken.substring(cardToken.length - 8) : 'pix';
+        const idempotencyKey = body.attemptId ? `idemp_${orderId.substring(orderId.length - 6)}_${tokenSuffix}_${body.attemptId.substring(body.attemptId.length - 6)}` : `idemp_auto_${crypto.randomUUID().substring(0, 8)}`;
+
+        console.log('--- START PAYMENT ATTEMPT ---');
+        console.log(`[MP_DIAGNOSTIC] Order: ${orderId}`);
+        console.log(`[MP_DIAGNOSTIC] Token: ${cardToken}`);
+        console.log(`[MP_DIAGNOSTIC] Email: ${payer?.email}`);
+        console.log(`[MP_DIAGNOSTIC] Key: ${idempotencyKey}`);
+        console.log('---');
+
+        let response = await fetch('https://api.mercadopago.com/v1/payments', {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${accessToken}`,
                 'Content-Type': 'application/json',
-                'X-Idempotency-Key': `payment_${orderId}_${Date.now()}`
+                'X-Idempotency-Key': idempotencyKey
             },
             body: JSON.stringify(paymentData)
         })
 
-        const paymentResult = await response.json()
+        const responseHeaders = Object.fromEntries(response.headers.entries());
+        console.log('[MP] Response Status:', response.status);
+        console.log('[MP] Response Headers:', JSON.stringify(responseHeaders));
+
+        let paymentResult = await response.json()
 
         if (!response.ok) {
             console.error('[ERROR] MP Direct Payment Error:', JSON.stringify(paymentResult, null, 2))
             const errorMessage = paymentResult.message || 'Erro ao processar pagamento';
-            const errorCause = paymentResult.cause ? JSON.stringify(paymentResult.cause) : '';
+            const errorStr = JSON.stringify(paymentResult);
+
             if (errorMessage === 'Unauthorized use of live credentials') {
                 throw new Error('ERRO DE CONFIGURAÇÃO: Credenciais inválidas para o ambiente (Sandbox vs Produção).')
             }
+            if (errorStr.includes('4390') || errorStr.includes('Payer email forbidden') || errorStr.includes('2034') || errorStr.includes('Invalid users involved') || errorStr.includes('3061') || errorStr.includes('Token is locked')) {
+                throw new Error('Ambiente de Teste: O e-mail ou o cartão estão sendo rejeitados. O erro "Card Token is locked" no Sandbox geralmente indica que você está usando um e-mail pessoal (como o dono da conta) em vez de um "E-mail de Teste" (@testuser.com) ou o cartão foi bloqueado por múltiplas tentativas com dados não-teste.');
+            }
+            if (errorStr.includes('3001') || errorStr.includes('cc_rejected')) {
+                throw new Error(`Pagamento recusado: ${paymentResult.status_detail || errorMessage}. Verifique os dados do cartão.`);
+            }
+
+            const errorCause = paymentResult.cause ? JSON.stringify(paymentResult.cause) : '';
             throw new Error(`Mercado Pago (${response.status}): ${errorMessage}. Detalhes: ${errorCause || JSON.stringify(paymentResult)}`)
         }
 

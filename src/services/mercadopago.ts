@@ -57,7 +57,8 @@ export async function processDirectPayment(
     identificationNumber: string,
     orderId: string,
     firstName?: string,
-    lastName?: string
+    lastName?: string,
+    attemptId?: string
 ): Promise<any> {
     const numericAmount = Number(amount);
     const numericInstallments = Number(installments);
@@ -80,7 +81,8 @@ export async function processDirectPayment(
                     number: identificationNumber
                 }
             },
-            orderId
+            orderId,
+            attemptId
         }
     });
 

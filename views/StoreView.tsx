@@ -32,15 +32,15 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
   }, [banners.length]);
 
   const sectionLimpadores = useMemo(() =>
-    products.filter(p => p.categoryId === 'cat_limpador').slice(0, 4)
+    products.filter(p => p.categoryId === 'cat_limpador').slice(0, 5)
     , [products]);
 
   const sectionGold = useMemo(() =>
-    products.filter(p => p.subCategoryId === 'sub_gold').slice(0, 4)
+    products.filter(p => p.subCategoryId === 'sub_gold').slice(0, 5)
     , [products]);
 
   const sectionPrestige = useMemo(() =>
-    products.filter(p => p.subCategoryId === 'sub_prestige').slice(0, 4)
+    products.filter(p => p.subCategoryId === 'sub_prestige').slice(0, 5)
     , [products]);
 
   const filteredProducts = useMemo(() => {
@@ -177,7 +177,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               <div className="w-10 h-10 rounded-xl bg-[#002b5c] text-white flex items-center justify-center shadow-md"><Droplets size={20} /></div>
               <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Limpadores Multi-uso Onbio</h2>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
               {sectionLimpadores.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           </section>
@@ -187,7 +187,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-md"><Sparkles size={20} /></div>
               <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente Linha Gold</h2>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
               {sectionGold.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           </section>
@@ -195,14 +195,14 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
           <section className="px-4 md:px-8 lg:px-16">
             <div className="flex items-center gap-4 mb-6">
               <div className="w-10 h-10 rounded-xl bg-[#1a2b6d] text-white flex items-center justify-center shadow-md"><Star size={20} /></div>
-              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente linha Prestigie</h2>
+              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente Linha Prestigie</h2>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
               {sectionPrestige.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           </section>
 
-          {/* Grid de Depoimentos */}
+          {/* Grid de Depoimentos — ao final */}
           {testimonials.length > 0 && (
             <section className="py-24 px-4 md:px-8 lg:px-16">
               <div className="bg-white rounded-[4rem] p-8 md:p-16 border border-slate-100 shadow-sm overflow-hidden relative">

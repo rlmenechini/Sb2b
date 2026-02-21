@@ -1,6 +1,6 @@
 
-import React, { useState, useMemo, useEffect } from 'react';
-import { CartItem, Order, OrderStatus, PaymentMethod, Coupon, UserAddress, User, PaymentConfig, UserCard } from '../types';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import { CartItem, Order, OrderStatus, PaymentMethod, Coupon, UserAddress, User, PaymentConfig, UserCard, Product } from '../types';
 import { calculateFreight } from '../src/services/superfrete';
 import {
   Trash2, Plus, Minus, ArrowLeft, CreditCard, ShieldCheck,
@@ -38,10 +38,11 @@ interface CheckoutViewProps {
   superFreteToken?: string;
   paymentConfig: PaymentConfig;
   onCheckoutSuccess?: () => void;
+  products?: Product[];
 }
 
 const CheckoutView: React.FC<CheckoutViewProps> = ({
-  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess
+  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess, products
 }) => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.MERCADO_PAGO);
   const [couponInput, setCouponInput] = useState('');
@@ -76,6 +77,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string } | null>(null);
   const [installments, setInstallments] = useState(1);
   const [mercadoPago, setMercadoPago] = useState<any>(null);
+  const processingRef = useRef(false);
 
   useEffect(() => {
     if (currentUser) {
@@ -148,7 +150,27 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return { weight, volume };
   }, [selectedItems]);
 
-  const realSubtotal = useMemo(() => selectedItems.reduce((acc, i) => acc + (i.originalPrice || i.price) * i.quantity, 0), [selectedItems]);
+  // Calculate the REAL catalog subtotal from the original products list (DB prices, no discounts)
+  const realSubtotal = useMemo(() => selectedItems.reduce((acc, item) => {
+    if (products) {
+      const catalogProduct = products.find(p => p.id === item.productId || p.id === item.id);
+      if (catalogProduct) {
+        // If the item has a selected size, use the size-specific price from the catalog
+        if (item.selectedSize && catalogProduct.sizes && catalogProduct.sizePrices) {
+          const sizeIndex = catalogProduct.sizes.indexOf(item.selectedSize);
+          if (sizeIndex !== -1 && catalogProduct.sizePrices[sizeIndex] !== undefined) {
+            return acc + Number(catalogProduct.sizePrices[sizeIndex]) * item.quantity;
+          }
+        }
+        // Otherwise use the base catalog price
+        if (Number(catalogProduct.price) > 0) {
+          return acc + Number(catalogProduct.price) * item.quantity;
+        }
+      }
+    }
+    // Fallback: use originalPrice or price from cart item
+    return acc + (item.originalPrice || item.price) * item.quantity;
+  }, 0), [selectedItems, products]);
   const affiliateSavings = useMemo(() => realSubtotal - subtotal, [realSubtotal, subtotal]);
 
   const discountAmount = useMemo(() => {
@@ -275,20 +297,25 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
       // Chamada oficial API SuperFrete
       // IMPORTANTE: Usar a mesma lógica de empilhamento da Edge Function para evitar divergência de valores
+
+      console.log("[DEBUG] Cart received in handleCalculateShipping:", JSON.stringify(cart, null, 2));
+
       const itemsForFreight = cart.map(item => {
         // Prioridade: Dimensões da variação selecionada -> Dimensões globais do produto
         const vDim = item.selectedSize && item.variationDimensions ? item.variationDimensions[item.selectedSize] : null;
 
         return {
-          weight: (vDim?.weight || item.weight || 0.1),
-          height: (vDim?.height || item.height || 1),
-          width: (vDim?.width || item.width || 1),
-          length: (vDim?.length || item.length || 1),
+          weight: Math.max(0.1, Number(vDim?.weight || item.weight || 0.1)),
+          height: Math.ceil(Math.max(2, Number(vDim?.height || item.height || 2))),
+          width: Math.ceil(Math.max(11, Number(vDim?.width || item.width || 11))),
+          length: Math.ceil(Math.max(16, Number(vDim?.length || item.length || 16))),
           quantity: item.quantity
         };
       });
 
-      const quotes = await calculateFreight(itemsForFreight, ORIGIN_ZIP, cleanZip, superFreteToken, subtotal);
+      console.log("[DEBUG] itemsForFreight mapped:", JSON.stringify(itemsForFreight, null, 2));
+
+      const quotes = await calculateFreight(itemsForFreight, ORIGIN_ZIP, cleanZip, superFreteToken, realSubtotal);
 
       if (!quotes || quotes.length === 0) {
         throw new Error('Nenhuma opção de frete disponível.');
@@ -296,12 +323,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
       const options: ShippingOption[] = quotes.map((q: any) => {
         let parsedPrice = 0;
-        if (typeof q.custom_price === 'string') {
-          parsedPrice = parseFloat(q.custom_price.replace(/[^\d,.]/g, '').replace(',', '.'));
-        } else if (typeof q.price === 'string') {
+        if (typeof q.price === 'string') {
           parsedPrice = parseFloat(q.price.replace(/[^\d,.]/g, '').replace(',', '.'));
+        } else if (typeof q.custom_price === 'string') {
+          parsedPrice = parseFloat(q.custom_price.replace(/[^\d,.]/g, '').replace(',', '.'));
         } else {
-          parsedPrice = Number(q.custom_price || q.price) || 0;
+          parsedPrice = Number(q.price || q.custom_price) || 0;
         }
 
         return {
@@ -375,7 +402,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return messages[statusDetail] || `Pagamento recusado: ${statusDetail}. Tente outro cartão ou Pix.`;
   };
 
+  const releaseLock = () => {
+    (window as any).__onbio_checkout_lock = false;
+    processingRef.current = false;
+    setIsProcessing(false);
+  };
+
   const handleCheckout = () => {
+    if (isProcessing || processingRef.current || (window as any).__onbio_checkout_lock) {
+      console.warn('[Checkout] Blocked - already processing (Lock active)');
+      return;
+    }
     if (selectedItems.length === 0) {
       alert("Selecione ao menos um item para comprar.");
       return;
@@ -388,10 +425,23 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return;
     }
 
+    // ACTIVATE GLOBAL LOCK
+    (window as any).__onbio_checkout_lock = true;
+    processingRef.current = true;
     setIsProcessing(true);
 
+    const orderId = `ord_${Math.random().toString(36).substr(2, 9)}_${Date.now().toString().slice(-4)}`;
+
+    // EXTRA DEFENSIVE: Check sessionStorage lock
+    const sessionLock = sessionStorage.getItem(`onbio_pay_lock_global`);
+    if (sessionLock && Date.now() - Number(sessionLock) < 30000) { // 30s lock
+      console.warn('[Checkout] Session storage lock active');
+      throw new Error("Já existe um processamento em curso. Aguarde alguns segundos.");
+    }
+    sessionStorage.setItem(`onbio_pay_lock_global`, Date.now().toString());
+
     const orderData: Order = {
-      id: `ord_${Math.random().toString(36).substr(2, 9)}`,
+      id: orderId,
       customerId: currentUser.id,
       items: selectedItems.map(i => ({ productId: i.id, quantity: i.quantity, price: i.price, selectedSize: i.selectedSize, selectedVariation: i.selectedVariation })),
       total,
@@ -405,18 +455,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     };
 
     if (paymentMethod === PaymentMethod.MERCADO_PAGO) {
-      console.log('[MP] Starting Mercado Pago payment flow');
-      console.log('[MP] Current state:', {
-        hasMercadoPago: !!mercadoPago,
-        hasCardData: !!cardData,
-        cardNumber: cardData?.number ? 'present' : 'missing',
-        cardName: cardData?.name ? 'present' : 'missing',
-        cardExpiry: cardData?.expiry ? 'present' : 'missing',
-        cardCvv: cardData?.cvv ? 'present' : 'missing',
-        installments,
-        userEmail: currentUser?.email,
-        total
-      });
+      console.log('[MP] Starting Mercado Pago payment flow for order:', orderData.id);
 
       import('../src/services/mercadopago').then(async ({ processDirectPayment }) => {
         try {
@@ -427,10 +466,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           }
           console.log('[MP] SDK check passed');
 
-          // Tokenize card
-          console.log('[MP] Creating card token...');
+          // 0. Resolve card number
           let cardNumber = cardData.number.replace(/\s/g, '');
-
           if (selectedCardId !== 'new') {
             const savedCard = savedCards.find(c => c.id === selectedCardId);
             if (savedCard) {
@@ -438,33 +475,37 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             }
           }
 
-          // Parse expiry with better robustness
-          let [expMonth, expYear] = cardData.expiry.split('/').map(s => s.trim());
-          if (!expMonth || !expYear) throw new Error("Validade do cartão inválida. Use MM/AA.");
+          // 1. Pre-calculate payment method and split name
+          const paymentMethodId = await getPaymentMethodId(cardNumber.substring(0, 6));
+          const nameParts = cardData.name.trim().split(' ');
+          const firstName = nameParts[0];
+          const lastName = nameParts.slice(1).join(' ') || ' ';
 
-          // Correct year if 2 digits
-          if (expYear.length === 2) expYear = `20${expYear}`;
+          // 2. Persist order as PENDING first (database safety)
+          console.log('[MP] Persisting order as PENDING before payment...');
+          await onPlaceOrder(orderData, { silent: true });
 
-          const tokenData = {
-            cardNumber: cardNumber,
-            cardholderName: cardData.name,
-            cardExpirationMonth: expMonth,
-            cardExpirationYear: expYear,
-            securityCode: cardData.cvv,
-            identification: {
-              type: 'CPF',
-              number: cpf
-            }
-          };
-
-          console.log('[MP] Tokenizing with data:', {
-            ...tokenData,
-            cardNumber: '***',
-            securityCode: '***'
-          });
-
+          // 3. Tokenize card (FRESH TOKEN right before payment)
+          console.log('[MP] Creating card token for order:', orderData.id);
           let cardTokenResponse;
           try {
+            // Parse expiry
+            let [expMonth, expYear] = cardData.expiry.split('/').map(s => s.trim());
+            if (!expMonth || !expYear) throw new Error("Validade do cartão inválida. Use MM/AA.");
+            if (expYear.length === 2) expYear = `20${expYear}`;
+
+            const tokenData = {
+              cardNumber: cardNumber,
+              cardholderName: cardData.name,
+              cardExpirationMonth: expMonth,
+              cardExpirationYear: expYear,
+              securityCode: cardData.cvv,
+              identification: {
+                type: 'CPF',
+                number: cpf
+              }
+            };
+
             cardTokenResponse = await mercadoPago.createCardToken(tokenData);
 
             if (!cardTokenResponse || !cardTokenResponse.id) {
@@ -472,7 +513,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               throw new Error('Não foi possível gerar a autorização do cartão. Verifique os dados digitados.');
             }
 
-            console.log('[MP] Card token created successfully');
+            console.log('[MP] Card token created successfully:', cardTokenResponse.id);
+            // Small delay to ensure MP Sandbox settles token
+            await new Promise(resolve => setTimeout(resolve, 500));
           } catch (mpErr: any) {
             console.error('[MP] SDK Token Error:', mpErr);
             if (Array.isArray(mpErr)) {
@@ -482,32 +525,27 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             throw new Error(`Erro no Mercado Pago: ${mpErr.message || 'Falha na comunicação com a operadora'}`);
           }
 
-          // Get payment method ID from card number
-          const paymentMethodId = await getPaymentMethodId(cardNumber.substring(0, 6));
+          // 4. Process payment with the Edge Function
+          console.log('[MP] Initiating payment processing with token:', cardTokenResponse.id);
+          // Small delay to ensure MP Sandbox settles token
+          await new Promise(resolve => setTimeout(resolve, 1000));
 
-          // Split name into first and last
-          const nameParts = cardData.name.trim().split(' ');
-          const firstName = nameParts[0];
-          const lastName = nameParts.slice(1).join(' ') || ' ';
+          // Create unique attempt ID for the edge function
+          const attemptId = `att_${Date.now()}_${Math.random().toString(36).substring(7)}`;
 
-          // 1. Persist the order as PENDING first (silent)
-          console.log('[MP] Persisting order as PENDING before payment...');
-          await onPlaceOrder(orderData, { silent: true });
-
-          // 2. Process payment with the Edge Function
-          console.log('[MP] Initiating payment processing...');
           const paymentResult = await processDirectPayment(
             cardTokenResponse.id,
             paymentMethodId,
-            payerEmail || currentUser?.email || 'email@teste.com',
+            currentUser.email,
             total,
-            `Pedido Onbio #${orderData.id}`,
-            installments,
+            `Pagamento Pedido #${orderId}`,
+            1,
             'CPF',
-            cpf,
-            orderData.id,
+            address.cpf || '',
+            orderId,
             firstName,
-            lastName
+            lastName,
+            attemptId
           );
 
           console.log('[MP] Payment result:', paymentResult);
@@ -544,12 +582,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           } else {
             const friendlyMsg = getFriendlyErrorMessage(paymentResult.status_detail);
             alert(`❌ ${friendlyMsg}`);
-            setIsProcessing(false);
+            releaseLock();
           }
         } catch (err: any) {
-          console.error('[MP] Payment flow error:', err);
-          alert(err.message || 'Erro ao processar pagamento.');
-          setIsProcessing(false);
+          console.error('[MP] Major process error:', err);
+          alert(err.message || 'Erro inesperado ao processar pagamento.');
+          sessionStorage.removeItem(`onbio_pay_lock_global`);
+          releaseLock();
         }
       });
       return;
@@ -589,14 +628,15 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               payload: qr_code,
               qrCodeUrl: `data:image/png;base64,${qr_code_base64}`
             });
-            setIsProcessing(false);
+            releaseLock();
           } else {
             throw new Error('QR Code não gerado pelo Mercado Pago');
           }
         } catch (err: any) {
-          console.error('[MP PIX] Error:', err);
-          alert(err.message || 'Erro ao gerar PIX');
-          setIsProcessing(false);
+          console.error('[MP PIX] Major process error:', err);
+          alert(err.message || 'Erro ao gerar Pix.');
+          sessionStorage.removeItem(`onbio_pay_lock_global`);
+          releaseLock();
         }
       });
       return;
@@ -605,7 +645,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     // Fluxo padrão (Outros)
     setTimeout(async () => {
       await onPlaceOrder(orderData);
-      setIsProcessing(false);
+      releaseLock();
     }, 2000);
   };
 

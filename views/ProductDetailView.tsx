@@ -36,32 +36,37 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   };
 
   const { currentPrice, originalPriceForSize } = React.useMemo(() => {
+    // Definimos o preço base real do produto (sempre o originalPrice se existir)
+    const basePrice = product.originalPrice || product.price;
+
     if (product.sizes && product.sizePrices && selectedSize) {
       const idx = product.sizes.indexOf(selectedSize);
       if (idx !== -1 && product.sizePrices[idx] !== undefined) {
-        let basePrice = product.sizePrices[idx];
+        let sizePrice = product.sizePrices[idx];
         let originalPrice = undefined;
 
-        // Caso de desconto promocional por tamanho (campo originalSizePrices existe)
+        // Caso 1: Desconto PROMOCIONAL (definido pelo admin no cadastro do produto)
         if (product.originalSizePrices && product.originalSizePrices[idx] !== undefined) {
           originalPrice = product.originalSizePrices[idx];
+          // O sizePrice já é o valor com desconto
         }
-        // Caso de desconto de AFILIADO (proporcional ao desconto do produto base)
-        else if (product.discountPrice && product.price && product.price > 0) {
-          const discountRatio = product.discountPrice / product.price;
-          originalPrice = basePrice;
-          basePrice = Number((basePrice * discountRatio).toFixed(2));
+        // Caso 2: Desconto de AFILIADO (proporcional ao desconto do produto base)
+        else if (product.discountPrice && basePrice > 0) {
+          const discountRatio = product.discountPrice / basePrice;
+          originalPrice = sizePrice;
+          sizePrice = Number((sizePrice * discountRatio).toFixed(2));
         }
 
         return {
-          currentPrice: basePrice,
+          currentPrice: sizePrice,
           originalPriceForSize: originalPrice
         };
       }
     }
+
     return {
       currentPrice: product.discountPrice || product.price,
-      originalPriceForSize: product.discountPrice ? (product.originalPrice || product.price) : undefined
+      originalPriceForSize: product.discountPrice ? basePrice : undefined
     };
   }, [product, selectedSize]);
 
