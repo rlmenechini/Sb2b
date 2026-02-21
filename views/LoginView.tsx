@@ -4,14 +4,17 @@ import { Mail, Lock, User as UserIcon, ArrowRight, Fingerprint, MapPin, Building
 import { supabase } from '../src/lib/supabase';
 
 interface LoginViewProps {
+  forceReset?: boolean;
+  onResetComplete?: () => void;
   onLogin: (user: User) => void;
   onRegister: (user: User) => Promise<void>;
   onLookupUser: (email: string) => Promise<User | null>;
 }
 
-const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser }) => {
+const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComplete, onLogin, onRegister, onLookupUser }) => {
   const [isRegistering, setIsRegistering] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
+  const [isResetting, setIsResetting] = useState(forceReset);
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [pendingUser, setPendingUser] = useState<User | null>(null);
 
   const [email, setEmail] = useState('');
@@ -142,15 +145,43 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
       if (error) throw error;
 
       if (pendingUser) {
-        // Atualiza flag no banco público
+        // Atualiza flag no banco público se veio pelo fluxo de must_reset_password
         await supabase.from('users').update({ must_reset_password: false }).eq('id', pendingUser.id);
 
         const updatedUser = { ...pendingUser, mustResetPassword: false };
         onLogin(updatedUser);
         alert('Senha atualizada com sucesso!');
+      } else {
+        // Veio pelo fluxo de Forgot Password via 링크 de email
+        alert('Senha atualizada com sucesso! Você já pode fazer login com sua nova senha.');
+        setIsResetting(false);
+        if (onResetComplete) onResetComplete();
       }
     } catch (error: any) {
       alert('Erro ao atualizar senha: ' + error.message);
+    }
+  };
+
+  const handleSendResetEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setErrors({});
+
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}`
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      alert('Se o e-mail estiver cadastrado, um link de recuperação foi enviado para sua caixa de entrada.');
+      setIsForgotPassword(false);
+    } catch (err: any) {
+      alert('Erro ao solicitar redefinição: ' + err.message);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -251,8 +282,12 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
             <div className="w-16 h-16 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-inner">
               <ShieldAlert size={32} />
             </div>
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">Primeiro Acesso</h2>
-            <p className="text-slate-500 font-medium text-sm">Por questões de segurança, você deve definir uma nova senha pessoal.</p>
+            <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">
+              {pendingUser ? 'Primeiro Acesso' : 'Criar Nova Senha'}
+            </h2>
+            <p className="text-slate-500 font-medium text-sm">
+              {pendingUser ? 'Por questões de segurança, você deve definir uma nova senha pessoal.' : 'Digite sua nova senha abaixo.'}
+            </p>
           </div>
 
           <form onSubmit={handlePasswordReset} className="space-y-6">
@@ -306,9 +341,63 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
             </div>
 
             <button type="submit" className="w-full bg-[#002b5c] text-white py-5 rounded-2xl font-black uppercase tracking-widest shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-3">
-              Atualizar e Entrar <ArrowRight size={20} />
+              Atualizar Senha <ArrowRight size={20} />
             </button>
           </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (isForgotPassword) {
+    return (
+      <div className="max-w-xl mx-auto py-12 px-4 animate-in zoom-in-95 duration-300">
+        <div className="bg-white rounded-[2.5rem] border-2 border-slate-100 p-8 md:p-12 shadow-2xl">
+          <div className="text-center mb-10">
+            <h2 className="text-3xl font-black text-slate-900 tracking-tight mb-2">Recuperar Senha</h2>
+            <p className="text-slate-500 font-medium italic">Enviaremos um link para você redefinir sua senha.</p>
+          </div>
+
+          <form onSubmit={handleSendResetEmail} className="space-y-6">
+            <div className="space-y-4">
+              <div className="relative">
+                <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.email ? 'text-red-500' : 'text-slate-400'}`} size={18} />
+                <input
+                  required
+                  type="email"
+                  placeholder="E-mail cadastrado"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={`w-full border-2 rounded-2xl pl-12 pr-10 py-4 font-bold outline-none transition-all focus:ring-2 focus:ring-blue-500 focus:bg-white bg-slate-50 border-slate-50`}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full py-5 rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#1a2b6d] text-white shadow-blue-900/20 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isLoading ? (
+                <div className="w-6 h-6 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
+              ) : (
+                <>Enviar Link <ArrowRight size={20} /></>
+              )}
+            </button>
+          </form>
+
+          <div className="mt-8 pt-8 border-t border-slate-100 text-center">
+            <button
+              onClick={() => {
+                setIsForgotPassword(false);
+                setEmail('');
+                setErrors({});
+              }}
+              className="text-slate-400 font-black uppercase tracking-widest text-xs hover:underline"
+            >
+              Voltar para Login
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -534,6 +623,18 @@ const LoginView: React.FC<LoginViewProps> = ({ onLogin, onRegister, onLookupUser
             {errors.password && (
               <div className="bg-red-50 text-red-600 p-4 rounded-xl text-[10px] font-black uppercase tracking-tight flex items-center gap-3">
                 <AlertCircle size={14} /> {errors.password}
+              </div>
+            )}
+
+            {!isRegistering && (
+              <div className="text-right">
+                <button
+                  type="button"
+                  onClick={() => setIsForgotPassword(true)}
+                  className="text-slate-400 font-bold text-xs hover:text-blue-600 transition-colors"
+                >
+                  Esqueci minha senha
+                </button>
               </div>
             )}
           </div>

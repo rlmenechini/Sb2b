@@ -109,6 +109,7 @@ const App: React.FC = () => {
 
   const [selectedStoreCategory, setSelectedStoreCategory] = useState<string | null>(null);
   const [redirectAfterLogin, setRedirectAfterLogin] = useState<'checkout' | null>(null);
+  const [forcePasswordReset, setForcePasswordReset] = useState(false);
 
   // Helper para limpar cache de dados (Produtos/Categorias)
   const clearDataCache = () => {
@@ -625,6 +626,12 @@ const App: React.FC = () => {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
         // Only trigger if we aren't already loading or if the user changed
         handleUserLoad(session);
+      } else if (event === 'PASSWORD_RECOVERY') {
+        console.log('[Auth] Usuário solicitou recuperação de senha. Redirecionando para LoginView com forceReset...');
+        // Limpar a sessão antiga por precaução? O Supabase já lida com isso.
+        // O Supabase iniciará uma sessão automaticamente com o link de recovery
+        setForcePasswordReset(true);
+        setView('login');
       } else if (event === 'SIGNED_OUT') {
         console.log('[Auth] Usuário deslogado.');
 
@@ -1040,6 +1047,53 @@ const App: React.FC = () => {
       clearInterval(interval);
     };
   }, [activeAffiliate]);
+
+  // Global Inactivity Timeout for Authenticated User
+  useEffect(() => {
+    if (!currentUser) return;
+
+    const USER_INACTIVITY_LIMIT = 30 * 60 * 1000; // 30 minutos
+
+    const checkUserInactivity = async () => {
+      const last = localStorage.getItem('onbio_session_last_activity');
+      if (last) {
+        const timeSinceLastActivity = Date.now() - parseInt(last);
+        if (timeSinceLastActivity > USER_INACTIVITY_LIMIT) {
+          console.log('[Inactivity] User session expired after 30 minutes.');
+
+          await supabase.auth.signOut();
+          setCurrentUser(null);
+          setCart([]);
+          localStorage.removeItem('onbio_session_last_activity');
+          localStorage.removeItem('onbio_active_affiliate_id');
+          localStorage.removeItem('onbio_last_activity');
+
+          alert('Sua sessão expirou por inatividade. Faça login novamente.');
+          window.location.href = '/'; // Opcional: Redireciona para o login
+        }
+      } else {
+        localStorage.setItem('onbio_session_last_activity', Date.now().toString());
+      }
+    };
+
+    const updateUserActivity = () => {
+      localStorage.setItem('onbio_session_last_activity', Date.now().toString());
+    };
+
+    // Checagem inicial
+    checkUserInactivity();
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach(event => window.addEventListener(event, updateUserActivity));
+
+    // Checagem de tempo a cada 1 minuto
+    const interval = setInterval(checkUserInactivity, 60000);
+
+    return () => {
+      events.forEach(event => window.removeEventListener(event, updateUserActivity));
+      clearInterval(interval);
+    };
+  }, [currentUser]);
 
   const handleUpdateOrder = async (id: string, updates: Partial<Order>) => {
     try {
@@ -2524,6 +2578,8 @@ const App: React.FC = () => {
         <main className={`${view === 'store' ? 'w-full' : 'container mx-auto px-4'} py-8 transition-all duration-300 flex-grow`}>
           {view === 'login' && (
             <LoginView
+              forceReset={forcePasswordReset}
+              onResetComplete={() => setForcePasswordReset(false)}
               onLogin={handleLoginProcess}
               onLookupUser={async (email) => {
                 console.log('[Auth] onLookupUser executando para:', email);
