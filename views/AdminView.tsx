@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
-import { User, Order, OrderStatus, Category, Commission, Product, UserRole, CommissionTier, SiteCustomization, Coupon, UserAddress, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, TrackingEvent, PaymentConfig } from '../types';
+import { User, Order, OrderStatus, Category, Commission, Product, UserRole, CommissionTier, SiteCustomization, Coupon, UserAddress, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, TrackingEvent, PaymentConfig, BlingConfig, BlingOrderQueue } from '../types';
 import {
   Users, TrendingUp, XCircle, DollarSign, Settings, LayoutGrid, Trash2, PlusCircle,
   LayoutList, Package, Edit, X, Trophy, Wallet, CheckCircle, Ticket,
@@ -10,7 +10,7 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -56,6 +56,12 @@ interface AdminViewProps {
   onUpdatePaymentConfig: (config: PaymentConfig) => void;
   onDeleteUser?: (id: string) => void;
   onLoadUsers?: () => void;
+  blingConfig: BlingConfig;
+  onUpdateBlingConfig: (config: BlingConfig) => void;
+  blingQueue: BlingOrderQueue[];
+  onRefreshBlingQueue: () => void;
+  onReprocessBlingOrder: (id: string) => void;
+  onForceSyncBling: () => void;
 }
 
 const AdminView: React.FC<AdminViewProps> = ({
@@ -65,9 +71,11 @@ const AdminView: React.FC<AdminViewProps> = ({
   onUpdateTiers, globalPaymentDays, onUpdateGlobalPaymentDays, customization,
   onUpdateCustomization, affiliateRequests, onApproveAffiliate, onRejectAffiliate,
   withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder,
-  paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers
+  paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers,
+  blingConfig, onUpdateBlingConfig, blingQueue, onRefreshBlingQueue,
+  onReprocessBlingOrder, onForceSyncBling
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling'>('orders');
 
   // Filtros de Pedidos
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
@@ -100,7 +108,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [productFormTab, setProductFormTab] = useState<'info' | 'tech' | 'sizes'>('info');
   const [productForm, setProductForm] = useState({
-    name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', price: '', categoryId: '', subCategoryId: '', images: [] as string[], stock: '',
+    name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [] as string[], stock: '',
     sizes: [] as string[], sizePrices: [] as string[],
     weight: '', width: '', height: '', length: '',
     variationDimensions: {} as { [key: string]: { weight: number, height: number, width: number, length: number } },
@@ -135,6 +143,9 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Estados para Config Logística
   const [showToken, setShowToken] = useState(false);
   const [tempLogistics, setTempLogistics] = useState<LogisticsConfig>(logisticsConfig);
+  React.useEffect(() => {
+    setTempLogistics(logisticsConfig);
+  }, [logisticsConfig]);
 
   // Estados para Regras Globais
   const [tempRules, setTempRules] = useState(rules);
@@ -152,7 +163,15 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [showMpToken, setShowMpToken] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
   const [tempPayment, setTempPayment] = useState<PaymentConfig>(paymentConfig);
-  useMemo(() => setTempPayment(paymentConfig), [paymentConfig]);
+  React.useEffect(() => {
+    setTempPayment(paymentConfig);
+  }, [paymentConfig]);
+
+  // Estados para Config Bling (Uso de temp state para evitar salvar a cada tecla)
+  const [tempBling, setTempBling] = useState<BlingConfig>(blingConfig);
+  React.useEffect(() => {
+    setTempBling(blingConfig);
+  }, [blingConfig]);
 
   // Carregar usuários quando a aba Usuários for aberta
   React.useEffect(() => {
@@ -265,10 +284,27 @@ const AdminView: React.FC<AdminViewProps> = ({
         if (product) {
           const vDim = item.selectedSize && product.variationDimensions ? product.variationDimensions[item.selectedSize] : null;
 
+          // BUGFIX: Use catalog price (not order-time discounted price) for declared value
+          // Case-insensitive size matching to avoid "2 Litros" vs "2 litros" mismatch
+          let catalogUnitPrice = 0;
+          if (item.selectedSize && product.sizes && product.sizePrices) {
+            const sizeIdx = product.sizes.findIndex(s => s.toLowerCase() === (item.selectedSize || '').toLowerCase());
+            if (sizeIdx !== -1 && Number(product.sizePrices![sizeIdx]) > 0) {
+              catalogUnitPrice = Number(product.sizePrices![sizeIdx]);
+            }
+          }
+          if (catalogUnitPrice === 0 && Number(product.price) > 0) {
+            catalogUnitPrice = Number(product.price);
+          }
+          // Fallback: use order-time price if catalog price is unavailable
+          if (catalogUnitPrice === 0) {
+            catalogUnitPrice = Number(item.price) || 1;
+          }
+
           return {
             name: product.name,
             quantity: Number(item.quantity) || 1,
-            unitary_value: Number(product.price),
+            unitary_value: catalogUnitPrice,
             weight: Math.max(0.1, Number(vDim?.weight || product.weight || 0.1)),
             height: Math.ceil(Math.max(2, Number(vDim?.height || product.height || 2))),
             width: Math.ceil(Math.max(11, Number(vDim?.width || product.width || 11))),
@@ -280,11 +316,23 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       const customer = users.find(u => u.id === order.customerId);
 
-      // Use original product prices for insurance (declared value), not discounted prices
+      // BUGFIX: Use catalog prices for insurance (declared value), not discounted order-time prices
       const itemsSubtotal = order.items.reduce((acc, item) => {
         const product = products.find(p => p.id === item.productId);
-        const originalPrice = product ? Number(product.price) : item.price;
-        return acc + (originalPrice * item.quantity);
+        let unitPrice = 0;
+        if (product) {
+          if (item.selectedSize && product.sizes && product.sizePrices) {
+            const sizeIdx = product.sizes.findIndex(s => s.toLowerCase() === (item.selectedSize || '').toLowerCase());
+            if (sizeIdx !== -1 && Number(product.sizePrices![sizeIdx]) > 0) {
+              unitPrice = Number(product.sizePrices![sizeIdx]);
+            }
+          }
+          if (unitPrice === 0 && Number(product.price) > 0) {
+            unitPrice = Number(product.price);
+          }
+        }
+        if (unitPrice === 0) unitPrice = Number(item.price) || 0;
+        return acc + (unitPrice * Number(item.quantity));
       }, 0);
 
       let totalWeight = 0;
@@ -335,6 +383,8 @@ const AdminView: React.FC<AdminViewProps> = ({
             products: mappedProducts
           }
         ],
+        // BUGFIX: SuperFrete v0 API requires products at the root to properly display the content declaration names and values
+        products: mappedProducts,
         options: {
           use_insurance_value: itemsSubtotal > 0,
           insurance_value: itemsSubtotal,
@@ -624,6 +674,9 @@ const AdminView: React.FC<AdminViewProps> = ({
       cstCsosn: productForm.cstCsosn,
       name: productForm.name,
       description: productForm.description,
+      usageInstructions: productForm.usageInstructions,
+      importantInfo: productForm.importantInfo,
+      includedItems: productForm.includedItems,
       price: parseFloat(productForm.price) || 0,
       categoryId: productForm.categoryId,
       subCategoryId: productForm.subCategoryId || undefined,
@@ -983,6 +1036,9 @@ const AdminView: React.FC<AdminViewProps> = ({
             <SidebarItem id="payments" label="Comissões" icon={<DollarSign size={18} />} />
             <SidebarItem id="config" label="Configurações" icon={<Settings size={18} />} />
             <SidebarItem id="design" label="Identidade Visual" icon={<Palette size={18} />} />
+            <div className="pt-4 mt-4 border-t border-indigo-500/30">
+              <SidebarItem id="bling" label="Integração Bling" badge={blingQueue.filter(q => q.status === 'error').length} icon={<Database size={18} />} />
+            </div>
           </nav>
         </div>
       </aside>
@@ -990,7 +1046,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       <main className="flex-1 p-12 space-y-10">
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
-            <h1 className="text-4xl font-black text-[#002b5c] italic tracking-tighter uppercase">Nexus Central Admin</h1>
+            <h1 className="text-4xl font-black text-[#002b5c] italic tracking-tighter uppercase">Onbio Central Admin</h1>
             <p className="text-slate-500 font-medium">Gestão centralizada de vendas, parceiros e logística.</p>
           </div>
           <div className="flex items-center gap-4">
@@ -1861,7 +1917,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <div className="space-y-6">
               <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
                 <div className="relative w-full max-w-md"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} /><input type="text" placeholder="Pesquisar produtos..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-12 py-3.5 rounded-2xl font-medium outline-none focus:border-[#002b5c] transition-all" /></div>
-                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
+                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
               </div>
               {showAddProduct && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -1873,7 +1929,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       ))}
                     </div>
                     <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-10 space-y-8">
-                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div></div>}
+                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div></div>}
                       {productFormTab === 'tech' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-8"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 border-t border-slate-50"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div></div>}
                       {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300">
                         <div className="space-y-6">
@@ -2007,7 +2063,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase())).map(p => (
-                      <tr key={p.id} className="hover:bg-slate-50 group"><td className="px-8 py-5"><div className="flex items-center gap-4"><div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0"><img src={p.images[0]} className="w-full h-full object-contain" /></div><div className="max-w-xs"><p className="font-black text-slate-900 italic truncate">{p.name}</p><p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p></div></div></td><td className="px-8 py-5"><span className="px-3 py-1 rounded-full bg-blue-50 text-[#002b5c] text-[9px] font-black uppercase">{categories.find(c => c.id === p.categoryId)?.name || '---'}</span></td><td className="px-8 py-5"><p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(p.price)}</p></td><td className="px-8 py-5"><div className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span><p className="font-black">{p.stock} un</p></div></td><td className="px-8 py-5 text-right"><div className="flex justify-end gap-2"><button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button><button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button></div></td></tr>
+                      <tr key={p.id} className="hover:bg-slate-50 group"><td className="px-8 py-5"><div className="flex items-center gap-4"><div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0"><img src={p.images[0]} className="w-full h-full object-contain" /></div><div className="max-w-xs"><p className="font-black text-slate-900 italic truncate">{p.name}</p><p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p></div></div></td><td className="px-8 py-5"><span className="px-3 py-1 rounded-full bg-blue-50 text-[#002b5c] text-[9px] font-black uppercase">{categories.find(c => c.id === p.categoryId)?.name || '---'}</span></td><td className="px-8 py-5"><p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(p.price)}</p></td><td className="px-8 py-5"><div className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span><p className="font-black">{p.stock} un</p></div></td><td className="px-8 py-5 text-right"><div className="flex justify-end gap-2"><button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button><button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button></div></td></tr>
                     ))}
                   </tbody>
                 </table>
@@ -2306,11 +2362,11 @@ const AdminView: React.FC<AdminViewProps> = ({
             activeTab === 'config' && (
               <div className="space-y-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
-                    <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Calculator /> Regras Globais</h3>
-                    <div className="space-y-6">
-                      <div>
-                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Afiliado (%)</label>
+                  <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
+                    <h3 className="text-lg font-black text-[#002b5c] italic flex items-center gap-2"><Calculator size={20} /> Regras Globais</h3>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Afiliado (%)</label>
                         <input
                           type="text"
                           value={affiliateRateStr}
@@ -2322,12 +2378,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                               setTempRules({ ...tempRules, AFFILIATE_FIXED_PERCENTAGE: parsed });
                             }
                           }}
-                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
-                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Percentual fixo pago ao afiliado vendedor</p>
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual fixo ao afiliado</p>
                       </div>
-                      <div>
-                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Comissão Base Gestor (%)</label>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Base Gestor (%)</label>
                         <input
                           type="text"
                           value={managerRateStr}
@@ -2339,72 +2395,73 @@ const AdminView: React.FC<AdminViewProps> = ({
                               setTempRules({ ...tempRules, MANAGER_BASE_PERCENTAGE: parsed });
                             }
                           }}
-                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
-                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Valor fixo + bônus de nível variável</p>
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Valor fixo de bônus</p>
                       </div>
-                      <div>
-                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Período de Liberação (Dias)</label>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Liberação (Dias)</label>
                         <input
                           type="number"
                           value={tempRules.RELEASE_DAYS}
                           onChange={e => setTempRules({ ...tempRules, RELEASE_DAYS: parseInt(e.target.value) || 0 })}
-                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
                       </div>
-                      <div>
-                        <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Prazo para Pagamento Automático (Dias)</label>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Pgt. Auto (Dias)</label>
                         <input
                           type="number"
                           value={globalPaymentDays}
                           onChange={e => onUpdateGlobalPaymentDays(parseInt(e.target.value) || 0)}
-                          className="w-full bg-slate-50 p-4 rounded-xl font-black focus:bg-white outline-none border border-slate-100 transition-all"
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
-                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest">Tempo para processar o saque após liberação</p>
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Processar saque automático</p>
                       </div>
-                      <button
-                        onClick={() => onUpdateRules(tempRules)}
-                        className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-3"
-                      >
-                        <Save size={18} /> Salvar Regras
-                      </button>
+                      <div className="col-span-2 pt-2">
+                        <button
+                          onClick={() => onUpdateRules(tempRules)}
+                          className="w-full bg-[#002b5c] text-white py-3 rounded-xl font-black uppercase shadow-lg hover:brightness-110 transition-all flex items-center justify-center gap-2 text-xs"
+                        >
+                          <Save size={16} /> Salvar Regras
+                        </button>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 space-y-8 shadow-sm">
+                  <div className="bg-white p-8 rounded-3xl border border-slate-200 space-y-6 shadow-sm">
                     <div className="flex items-center gap-4 mb-2">
-                      <div className="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-500"><Globe size={24} /></div>
+                      <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-500"><Globe size={20} /></div>
                       <div>
-                        <h3 className="text-xl font-black text-[#002b5c] italic uppercase tracking-tighter">Manutenção do Sistema</h3>
-                        <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Otimização de banco de dados e imagens</p>
+                        <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Manutenção</h3>
+                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Otimização do banco</p>
                       </div>
                     </div>
 
-                    <div className="p-6 bg-amber-50 border border-amber-100 rounded-[2rem] space-y-4">
+                    <div className="p-5 bg-amber-50 border border-amber-100 rounded-2xl space-y-4">
                       <div className="flex items-start gap-4">
-                        <div className="mt-1 text-amber-500"><Sparkles size={18} /></div>
+                        <div className="mt-0.5 text-amber-500"><Sparkles size={16} /></div>
                         <div className="space-y-1">
-                          <p className="text-sm font-black text-amber-900 uppercase tracking-tight italic">Migração de Imagens (Base64 para Storage)</p>
-                          <p className="text-xs text-amber-700/70 font-bold leading-relaxed">
-                            Esta ferramenta converte todas as imagens salvas como "texto" (que deixam o site lento) em links diretos.
-                            Recomendado rodar uma vez para limpar os 22MB de dados atuais.
+                          <p className="text-xs font-black text-amber-900 uppercase tracking-tight italic">Migração de Imagens</p>
+                          <p className="text-[10px] text-amber-700/80 font-bold leading-relaxed">
+                            Converte imagens pesadas em links otimizados. Melhora a performance.
                           </p>
                         </div>
                       </div>
                       <button
                         onClick={handleMigration}
-                        className="w-full py-4 bg-amber-500 text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-amber-600 transition-all shadow-lg flex items-center justify-center gap-2"
+                        className="w-full py-3 bg-amber-500 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-amber-600 transition-all shadow-md flex items-center justify-center gap-2"
                       >
-                        <Database size={16} /> Iniciar Migração de Imagens
+                        <Database size={16} /> Iniciar Migração
                       </button>
                     </div>
                   </div>
 
-                  <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6">
+                  <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
-                        <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Trophy /> Níveis de Carreira</h3>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Metas e bônus por nível batido</p>
+                        <h3 className="text-lg font-black text-[#002b5c] italic flex items-center gap-2"><Trophy size={20} /> Níveis de Carreira</h3>
+                        <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">Metas e bônus</p>
                       </div>
                       <button onClick={() => { setEditingTier(null); setTierForm({ name: '', minSales: '', managerBonusPercentage: '' }); setShowTierForm(true); }} className="p-2.5 bg-blue-50 text-[#002b5c] rounded-xl hover:bg-blue-100 transition-all shadow-sm">
                         <Plus size={20} strokeWidth={3} />
@@ -2466,68 +2523,68 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 {/* SEÇÃO SUPER FRETE */}
-                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+                <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-indigo-50 text-[#5c56e9] rounded-2xl flex items-center justify-center shadow-inner">
-                        <Globe size={28} />
+                      <div className="w-12 h-12 bg-indigo-50 text-[#5c56e9] rounded-xl flex items-center justify-center shadow-inner">
+                        <Globe size={24} />
                       </div>
                       <div>
-                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Integração Logística (Super Frete)</h3>
-                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Conecte sua conta para cálculo automático de frete e emissão de etiquetas.</p>
+                        <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">Logística (Super Frete)</h3>
+                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Integração oficial de Fretes.</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${logisticsConfig.enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
-                        {logisticsConfig.enabled ? 'Integração Ativa' : 'Desconectado'}
+                        {logisticsConfig.enabled ? 'Ativo' : 'Desconectado'}
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
-                    <div className="space-y-6">
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between mb-2">
-                          <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">API TOKEN (Super Frete)</label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4">
+                    <div className="space-y-4">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">API TOKEN</label>
                           <button onClick={() => setShowToken(!showToken)} className="text-indigo-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
                             {showToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
                           </button>
                         </div>
                         <div className="relative">
-                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <Fingerprint className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                           <input
                             type={showToken ? "text" : "password"}
                             value={tempLogistics.superFreteToken}
                             onChange={e => setTempLogistics({ ...tempLogistics, superFreteToken: e.target.value })}
-                            placeholder="Insira seu token da API Super Frete"
-                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-indigo-600 outline-none focus:bg-white focus:border-[#5c56e9] transition-all"
+                            placeholder="Seu token da API Super Frete"
+                            className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-3 rounded-xl text-sm font-black text-indigo-600 outline-none focus:bg-white focus:border-[#5c56e9] transition-all"
                           />
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">CEP DE ORIGEM MESTRE</label>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">CEP MESTRE (Origem)</label>
                         <div className="relative">
-                          <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                           <input
                             type="text"
                             value={tempLogistics.originZipCode}
                             onChange={e => setTempLogistics({ ...tempLogistics, originZipCode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
                             placeholder="00000-000"
-                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                            className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-3 rounded-xl text-sm font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
                           />
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-4 pt-4">
+                      <div className="flex items-center gap-3 pt-2">
                         <button
                           onClick={() => {
                             onUpdateLogistics({ ...tempLogistics, enabled: true });
                             alert('Configurações do Super Frete salvas e ativadas!');
                           }}
-                          className="bg-indigo-600 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl shadow-indigo-100 flex items-center gap-3 hover:brightness-110 transition-all"
+                          className="bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex-1 flex items-center justify-center gap-2 hover:brightness-110 transition-all"
                         >
-                          <Save size={18} /> {logisticsConfig.enabled ? 'Salvar Alterações' : 'Salvar & Ativar'}
+                          <Save size={16} /> {logisticsConfig.enabled ? 'Salvar' : 'Ativar'}
                         </button>
 
                         {logisticsConfig.enabled ? (
@@ -2536,7 +2593,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               onUpdateLogistics({ ...tempLogistics, enabled: false });
                               alert('Integração desativada.');
                             }}
-                            className="bg-red-50 text-red-500 border border-red-100 px-6 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"
+                            className="bg-red-50 text-red-500 border border-red-100 px-4 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"
                           >
                             Desativar
                           </button>
@@ -2546,26 +2603,26 @@ const AdminView: React.FC<AdminViewProps> = ({
                               onUpdateLogistics({ ...tempLogistics, enabled: false });
                               alert('Configurações salvas (Inativo).');
                             }}
-                            className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-indigo-600 transition-all"
+                            className="px-4 py-3 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-indigo-600 transition-all"
                           >
-                            Apenas Salvar
+                            Salvar
                           </button>
                         )}
                       </div>
                     </div>
 
-                    <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
-                      <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
-                        <Info size={16} className="text-indigo-500" /> Como obter o Token?
+                    <div className="bg-slate-50/50 rounded-2xl p-6 border border-slate-100 space-y-4">
+                      <h4 className="font-black text-slate-900 text-xs uppercase tracking-tight flex items-center gap-2">
+                        <Info size={16} className="text-indigo-500" /> Onde achar o token?
                       </h4>
-                      <ol className="space-y-4 text-xs text-slate-500 font-medium leading-relaxed">
-                        <li className="flex gap-3">
-                          <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">1</span>
-                          <p>Acesse sua conta no painel do <a href="https://superfrete.com" target="_blank" className="text-indigo-600 font-black underline">Super Frete</a>.</p>
+                      <ol className="space-y-3 text-[10px] text-slate-500 font-medium leading-relaxed">
+                        <li className="flex gap-2">
+                          <span className="w-5 h-5 bg-white border border-slate-200 rounded shrink-0 font-black text-indigo-600 flex items-center justify-center shadow-sm">1</span>
+                          <p>Acesse seu painel no <a href="https://superfrete.com" target="_blank" className="text-indigo-600 font-black underline">Super Frete</a>.</p>
                         </li>
-                        <li className="flex gap-3">
-                          <span className="w-6 h-6 bg-white border border-slate-200 rounded-lg flex items-center justify-center shrink-0 font-black text-indigo-600 shadow-sm">2</span>
-                          <p>Vá em <strong>Configurações</strong> {'>'} <strong>API</strong> e gere seu Token de Acesso.</p>
+                        <li className="flex gap-2">
+                          <span className="w-5 h-5 bg-white border border-slate-200 rounded shrink-0 font-black text-indigo-600 flex items-center justify-center shadow-sm">2</span>
+                          <p>Acesse <strong>Configurações</strong> {'>'} <strong>API</strong> para gerar.</p>
                         </li>
                       </ol>
                     </div>
@@ -2573,15 +2630,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 {/* SEÇÃO MERCADO PAGO */}
-                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8 mt-8">
+                {/* SEÇÃO MERCADO PAGO */}
+                <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6 mt-6">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-blue-50 text-[#009ee3] rounded-2xl flex items-center justify-center shadow-inner">
-                        <CreditCard size={28} />
+                      <div className="w-12 h-12 bg-blue-50 text-[#009ee3] rounded-xl flex items-center justify-center shadow-inner">
+                        <CreditCard size={24} />
                       </div>
                       <div>
-                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Pagamento (Mercado Pago)</h3>
-                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Configuração do Checkout Pro e credenciais.</p>
+                        <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">Pagamento (Mercado Pago)</h3>
+                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">Configuração do Checkout Pro.</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2591,81 +2649,78 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-6">
-                    <div className="space-y-6">
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between mb-2">
-                          <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Access Token de Produção</label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4">
+                    <div className="space-y-4">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Access Token (Prod)</label>
                           <button onClick={() => setShowMpToken(!showMpToken)} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
                             {showMpToken ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
                           </button>
                         </div>
                         <div className="relative">
-                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <Fingerprint className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                           <input
                             type={showMpToken ? "text" : "password"}
                             value={tempPayment.mercadopagoAccessToken}
                             onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoAccessToken: e.target.value })}
                             placeholder="APP_USR-..."
-                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-[#009ee3] outline-none focus:bg-white focus:border-[#009ee3] transition-all"
+                            className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-3 rounded-xl text-sm font-black text-[#009ee3] outline-none focus:bg-white focus:border-[#009ee3] transition-all"
                           />
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between mb-2">
-                          <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Webhook Secret</label>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Webhook Secret</label>
                           <button onClick={() => setShowWebhookSecret(!showWebhookSecret)} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1">
                             {showWebhookSecret ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
                           </button>
                         </div>
                         <div className="relative">
-                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <Fingerprint className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                           <input
                             type={showWebhookSecret ? "text" : "password"}
                             value={tempPayment.mercadopagoWebhookSecret || ''}
                             onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoWebhookSecret: e.target.value })}
                             placeholder="SecretKey_..."
-                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#009ee3] transition-all"
+                            className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-3 rounded-xl text-sm font-black text-slate-900 outline-none focus:bg-white focus:border-[#009ee3] transition-all"
                           />
                         </div>
-                        <p className="text-[9px] text-slate-400 font-bold uppercase mt-1 tracking-widest leading-relaxed">
-                          Chave secreta para validar se as notificações são genuínas.
-                        </p>
                       </div>
 
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Public Key de Produção</label>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Public Key (Prod)</label>
                         <div className="relative">
-                          <Fingerprint className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                          <Fingerprint className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                           <input
                             type="text"
                             value={tempPayment.mercadopagoPublicKey}
                             onChange={(e) => setTempPayment({ ...tempPayment, mercadopagoPublicKey: e.target.value })}
                             placeholder="APP_USR-..."
-                            className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                            className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-3 rounded-xl text-sm font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
                           />
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Chave Pix Direta (QR Code)</label>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Chave Pix Direta (Para QR via Loja)</label>
                         <input
                           value={tempPayment.directPixKey || ''}
                           onChange={(e) => setTempPayment({ ...tempPayment, directPixKey: e.target.value })}
-                          className="w-full bg-white border border-slate-200 px-6 py-4 rounded-xl font-bold outline-none focus:border-[#009ee3] transition-all"
+                          className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-xl text-sm font-bold outline-none focus:white focus:border-[#009ee3] transition-all"
                           placeholder="CPF, Email, ou Chave Aleatória"
                         />
                       </div>
 
-                      <div className="flex items-center gap-4 pt-4">
+                      <div className="pt-2">
                         {tempPayment.mercadopagoEnabled ? (
                           <button
                             onClick={() => {
                               onUpdatePaymentConfig(tempPayment);
                               alert('Configurações salvas e ativadas!');
                             }}
-                            className="w-full bg-[#009ee3] text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-blue-100 hover:brightness-110 active:scale-[0.98] transition-all"
+                            className="w-full bg-[#009ee3] text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-md hover:brightness-110 active:scale-[0.98] transition-all"
                           >
                             Salvar Configurações
                           </button>
@@ -2676,7 +2731,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 onUpdatePaymentConfig({ ...tempPayment, mercadopagoEnabled: true });
                                 alert('Configurações salvas e Mercado Pago ATIVADO!');
                               }}
-                              className="flex-1 bg-emerald-600 text-white py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-emerald-100 hover:brightness-110 transition-all"
+                              className="flex-1 bg-emerald-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-md hover:brightness-110 transition-all"
                             >
                               Ativar Mercado Pago
                             </button>
@@ -2685,25 +2740,25 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 onUpdatePaymentConfig(tempPayment);
                                 alert('Configurações salvas (Inativo).');
                               }}
-                              className="px-6 py-4 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-blue-600 transition-all"
+                              className="px-4 py-3 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-blue-600 transition-all border border-transparent hover:border-slate-200 rounded-xl"
                             >
-                              Apenas Salvar
+                              Salvar
                             </button>
                           </div>
                         )}
                       </div>
                     </div>
 
-                    <div className="bg-slate-50/50 rounded-[2rem] p-8 border border-slate-100 space-y-6">
-                      <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight flex items-center gap-2">
+                    <div className="bg-slate-50/50 rounded-2xl p-6 border border-slate-100 space-y-4">
+                      <h4 className="font-black text-slate-900 text-xs uppercase tracking-tight flex items-center gap-2">
                         <Info size={16} className="text-[#009ee3]" /> Credenciais
                       </h4>
-                      <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                        Para obter suas credenciais, acesse <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" className="text-[#009ee3] font-black underline">Seus Desenvolvimentos</a> no Mercado Pago e crie uma aplicação.
+                      <p className="text-[10px] text-slate-500 font-medium leading-relaxed">
+                        Acesse <a href="https://www.mercadopago.com.br/developers/panel" target="_blank" className="text-[#009ee3] font-black underline">Seus Desenvolvimentos</a> no MP.
                       </p>
                       <div className="bg-yellow-50 p-4 rounded-xl border border-yellow-100">
-                        <p className="text-[10px] font-bold text-yellow-700 uppercase flex items-center gap-2"><AlertTriangle size={14} /> Atenção</p>
-                        <p className="text-[10px] text-yellow-800 mt-1">Utilize credenciais de <strong>Produção</strong> para processar pagamentos reais.</p>
+                        <p className="text-[9px] font-bold text-yellow-700 uppercase flex items-center gap-2"><AlertTriangle size={14} /> Atenção</p>
+                        <p className="text-[10px] text-yellow-800 mt-1">Utilize credenciais de <strong>Produção</strong> para valer.</p>
                       </div>
                     </div>
                   </div>
@@ -2711,7 +2766,206 @@ const AdminView: React.FC<AdminViewProps> = ({
               </div>
             )
           }
-        </div >
+
+
+          {activeTab === 'bling' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm">
+                <div>
+                  <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight flex items-center gap-3">
+                    <Database className="text-indigo-600" /> Integração Bling V3
+                  </h3>
+                  <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-1">Sincronização de pedidos e gestão de estoque</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${blingConfig.enabled && blingConfig.accessToken ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                    <div className={`w-2 h-2 rounded-full ${blingConfig.enabled && blingConfig.accessToken ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
+                    {blingConfig.enabled && blingConfig.accessToken ? 'Conectado' : 'Desconectado'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                {/* Configuração */}
+                <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
+                  <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
+                    <Settings size={16} /> Configurações
+                  </h4>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">Client ID</label>
+                      <input
+                        type="text"
+                        value={tempBling.clientId}
+                        onChange={(e) => setTempBling({ ...tempBling, clientId: e.target.value })}
+                        placeholder="Insira o Client ID"
+                        className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">Client Secret</label>
+                      <input
+                        type="password"
+                        value={tempBling.clientSecret}
+                        onChange={(e) => setTempBling({ ...tempBling, clientSecret: e.target.value })}
+                        placeholder="Insira o Client Secret"
+                        className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                      />
+                    </div>
+                    <div className="p-3 bg-amber-50 rounded-xl border border-amber-100 flex flex-col gap-2">
+                      <span className="text-[9px] font-black text-amber-700 uppercase tracking-widest">URI de Redirecionamento</span>
+                      <code className="bg-white px-2 py-1.5 rounded border border-amber-200 text-[10px] font-mono font-bold text-amber-900 select-all block break-all">
+                        {window.location.origin}
+                      </code>
+                    </div>
+                    <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
+                      <span className="text-[10px] font-bold text-slate-700 uppercase">Ativar Integração</span>
+                      <button
+                        onClick={() => setTempBling({ ...tempBling, enabled: !tempBling.enabled })}
+                        className={`w-10 h-5 rounded-full transition-all relative ${tempBling.enabled ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                      >
+                        <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${tempBling.enabled ? 'left-6' : 'left-1'}`}></div>
+                      </button>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        onUpdateBlingConfig(tempBling);
+                        alert('Configurações do Bling salvas com sucesso!');
+                      }}
+                      className="w-full bg-slate-900 text-white py-3 rounded-xl font-black uppercase text-[10px] hover:bg-black transition-all active:scale-95"
+                    >
+                      Salvar Credenciais
+                    </button>
+
+                    {!blingConfig.accessToken ? (
+                      <button
+                        onClick={() => {
+                          const scopes = 'pedidos.vendas.read pedidos.vendas.create estoque.read produtos.read';
+                          const redirectUri = window.location.origin;
+                          const authUrl = `https://www.bling.com.br/Api/v3/oauth/authorize?response_type=code&client_id=${tempBling.clientId}&state=bling_auth&scope=${encodeURIComponent(scopes)}&redirect_uri=${encodeURIComponent(redirectUri)}`;
+                          window.location.href = authUrl;
+                        }}
+                        disabled={!tempBling.clientId || !tempBling.clientSecret}
+                        className="w-full bg-indigo-600 text-white py-3 rounded-xl font-black uppercase text-[10px] shadow-md hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale"
+                      >
+                        Autorizar no Bling
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="p-4 bg-green-50 border border-green-100 rounded-xl">
+                          <p className="text-[10px] font-black text-green-700 uppercase leading-none mb-1">Token Válido</p>
+                          <p className="text-[9px] text-green-600 font-bold">Atualizado em: {blingConfig.tokenUpdatedAt ? new Date(blingConfig.tokenUpdatedAt).toLocaleString() : '---'}</p>
+                        </div>
+                        <button
+                          onClick={() => onUpdateBlingConfig({ ...blingConfig, accessToken: undefined, refreshToken: undefined })}
+                          className="w-full text-slate-400 hover:text-red-500 text-[10px] font-black uppercase tracking-widest pt-2 transition-all"
+                        >
+                          Revogar Acesso
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Fila de Pedidos */}
+                <div className="lg:col-span-2 bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                  <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+                    <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
+                      <ClipboardList size={16} /> Fila de Sincronização
+                    </h4>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={onForceSyncBling}
+                        className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-indigo-700 transition-all active:scale-95 shadow-lg shadow-indigo-100"
+                        title="Forçar Sincronização Agora"
+                      >
+                        <RefreshCw size={14} /> Sincronizar Agora
+                      </button>
+                      <button
+                        onClick={onRefreshBlingQueue}
+                        className="p-2.5 bg-slate-50 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 rounded-xl transition-all"
+                        title="Atualizar Fila"
+                      >
+                        <Clock size={18} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-auto max-h-[500px]">
+                    <table className="w-full text-left">
+                      <thead className="sticky top-0 bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
+                        <tr>
+                          <th className="px-8 py-4">Pedido #</th>
+                          <th className="px-8 py-4">Status</th>
+                          <th className="px-8 py-4">Tentativas</th>
+                          <th className="px-8 py-4">Última Atualização</th>
+                          <th className="px-8 py-4 text-right">Ação</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {blingQueue.map(item => (
+                          <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-8 py-4">
+                              <p className="font-black text-slate-900">#{item.orderId.slice(0, 8)}</p>
+                            </td>
+                            <td className="px-8 py-4">
+                              <span className={`px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest ${item.status === 'success' ? 'bg-green-100 text-green-700' :
+                                item.status === 'error' ? 'bg-red-100 text-red-700' :
+                                  'bg-amber-100 text-amber-700'
+                                }`}>
+                                {item.status === 'success' ? 'Sincronizado' : item.status === 'error' ? 'Erro' : 'Pendente'}
+                              </span>
+                              {item.lastError && item.status === 'error' && (
+                                <p className="text-[8px] text-red-400 font-bold mt-1 truncate max-w-[150px]" title={item.lastError}>
+                                  {item.lastError}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-8 py-4">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-[10px] font-bold ${item.attempts >= 5 ? 'text-red-500' : 'text-slate-500'}`}>
+                                  {item.attempts}/5
+                                </span>
+                                {item.attempts > 0 && (
+                                  <div className="w-12 h-1 bg-slate-100 rounded-full overflow-hidden">
+                                    <div className="h-full bg-indigo-500" style={{ width: `${(item.attempts / 5) * 100}%` }}></div>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-8 py-4">
+                              <p className="text-[10px] font-bold text-slate-400 uppercase italic">
+                                {item.updatedAt ? new Date(item.updatedAt).toLocaleString() : '---'}
+                              </p>
+                            </td>
+                            <td className="px-8 py-4 text-right">
+                              {item.status !== 'success' && (
+                                <button
+                                  onClick={() => onReprocessBlingOrder(item.id)}
+                                  className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                                  title="Re-processar"
+                                >
+                                  <ArrowRight size={16} />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {blingQueue.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="px-8 py-12 text-center">
+                              <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Nenhum pedido na fila</p>
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </main >
     </div >
   );
