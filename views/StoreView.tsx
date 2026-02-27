@@ -43,6 +43,12 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     products.filter(p => p.subCategoryId === 'sub_prestige').slice(0, 5)
     , [products]);
 
+  const sectionAdicionais = useMemo(() => {
+    const cat = categories.find(c => c.name.toLowerCase().includes('adicionais'));
+    const catId = cat ? cat.id : 'cat_adicionais';
+    return products.filter(p => p.categoryId === catId).slice(0, 5);
+  }, [products, categories]);
+
   const filteredProducts = useMemo(() => {
     if (!selectedCategoryId) return null;
     return products.filter(p => p.categoryId === selectedCategoryId);
@@ -71,12 +77,9 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       </div>
 
       <div className="p-5 flex-1 flex flex-col">
-        <h3 className="text-lg font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight h-[3rem] line-clamp-2 uppercase italic">
+        <h3 className="text-[15px] font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight uppercase italic">
           {product.name}
         </h3>
-        <p className="text-slate-500 text-xs font-medium line-clamp-2 mb-4 opacity-80 leading-relaxed h-[2.5rem]">
-          {product.description}
-        </p>
         <div className="flex items-center justify-between pt-4 border-t border-slate-100 mt-auto">
           <div className="flex flex-col gap-0.5">
             {product.discountPrice ? (
@@ -203,6 +206,18 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
           </section>
 
           {/* Grid de Depoimentos — ao final */}
+          {sectionAdicionais.length > 0 && (
+            <section className="px-4 md:px-8 lg:px-16">
+              <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 rounded-xl bg-orange-600 text-white flex items-center justify-center shadow-md"><Plus size={20} /></div>
+                <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Adicionais</h2>
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+                {sectionAdicionais.map(p => <ProductCard key={p.id} product={p} />)}
+              </div>
+            </section>
+          )}
+
           {testimonials.length > 0 && (
             <section className="py-24 px-4 md:px-8 lg:px-16">
               <div className="bg-white rounded-[4rem] p-8 md:p-16 border border-slate-100 shadow-sm overflow-hidden relative">
