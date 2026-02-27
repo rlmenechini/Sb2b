@@ -2429,33 +2429,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="bg-white p-8 rounded-3xl border border-slate-200 space-y-6 shadow-sm">
-                    <div className="flex items-center gap-4 mb-2">
-                      <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-500"><Globe size={20} /></div>
-                      <div>
-                        <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Manutenção</h3>
-                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Otimização do banco</p>
-                      </div>
-                    </div>
 
-                    <div className="p-5 bg-amber-50 border border-amber-100 rounded-2xl space-y-4">
-                      <div className="flex items-start gap-4">
-                        <div className="mt-0.5 text-amber-500"><Sparkles size={16} /></div>
-                        <div className="space-y-1">
-                          <p className="text-xs font-black text-amber-900 uppercase tracking-tight italic">Migração de Imagens</p>
-                          <p className="text-[10px] text-amber-700/80 font-bold leading-relaxed">
-                            Converte imagens pesadas em links otimizados. Melhora a performance.
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={handleMigration}
-                        className="w-full py-3 bg-amber-500 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-amber-600 transition-all shadow-md flex items-center justify-center gap-2"
-                      >
-                        <Database size={16} /> Iniciar Migração
-                      </button>
-                    </div>
-                  </div>
 
                   <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-4">
                     <div className="flex items-center justify-between">
