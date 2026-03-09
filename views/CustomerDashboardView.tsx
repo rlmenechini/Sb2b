@@ -131,7 +131,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         } catch (err) {
           console.error('[Polling] Error checking order status:', err);
         }
-      }, 5000);
+      }, 3000);
     }
 
     return () => {

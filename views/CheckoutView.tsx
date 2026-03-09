@@ -87,6 +87,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [shippingError, setShippingError] = useState<string | null>(null);
   const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
   const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
+  const [currentOrderId, setCurrentOrderId] = useState<string | null>(null);
   const processingRef = useRef(false);
 
   const ORIGIN_ZIP = (originAddress?.zipCode && originAddress.zipCode.replace(/\D/g, '') !== '00000000')
@@ -256,6 +257,33 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
     }
   }, [paymentConfig.mercadopagoPublicKey]);
+
+  // Polling for Pix Payment Approval
+  useEffect(() => {
+    let interval: number;
+    if (pixData && currentOrderId) {
+      console.log(`[Polling] Starting status check for order: ${currentOrderId}`);
+      interval = window.setInterval(async () => {
+        try {
+          const { supabase } = await import('../src/lib/supabase');
+          const { data, error } = await supabase
+            .from('orders')
+            .select('status')
+            .eq('id', currentOrderId)
+            .single();
+
+          if (!error && data?.status === OrderStatus.APPROVED) {
+            console.log('[Polling] Order APPROVED! Updating UI.');
+            setPaymentSuccess(true);
+            clearInterval(interval);
+          }
+        } catch (err) {
+          console.error('[Polling] Error:', err);
+        }
+      }, 3000); // Poll every 3 seconds for near-instant feedback
+    }
+    return () => clearInterval(interval);
+  }, [pixData, currentOrderId]);
 
 
   const handleApplyCoupon = () => {
@@ -587,11 +615,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
 
     // ACTIVATE GLOBAL LOCK
-    (window as any).__onbio_checkout_lock = true;
-    processingRef.current = true;
-    setIsProcessing(true);
-
     const orderId = `ord_${Math.random().toString(36).substr(2, 9)}_${Date.now().toString().slice(-4)}`;
+    setCurrentOrderId(orderId);
+
+    (window as any).__onbio_checkout_lock = true;
 
     // EXTRA DEFENSIVE: Check sessionStorage lock
     const sessionLock = sessionStorage.getItem(`onbio_pay_lock_global`);

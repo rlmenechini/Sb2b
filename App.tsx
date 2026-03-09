@@ -1885,31 +1885,35 @@ const App: React.FC = () => {
         alert(`Pedido registrado com sucesso via ${order.paymentMethod}!`);
       }
 
-      // Notificações de Novo Pedido (Async)
-      // Envia notificação tanto para usuários logados quanto para visitantes (guests)
-      const notificationUser = currentUser || ({
-        name: orderWithAffiliate.customerName || 'Cliente',
-        email: orderWithAffiliate.customerEmail || 'visitante@onbio.eco.br',
-        id: orderWithAffiliate.customerId
-      } as any);
+      // Notificações de Pedido (Apenas se já estiver APROVADO - ex: Cartão ou Pix com confirmação anterior)
+      if (orderWithAffiliate.status === OrderStatus.APPROVED) {
+        // Envia notificação tanto para usuários logados quanto para visitantes (guests)
+        const notificationUser = currentUser || ({
+          name: orderWithAffiliate.customerName || 'Cliente',
+          email: orderWithAffiliate.customerEmail || 'visitante@onbio.eco.br',
+          id: orderWithAffiliate.customerId
+        } as any);
 
-      // 1. Confirmação para o Cliente (Apenas se tivermos um e-mail válido)
-      if (notificationUser.email && !notificationUser.email.includes('visitante@onbio.eco.br')) {
-        sendOrderConfirmationEmail(orderWithAffiliate, notificationUser, products);
-      }
+        // 1. Confirmação para o Cliente (Apenas se tivermos um e-mail válido)
+        if (notificationUser.email && !notificationUser.email.includes('visitante@onbio.eco.br')) {
+          sendOrderConfirmationEmail(orderWithAffiliate, notificationUser, products);
+        }
 
-      // 2. Notificação para Admin e Parceiros (Afiliado/Gestor)
-      const recipients = ['contato@onbio.eco.br'];
-      if (orderWithAffiliate.affiliateId) {
-        const aff = users.find(u => u.id === orderWithAffiliate.affiliateId);
-        if (aff?.email) recipients.push(aff.email);
-      }
-      if (orderWithAffiliate.managerId) {
-        const mgr = users.find(u => u.id === orderWithAffiliate.managerId);
-        if (mgr?.email) recipients.push(mgr.email);
-      }
+        // 2. Notificação para Admin e Parceiros (Afiliado/Gestor)
+        const recipients = ['contato@onbio.eco.br'];
+        if (orderWithAffiliate.affiliateId) {
+          const aff = users.find(u => u.id === orderWithAffiliate.affiliateId);
+          if (aff?.email) recipients.push(aff.email);
+        }
+        if (orderWithAffiliate.managerId) {
+          const mgr = users.find(u => u.id === orderWithAffiliate.managerId);
+          if (mgr?.email) recipients.push(mgr.email);
+        }
 
-      sendOrderNotification(orderWithAffiliate, notificationUser, products, recipients);
+        sendOrderNotification(orderWithAffiliate, notificationUser, products, recipients);
+      } else {
+        console.log(`[Order] Notificações silenciadas para pedido ${orderWithAffiliate.status}. Aguardando aprovação.`);
+      }
     } catch (error) {
       console.error('Erro ao salvar pedido:', error);
       if (!options?.silent) {
@@ -1948,9 +1952,17 @@ const App: React.FC = () => {
       const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
       if (error) throw error;
 
-      // 2.1. Notificar Admin sobre pedido APROVADO (Apenas se estiver mudando para APPROVED agora)
+      // 2.1. Notificar Admin e Cliente sobre pedido APROVADO (Apenas se estiver mudando para APPROVED agora)
       if (status === OrderStatus.APPROVED && order.status !== OrderStatus.APPROVED) {
-        sendAdminOrderNotification({ ...order, status }, users.find(u => u.id === order.customerId) || { name: 'Cliente', email: '' } as any, products);
+        const customer = users.find(u => u.id === order.customerId) || { name: 'Cliente', email: order.customerEmail || '' } as any;
+
+        // Notificação para Admin
+        sendAdminOrderNotification({ ...order, status }, customer, products);
+
+        // Notificação para Cliente (Confirmação de Pagamento Aprovado)
+        if (customer.email && !customer.email.includes('visitante@onbio.eco.br')) {
+          sendOrderConfirmationEmail({ ...order, status }, customer, products);
+        }
       }
 
       // 3. Lógica de Comissão (Apenas se aprovado e não calculado)

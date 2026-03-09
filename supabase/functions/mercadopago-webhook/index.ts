@@ -184,7 +184,7 @@ serve(async (req) => {
                         const recipients = ['contato@onbio.eco.br'];
                         if (customerEmail) recipients.push(customerEmail);
 
-                        await supabaseClient.functions.invoke('send-notification', {
+                        supabaseClient.functions.invoke('send-notification', {
                             body: {
                                 type: 'order_approved',
                                 data: {
@@ -196,7 +196,7 @@ serve(async (req) => {
                                     shippingAddress: orderWithItems.shipping_address
                                 }
                             }
-                        });
+                        }).catch(e => console.error('[ERROR] Background notification failed:', e));
                     }
                 }
             }
