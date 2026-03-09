@@ -38,6 +38,7 @@ export interface ShippingQuoteResponse {
         picture: string;
     };
     error?: string;
+    has_error?: boolean;
 }
 
 export const calculateFreight = async (
@@ -139,9 +140,9 @@ export const emitShippingLabel = async (
             console.log(`[SuperFrete] Checkout Info - URL: ${checkoutLabelUrl}, Tracking: ${checkoutTracking}`);
         }
 
-        // Se já temos a URL (comum no Sandbox), retornamos direto
-        if (checkoutLabelUrl) {
-            console.log("[SuperFrete] URL obtida no checkout. Retornando...");
+        // Se já temos a URL e o rastreio, retornamos direto
+        if (checkoutLabelUrl && checkoutTracking) {
+            console.log("[SuperFrete] URL e rastreio obtidos no checkout. Retornando...");
             return {
                 tracking: checkoutTracking,
                 labelUrl: checkoutLabelUrl,

@@ -1,7 +1,7 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
 import { Product, Category, Testimonial } from '../types';
-import { Plus, ShoppingBag, LayoutGrid, Droplets, Wind, ChevronRight, Sparkles, Star, ArrowRight, ChevronLeft, Quote } from 'lucide-react';
+import { Plus, ShoppingBag, LayoutGrid, Droplets, Wind, ChevronRight, Sparkles, Star, ArrowRight, ChevronLeft, Quote, Home } from 'lucide-react';
 
 interface StoreViewProps {
   products: Product[];
@@ -46,6 +46,12 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
   const sectionAdicionais = useMemo(() => {
     const cat = categories.find(c => c.name.toLowerCase().includes('adicionais'));
     const catId = cat ? cat.id : 'cat_adicionais';
+    return products.filter(p => p.categoryId === catId).slice(0, 5);
+  }, [products, categories]);
+
+  const sectionAcessorios = useMemo(() => {
+    const cat = categories.find(c => c.name.toLowerCase().includes('acessórios'));
+    const catId = cat ? cat.id : 'cat_1772118101596';
     return products.filter(p => p.categoryId === catId).slice(0, 5);
   }, [products, categories]);
 
@@ -204,6 +210,18 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               {sectionPrestige.map(p => <ProductCard key={p.id} product={p} />)}
             </div>
           </section>
+
+          {sectionAcessorios.length > 0 && (
+            <section className="px-4 md:px-8 lg:px-16">
+              <div className="flex items-center gap-4 mb-6">
+                <div className="w-10 h-10 rounded-xl bg-slate-800 text-white flex items-center justify-center shadow-md"><Home size={20} /></div>
+                <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Acessórios para casa</h2>
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+                {sectionAcessorios.map(p => <ProductCard key={p.id} product={p} />)}
+              </div>
+            </section>
+          )}
 
           {/* Grid de Depoimentos — ao final */}
           {sectionAdicionais.length > 0 && (

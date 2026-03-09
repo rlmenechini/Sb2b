@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { User, UserRole } from '../types';
-import { Mail, Lock, User as UserIcon, ArrowRight, Fingerprint, MapPin, Building2, Landmark, Wallet, Map as MapIcon, AlertCircle, Phone, Calendar, UserCheck, ShieldAlert, CheckCircle } from 'lucide-react';
+import { Mail, Lock, User as UserIcon, ArrowRight, Fingerprint, MapPin, Building2, Landmark, Wallet, Map as MapIcon, AlertCircle, Phone, Calendar, UserCheck, ShieldAlert, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
+import { ConsentCheckbox } from '../components/LGPDConsent';
+
+import { Alert } from '../components/Alert';
 
 interface LoginViewProps {
   forceReset?: boolean;
@@ -44,8 +47,15 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
     pixKey: ''
   });
   const [affiliateCode, setAffiliateCode] = useState('');
+  const [lgpdAccepted, setLgpdAccepted] = useState(false);
+  const [marketingAccepted, setMarketingAccepted] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  const [errors, setErrors] = useState<{ email?: string, cpf?: string, reset?: string, password?: string }>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [cepError, setCepError] = useState(false);
 
   // --- MÁSCARAS ---
   const maskCPF = (v: string) => v.replace(/\D/g, '').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 14);
@@ -59,6 +69,8 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
 
     const cleanCEP = val.replace(/\D/g, '');
     if (cleanCEP.length === 8) {
+      setIsLoading(true);
+      setCepError(false);
       try {
         const response = await fetch(`https://viacep.com.br/ws/${cleanCEP}/json/`);
         const data = await response.json();
@@ -70,9 +82,16 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
             city: data.localidade,
             state: data.uf
           }));
+        } else {
+          setCepError(true);
+          setErrors(prev => ({ ...prev, cep: 'CEP não encontrado. Verifique os números.' }));
         }
       } catch (err) {
         console.warn('Erro ao buscar CEP:', err);
+        setCepError(true);
+        setErrors(prev => ({ ...prev, cep: 'Erro ao validar CEP. Verifique sua conexão.' }));
+      } finally {
+        setIsLoading(false);
       }
     }
   };
@@ -116,13 +135,21 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
           }
         } else {
           console.error('[Auth] PERFIL NÃO ENCONTRADO na tabela pública para este email!');
-          alert('Erro Crítico: Seu usuário de login existe, mas seus dados de perfil não foram encontrados. Por favor, avise o suporte.');
+          setErrors({ login: 'Erro Crítico: Dados de perfil não encontrados. Entre em contato com o suporte.' });
           await supabase.auth.signOut();
         }
       }
     } catch (error: any) {
       console.error('[Auth] Falha no try-catch do Login:', error);
-      alert('Erro ao entrar: ' + (error.message || 'Erro desconhecido'));
+      let msg = 'Erro ao entrar. Tente novamente.';
+      if (error.message.includes('Invalid login credentials')) {
+        msg = 'Senha ou e-mail incorretos. Verifique suas credenciais.';
+      } else if (error.message.includes('Email not confirmed')) {
+        msg = 'E-mail não confirmado. Verifique sua caixa de entrada.';
+      }
+      setErrors({ login: msg });
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -145,20 +172,17 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
       if (error) throw error;
 
       if (pendingUser) {
-        // Atualiza flag no banco público se veio pelo fluxo de must_reset_password
         await supabase.from('users').update({ must_reset_password: false }).eq('id', pendingUser.id);
-
         const updatedUser = { ...pendingUser, mustResetPassword: false };
         onLogin(updatedUser);
-        alert('Senha atualizada com sucesso!');
+        setSuccessMessage('Senha atualizada com sucesso!');
       } else {
-        // Veio pelo fluxo de Forgot Password via 링크 de email
-        alert('Senha atualizada com sucesso! Você já pode fazer login com sua nova senha.');
+        setSuccessMessage('Senha atualizada com sucesso! Você já pode fazer login.');
         setIsResetting(false);
         if (onResetComplete) onResetComplete();
       }
     } catch (error: any) {
-      alert('Erro ao atualizar senha: ' + error.message);
+      setErrors({ reset: 'Erro ao atualizar senha: ' + error.message });
     }
   };
 
@@ -168,18 +192,21 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
     setErrors({});
 
     try {
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const redirectTo = isLocal ? window.location.origin : 'https://www.onbio.eco.br';
+
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}`
+        redirectTo
       });
 
       if (error) {
         throw error;
       }
 
-      alert('Se o e-mail estiver cadastrado, um link de recuperação foi enviado para sua caixa de entrada.');
+      setSuccessMessage('Se o e-mail estiver cadastrado, um link de recuperação foi enviado.');
       setIsForgotPassword(false);
     } catch (err: any) {
-      alert('Erro ao solicitar redefinição: ' + err.message);
+      setErrors({ reset: 'Erro ao solicitar redefinição: ' + err.message });
     } finally {
       setIsLoading(false);
     }
@@ -217,7 +244,8 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
             address: {
               ...address,
               zipCode: address.zipCode.replace(/\D/g, '')
-            }
+            },
+            marketing_opt_in: marketingAccepted
           }
         }
       });
@@ -245,6 +273,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
             ...address,
             zipCode: address.zipCode.replace(/\D/g, '')
           },
+          marketing_opt_in: marketingAccepted,
           mustResetPassword: false
         };
 
@@ -258,7 +287,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
       }
     } catch (error: any) {
       console.error('[Auth] Falha crítica no cadastro:', error);
-      alert('Erro ao cadastrar: ' + (error.message || 'Erro desconhecido'));
+      setErrors({ submit: 'Erro ao cadastrar: ' + (error.message || 'Erro desconhecido') });
     } finally {
       console.log('[Auth] Finalizando estado de carregamento.');
       setIsLoading(false);
@@ -296,23 +325,37 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                 <input
                   required
-                  type="password"
+                  type={showNewPassword ? 'text' : 'password'}
                   placeholder="Nova Senha"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-[#002b5c] focus:bg-white outline-none transition-all"
+                  className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-12 py-4 font-bold focus:ring-2 focus:ring-[#002b5c] focus:bg-white outline-none transition-all"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword(!showNewPassword)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                >
+                  {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
               <div className="relative">
                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                 <input
                   required
-                  type="password"
+                  type={showConfirmPassword ? 'text' : 'password'}
                   placeholder="Confirme a Nova Senha"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-[#002b5c] focus:bg-white outline-none transition-all"
+                  className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-12 py-4 font-bold focus:ring-2 focus:ring-[#002b5c] focus:bg-white outline-none transition-all"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                >
+                  {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
             </div>
 
@@ -410,10 +453,13 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
           <h2 className="text-3xl font-black text-slate-900 tracking-tight mb-2">
             {isRegistering ? 'Criar Conta' : 'Acesse seu Portal'}
           </h2>
-          <p className="text-slate-500 font-medium italic">Nexus Commerce: A inteligência que move seu negócio.</p>
+          <p className="text-slate-500 font-medium italic">Onbio: A inteligência que move seu negócio.</p>
         </div>
 
         <form onSubmit={isRegistering ? handleRegister : handleLogin} className="space-y-6">
+          {errors.login && <Alert type="error" message={errors.login} />}
+          {successMessage && <Alert type="success" message={successMessage} />}
+
           {isRegistering && (
             <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="space-y-4">
@@ -511,8 +557,13 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                       placeholder="CEP"
                       value={address.zipCode}
                       onChange={handleCEPChange}
-                      className="w-full bg-white border-2 border-blue-500/10 rounded-2xl pl-12 pr-4 py-4 font-black text-blue-900 outline-none transition-all focus:ring-2 focus:ring-blue-500"
+                      className={`w-full bg-white border-2 rounded-2xl pl-12 pr-4 py-4 font-black text-blue-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 ${cepError ? 'border-red-500 bg-red-50' : 'border-blue-500/10'}`}
                     />
+                    {errors.cep && (
+                      <div className="absolute -bottom-6 left-1 text-[8px] font-black text-red-500 uppercase tracking-widest animate-in fade-in duration-300">
+                        {errors.cep}
+                      </div>
+                    )}
                   </div>
 
                   {/* Cidade e UF */}
@@ -596,13 +647,20 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
               <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
               <input
                 required
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 placeholder={isRegistering ? "Crie uma senha" : "Sua senha"}
                 autoComplete={isRegistering ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
+                className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-12 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </div>
 
             {isRegistering && (
@@ -610,13 +668,20 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                 <input
                   required
-                  type="password"
+                  type={showConfirmPassword ? 'text' : 'password'}
                   placeholder="Confirme sua senha"
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
+                  className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-12 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                >
+                  {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
             )}
 
@@ -639,9 +704,37 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
             )}
           </div>
 
+          {isRegistering && (
+            <div className="py-2 bg-slate-50 p-4 rounded-xl border border-slate-100 mb-6">
+              <ConsentCheckbox
+                id="register-lgpd"
+                checked={lgpdAccepted}
+                onChange={setLgpdAccepted}
+                required
+                label={
+                  <span className="text-slate-600">
+                    Li e concordo com os <button type="button" className="text-blue-600 hover:underline">Termos de Uso</button> e a <button type="button" className="text-blue-600 hover:underline">Política de Privacidade</button> da Onbio.
+                  </span>
+                }
+              />
+              <div className="mt-4">
+                <ConsentCheckbox
+                  id="register-marketing"
+                  checked={marketingAccepted}
+                  onChange={setMarketingAccepted}
+                  label={
+                    <span className="text-slate-600">
+                      Desejo receber novidades e ofertas exclusivas via e-mail.
+                    </span>
+                  }
+                />
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={isLoading || (isRegistering && !lgpdAccepted)}
             className="w-full py-5 rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#1a2b6d] text-white shadow-blue-900/20 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isLoading ? (

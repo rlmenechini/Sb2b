@@ -58,7 +58,9 @@ export async function processDirectPayment(
     orderId: string,
     firstName?: string,
     lastName?: string,
-    attemptId?: string
+    attemptId?: string,
+    deviceId?: string,
+    items?: any[]
 ): Promise<any> {
     const numericAmount = Number(amount);
     const numericInstallments = Number(installments);
@@ -82,38 +84,52 @@ export async function processDirectPayment(
                 }
             },
             orderId,
-            attemptId
+            attemptId,
+            deviceId,
+            items
         }
     });
 
     if (error) {
         console.error('Error invoking process-payment function:', error);
-        // Extract detailed error from Edge Function response
+
         let errorData: any = null;
         try {
-            errorData = await (error as any).context?.json?.();
-            console.error('[MP Debug] Full error response:', JSON.stringify(errorData, null, 2));
+            // Superior error extraction for Supabase Edge Functions
+            if ((error as any).context?.json) {
+                errorData = await (error as any).context.json();
+            } else if ((error as any).message && (error as any).message.includes('{')) {
+                // Sometimes the error message itself contains the JSON string
+                const jsonMatch = (error as any).message.match(/\{.*\}/);
+                if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
+            }
+
+            if (errorData) {
+                console.error('[MP Debug] Extracted error data:', JSON.stringify(errorData, null, 2));
+            }
         } catch (parseErr) {
             console.error('[MP Debug] Could not parse error body:', parseErr);
         }
 
-        // Build descriptive error message
-        const mpResponse = errorData?.mercadopago_response;
-        const debugInfo = errorData?.debug_info;
-
-        if (mpResponse || debugInfo) {
-            const mpMsg = mpResponse?.message || 'Erro desconhecido';
-            const mpCause = mpResponse?.cause?.[0]?.description || '';
-            const payerEmail = debugInfo?.payer_email_sent || 'N/A';
-            const payerCpf = debugInfo?.payer_cpf_sent || 'N/A';
-            const tokenSuffix = debugInfo?.token_suffix || 'N/A';
-            const fullDetails = `Mercado Pago: ${mpMsg}${mpCause ? ` (${mpCause})` : ''}\n\nDetalhes MP: ${JSON.stringify(mpResponse, null, 2)}\n\nDebug: Email=${payerEmail}, CPF=${payerCpf}, Token=...${tokenSuffix}`;
-            throw new Error(fullDetails);
-        }
-
         const msg = errorData?.error || errorData?.message || error.message;
-        const details = errorData?.detail ? `\n\nDetalhes MP: ${JSON.stringify(errorData.detail, null, 2)}` : '';
-        throw new Error(`${msg}${details}`);
+
+        const collectorInfo = errorData?.debug_info?.collector_extracted
+            ? `\n\nID do seu Token (Extraído): ${errorData.debug_info.collector_extracted}${errorData.debug_info.actual_owner_id ? `\nID Real da sua Conta: ${errorData.debug_info.actual_owner_id} (${errorData.debug_info.site_id || '?'})` : ''}${errorData.debug_info.email_id_payer ? `\nID do seu E-mail de Teste: ${errorData.debug_info.email_id_payer}` : ''}`
+            : '';
+
+        const mpDetails = errorData?.mercadopago_response
+            ? `\n\nDetalhes MP: ${JSON.stringify(errorData.mercadopago_response, null, 2)}`
+            : '';
+
+        const payloadDetails = (errorData?.mp_payload || errorData?.sent_payload)
+            ? `\n\nPayload Encomendo ao MP: ${JSON.stringify(errorData?.mp_payload || errorData?.sent_payload, null, 2)}`
+            : '';
+
+        const tip = errorData?.debug_info?.tip
+            ? `\n\nDICA: ${errorData.debug_info.tip}`
+            : '';
+
+        throw new Error(`${msg}${collectorInfo}${tip}${mpDetails}${payloadDetails}`);
     }
 
     if (data?.error) {

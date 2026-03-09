@@ -1,0 +1,149 @@
+﻿{
+    "value":  [
+                  {
+                      "id":  1,
+                      "name":  "PAC",
+                      "price":  19.79,
+                      "discount":  "5.90",
+                      "currency":  "R$",
+                      "delivery_time":  5,
+                      "delivery_range":  {
+                                             "min":  5,
+                                             "max":  5
+                                         },
+                      "packages":  [
+                                       {
+                                           "price":  19.79,
+                                           "discount":  "5.90",
+                                           "format":  "box",
+                                           "dimensions":  {
+                                                              "height":  "10",
+                                                              "width":  "16",
+                                                              "length":  "24"
+                                                          },
+                                           "weight":  "0.5",
+                                           "insurance_value":  0.74
+                                       }
+                                   ],
+                      "additional_services":  {
+                                                  "receipt":  false,
+                                                  "own_hand":  false
+                                              },
+                      "company":  {
+                                      "id":  1,
+                                      "name":  "Correios",
+                                      "picture":  "https://storage.googleapis.com/sandbox-api-superfrete.appspot.com/logos/correios.png"
+                                  },
+                      "has_error":  false
+                  },
+                  {
+                      "id":  2,
+                      "name":  "SEDEX",
+                      "price":  13.14,
+                      "discount":  "14.25",
+                      "currency":  "R$",
+                      "delivery_time":  1,
+                      "delivery_range":  {
+                                             "min":  1,
+                                             "max":  1
+                                         },
+                      "packages":  [
+                                       {
+                                           "price":  13.14,
+                                           "discount":  "14.25",
+                                           "format":  "box",
+                                           "dimensions":  {
+                                                              "height":  "10",
+                                                              "width":  "16",
+                                                              "length":  "24"
+                                                          },
+                                           "weight":  "0.5",
+                                           "insurance_value":  0.74
+                                       }
+                                   ],
+                      "additional_services":  {
+                                                  "receipt":  false,
+                                                  "own_hand":  false
+                                              },
+                      "company":  {
+                                      "id":  1,
+                                      "name":  "Correios",
+                                      "picture":  "https://storage.googleapis.com/sandbox-api-superfrete.appspot.com/logos/correios.png"
+                                  },
+                      "has_error":  false
+                  },
+                  {
+                      "id":  3,
+                      "name":  "JADLOG.PACKAGE",
+                      "price":  13.43,
+                      "discount":  "6.72",
+                      "currency":  "R$",
+                      "delivery_time":  2,
+                      "delivery_range":  {
+                                             "min":  2,
+                                             "max":  2
+                                         },
+                      "packages":  [
+                                       {
+                                           "price":  13.43,
+                                           "discount":  "6.72",
+                                           "format":  "package",
+                                           "dimensions":  {
+                                                              "height":  "10",
+                                                              "width":  "15",
+                                                              "length":  "20"
+                                                          },
+                                           "weight":  "0.5",
+                                           "insurance_value":  100
+                                       }
+                                   ],
+                      "additional_services":  {
+                                                  "receipt":  false,
+                                                  "own_hand":  false
+                                              },
+                      "company":  {
+                                      "id":  2,
+                                      "name":  "jadlog",
+                                      "picture":  ""
+                                  },
+                      "has_error":  false
+                  },
+                  {
+                      "id":  31,
+                      "name":  "LOGGI",
+                      "price":  10.1,
+                      "discount":  "5.05",
+                      "currency":  "R$",
+                      "delivery_time":  1,
+                      "delivery_range":  {
+                                             "min":  1,
+                                             "max":  1
+                                         },
+                      "packages":  [
+                                       {
+                                           "price":  10.1,
+                                           "discount":  "5.05",
+                                           "format":  "package",
+                                           "dimensions":  {
+                                                              "height":  "10",
+                                                              "width":  "15",
+                                                              "length":  "20"
+                                                          },
+                                           "weight":  "0.5",
+                                           "insurance_value":  100
+                                       }
+                                   ],
+                      "additional_services":  {
+                                                  "receipt":  false,
+                                                  "own_hand":  false
+                                              },
+                      "company":  {
+                                      "id":  14,
+                                      "name":  "loggi",
+                                      "picture":  ""
+                                  },
+                      "has_error":  false
+                  }
+              ],
+    "Count":  4
+}

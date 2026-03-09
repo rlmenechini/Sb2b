@@ -11,6 +11,9 @@ import {
   X, Warehouse, Ruler, Scale, Copy, Sparkles, Edit
 } from 'lucide-react';
 import { generatePixData, getSavedCards, saveCard } from '../src/services/payment';
+import { ConsentCheckbox } from '../components/LGPDConsent';
+import { Alert } from '../components/Alert';
+
 
 interface ShippingOption {
   id: string;
@@ -31,13 +34,13 @@ interface CheckoutViewProps {
   onToggleSelect: (id: string, size?: string, variation?: string) => void;
   onToggleSelectAll: (selected: boolean) => void;
   activeAffiliate: User | null;
-  onPlaceOrder: (order: Order, options?: { silent?: boolean }) => Promise<void>;
-  onRequireLogin: () => void;
+  onPlaceOrder: (data: any, options?: { silent?: boolean }) => Promise<void>;
+  onRequireLogin?: () => void;
   onBack: () => void;
   originAddress?: UserAddress;
   superFreteToken?: string;
   paymentConfig: PaymentConfig;
-  onCheckoutSuccess?: () => void;
+  onCheckoutSuccess?: (shouldRedirect?: boolean) => void;
   products?: Product[];
 }
 
@@ -77,55 +80,27 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string } | null>(null);
   const [installments, setInstallments] = useState(1);
   const [mercadoPago, setMercadoPago] = useState<any>(null);
+  const [lgpdAccepted, setLgpdAccepted] = useState(false);
+  const [marketingAccepted, setMarketingAccepted] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [shippingError, setShippingError] = useState<string | null>(null);
+  const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
+  const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
   const processingRef = useRef(false);
 
-  useEffect(() => {
-    if (currentUser) {
-      if (currentUser.cpf) setCpf(currentUser.cpf);
-      if (currentUser.email) setPayerEmail(currentUser.email);
-      setCardData(prev => ({ ...prev, name: currentUser.name || '' }));
-    }
-  }, [currentUser]);
-
-  useEffect(() => {
-    if (currentUser) {
-      getSavedCards(currentUser.id).then(setSavedCards);
-    }
-  }, [currentUser]);
-
-  // Initialize Mercado Pago SDK
-  useEffect(() => {
-    console.log('[MP SDK] Checking initialization conditions:', {
-      hasPublicKey: !!paymentConfig.mercadopagoPublicKey,
-      publicKey: paymentConfig.mercadopagoPublicKey,
-      isWindow: typeof window !== 'undefined',
-      hasMercadoPago: typeof window !== 'undefined' && !!(window as any).MercadoPago
-    });
-
-    if (paymentConfig.mercadopagoPublicKey && typeof window !== 'undefined' && (window as any).MercadoPago) {
-      try {
-        const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey);
-        setMercadoPago(mp);
-        console.log('[MP SDK] ✅ Initialized successfully with public key:', paymentConfig.mercadopagoPublicKey);
-      } catch (error) {
-        console.error('[MP SDK] ❌ Failed to initialize:', error);
-      }
-    } else {
-      console.warn('[MP SDK] ⚠️ Not initialized. Missing:', {
-        publicKey: !paymentConfig.mercadopagoPublicKey,
-        window: typeof window === 'undefined',
-        sdk: !(window as any).MercadoPago
-      });
-    }
-  }, [paymentConfig.mercadopagoPublicKey]);
-
-  // Configuração da API do Super Frete (Estrutura de dados)
-  const ORIGIN_ZIP = originAddress?.zipCode || '07033191';
+  const ORIGIN_ZIP = (originAddress?.zipCode && originAddress.zipCode.replace(/\D/g, '') !== '00000000')
+    ? originAddress.zipCode.replace(/\D/g, '')
+    : '07033191';
   const ORIGIN_CITY = originAddress ? `${originAddress.city} - ${originAddress.state}` : 'Guarulhos - SP';
 
+  const safeNum = (val: any) => {
+    const n = Number(val);
+    return isNaN(n) || !isFinite(n) ? 0 : n;
+  };
+
   const formatCurrency = (value: any) => {
-    const num = Number(value);
-    if (isNaN(num) || !isFinite(num)) return '0,00';
+    const num = safeNum(value);
     return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
@@ -133,13 +108,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const subtotal = useMemo(() => selectedItems.reduce((acc, i) => acc + (i.discountPrice || i.price) * i.quantity, 0), [selectedItems]);
 
-  // Cálculos físicos da carga
   const physicalStats = useMemo(() => {
     const weight = selectedItems.reduce((acc, item) => {
       const vDim = item.selectedSize && item.variationDimensions ? item.variationDimensions[item.selectedSize] : null;
       return acc + (vDim?.weight || item.weight || 0) * item.quantity;
     }, 0);
-    // Cubagem aproximada (em cm³)
     const volume = selectedItems.reduce((acc, item) => {
       const vDim = item.selectedSize && item.variationDimensions ? item.variationDimensions[item.selectedSize] : null;
       const h = vDim?.height || item.height || 0;
@@ -150,42 +123,140 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return { weight, volume };
   }, [selectedItems]);
 
-  // Calculate the REAL catalog subtotal from the original products list (DB prices, no discounts)
   const realSubtotal = useMemo(() => selectedItems.reduce((acc, item) => {
     if (products) {
       const catalogProduct = products.find(p => p.id === item.productId || p.id === item.id);
       if (catalogProduct) {
-        // If the item has a selected size, use the size-specific price from the catalog
         if (item.selectedSize && catalogProduct.sizes && catalogProduct.sizePrices) {
-          const sizeIndex = catalogProduct.sizes.indexOf(item.selectedSize);
-          if (sizeIndex !== -1 && catalogProduct.sizePrices[sizeIndex] !== undefined) {
-            return acc + Number(catalogProduct.sizePrices[sizeIndex]) * item.quantity;
+          const sizeIndex = catalogProduct.sizes.findIndex(
+            s => s.toLowerCase() === (item.selectedSize || '').toLowerCase()
+          );
+          if (sizeIndex !== -1 && Number(catalogProduct.sizePrices![sizeIndex]) > 0) {
+            return acc + Number(catalogProduct.sizePrices![sizeIndex]) * item.quantity;
           }
         }
-        // Otherwise use the base catalog price
         if (Number(catalogProduct.price) > 0) {
           return acc + Number(catalogProduct.price) * item.quantity;
         }
       }
     }
-    // Fallback: use originalPrice or price from cart item
     return acc + (item.originalPrice || item.price) * item.quantity;
   }, 0), [selectedItems, products]);
+
   const affiliateSavings = useMemo(() => realSubtotal - subtotal, [realSubtotal, subtotal]);
 
   const discountAmount = useMemo(() => {
     if (!appliedCoupon) return 0;
-    const sub = Number(subtotal) || 0;
-    if (appliedCoupon.type === 'PERCENT') return sub * (Number(appliedCoupon.value) || 0);
-    return Math.min(Number(appliedCoupon.value) || 0, sub);
+    const sub = safeNum(subtotal);
+    if (appliedCoupon.type === 'PERCENT') return sub * safeNum(appliedCoupon.value);
+    return Math.min(safeNum(appliedCoupon.value), sub);
   }, [appliedCoupon, subtotal]);
 
   const total = useMemo(() => {
-    const sub = Number(subtotal) || 0;
-    const ship = Number(selectedShipping?.price) || 0;
-    const disc = Number(discountAmount) || 0;
-    return Number(Math.max(0, sub + ship - disc).toFixed(2));
+    const sub = safeNum(subtotal);
+    const ship = safeNum(selectedShipping?.price);
+    const disc = safeNum(discountAmount);
+    return safeNum(Math.max(0, sub + ship - disc).toFixed(2));
   }, [subtotal, selectedShipping, discountAmount]);
+
+  const totalWithInterest = useMemo(() => {
+    const isCard = paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.CARD;
+    if (!isCard || installments <= 1) return total;
+
+    const selectedOption = installmentOptions.find(opt => opt.installments === installments);
+    if (selectedOption && selectedOption.total_amount) {
+      return safeNum(selectedOption.total_amount);
+    }
+    return total;
+  }, [total, installments, installmentOptions, paymentMethod]);
+
+  const isCardPayment = paymentMethod === PaymentMethod.CARD || paymentMethod === PaymentMethod.MERCADO_PAGO;
+
+  // Effects
+  useEffect(() => {
+    if (currentUser) {
+      if (currentUser.cpf) setCpf(currentUser.cpf);
+      if (currentUser.email) setPayerEmail(currentUser.email);
+      setCardData(prev => ({ ...prev, name: currentUser.name || '' }));
+      setLgpdAccepted(true);
+      setMarketingAccepted(currentUser.marketing_opt_in ?? true);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (currentUser) {
+      getSavedCards(currentUser.id).then(setSavedCards);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    // Só reseta frete se não houver um PIX gerado (para não sumir a tela após sucesso)
+    if (selectedItems.length === 0 && !pixData) {
+      setSelectedShipping(null);
+      setShippingOptions([]);
+      setShippingError(null);
+    }
+  }, [selectedItems.length, pixData]);
+
+  // Fetch available installments from Mercado Pago
+  useEffect(() => {
+    const fetchInstallments = async () => {
+      const bin = cardData.number.replace(/\s/g, '').slice(0, 6);
+      const savedCard = selectedCardId !== 'new' ? savedCards.find(c => c.id === selectedCardId) : null;
+      const paymentMethodId = savedCard ? savedCard.brand : null;
+
+      if (!mercadoPago || total <= 0 || (paymentMethod !== PaymentMethod.MERCADO_PAGO && paymentMethod !== PaymentMethod.CARD)) {
+        setInstallmentOptions([]);
+        return;
+      }
+
+      // Need either BIN or paymentMethodId
+      if (bin.length < 6 && !paymentMethodId) {
+        setInstallmentOptions([]);
+        return;
+      }
+
+      setIsFetchingInstallments(true);
+      try {
+        const results = await mercadoPago.getInstallments({
+          amount: total.toString(),
+          bin: bin.length >= 6 ? bin : undefined,
+          paymentMethodId: paymentMethodId,
+          paymentTypeId: 'credit_card'
+        });
+
+        if (results && results.length > 0 && results[0].payer_costs) {
+          setInstallmentOptions(results[0].payer_costs);
+          console.log('[MP SDK] Installment options updated:', results[0].payer_costs);
+        } else {
+          setInstallmentOptions([]);
+        }
+      } catch (err) {
+        console.error('[MP SDK] Error fetching installments:', err);
+        setInstallmentOptions([]);
+      } finally {
+        setIsFetchingInstallments(false);
+      }
+    };
+
+    fetchInstallments();
+  }, [mercadoPago, cardData.number, total, paymentMethod, selectedCardId]);
+
+  // Initialize Mercado Pago SDK (for installments and tokenization)
+  useEffect(() => {
+    if (paymentConfig.mercadopagoPublicKey && typeof window !== 'undefined' && (window as any).MercadoPago) {
+      try {
+        const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey, {
+          locale: 'pt-BR'
+        });
+        setMercadoPago(mp);
+        console.log('[MP SDK] ✅ Initialized');
+      } catch (error) {
+        console.error('[MP SDK] ❌ Failed to initialize:', error);
+      }
+    }
+  }, [paymentConfig.mercadopagoPublicKey]);
+
 
   const handleApplyCoupon = () => {
     if (!couponInput.trim()) return;
@@ -193,41 +264,36 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     const coupon = coupons.find(c => c.code.toUpperCase() === couponInput.toUpperCase());
 
     if (!coupon) {
-      alert("Cupom não encontrado.");
+      setErrorMessage("Cupom não encontrado.");
       setAppliedCoupon(null);
       return;
     }
 
     // Validações
     if (coupon.expiryDate && new Date(coupon.expiryDate) < new Date()) {
-      alert("Este cupom está expirado.");
+      setErrorMessage("Este cupom está expirado.");
       return;
     }
 
     const minVal = parseFloat(coupon.minOrderValue || '0');
     if (subtotal < minVal) {
-      alert(`O valor mínimo para este cupom é R$ ${formatCurrency(minVal)}`);
+      setErrorMessage(`O valor mínimo para este cupom é R$ ${formatCurrency(minVal)}`);
       return;
     }
 
     setAppliedCoupon(coupon);
-    alert(`Cupom ${coupon.code} aplicado com sucesso!`);
+    setErrorMessage(null);
+    setSuccessMessage(`Cupom ${coupon.code} aplicado com sucesso!`);
   };
 
 
-  useEffect(() => {
-    if (paymentMethod === PaymentMethod.PIX && paymentConfig.directPixKey) {
-      const data = generatePixData(paymentConfig.directPixKey, total, `Pedido Onbio`);
-      setPixData(data);
-    } else {
-      setPixData(null);
-    }
-  }, [paymentMethod, total, paymentConfig.directPixKey]);
+  // PIX QR Code é gerado apenas após confirmar o pedido via Mercado Pago
+  // O pixData será populado pelo fluxo de handlePlaceOrder (PaymentMethod.PIX)
 
   const handleCalculateShipping = async () => {
     const cleanZip = address.zipCode.replace(/\D/g, '');
     if (cleanZip.length !== 8) {
-      alert("Informe um CEP válido com 8 dígitos para calcular.");
+      setShippingError("Informe um CEP válido com 8 dígitos.");
       return;
     }
 
@@ -246,7 +312,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       const viaCepData = await viaCepRes.json();
 
       if (viaCepData.erro) {
-        alert("CEP não encontrado.");
+        setShippingError("CEP não encontrado.");
         setIsSearching(false);
         return;
       }
@@ -263,10 +329,72 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
 
       if (!superFreteToken) {
+        // Tentar buscar o token diretamente do banco como fallback (usuário anon)
+        try {
+          console.warn("[SuperFrete] Token não recebido via prop. Tentando buscar do banco...");
+          const { data: logData } = await (await import('../src/lib/supabase')).supabase
+            .from('logistics_config')
+            .select('super_frete_token, origin_zip_code, enabled')
+            .limit(1)
+            .single();
+
+          if (logData?.super_frete_token && logData.enabled) {
+            console.info("[SuperFrete] Token recuperado do banco com sucesso. Calculando frete real.");
+            const freshedToken = logData.super_frete_token;
+
+            const itemsForFreight2 = cart.map(item => {
+              const vDim = item.selectedSize && item.variationDimensions ? item.variationDimensions[item.selectedSize] : null;
+              return {
+                weight: Math.max(0.1, Number(vDim?.weight || item.weight || 0.1)),
+                height: Math.ceil(Math.max(2, Number(vDim?.height || item.height || 2))),
+                width: Math.ceil(Math.max(11, Number(vDim?.width || item.width || 11))),
+                length: Math.ceil(Math.max(16, Number(vDim?.length || item.length || 16))),
+                quantity: item.quantity
+              };
+            });
+
+            const originZip = logData.origin_zip_code || ORIGIN_ZIP;
+            const quotes2 = await calculateFreight(itemsForFreight2, originZip, cleanZip, freshedToken, realSubtotal);
+
+            if (quotes2 && quotes2.length > 0) {
+              const options2: ShippingOption[] = quotes2.map((q: any) => {
+                let parsedPrice = typeof q.price === 'string'
+                  ? parseFloat(q.price.replace(/[^\d,.]/g, '').replace(',', '.'))
+                  : Number(q.price || q.custom_price) || 0;
+                return {
+                  id: `sf_${q.id}`,
+                  company: q.company?.name || 'SuperFrete',
+                  name: q.name,
+                  price: isNaN(parsedPrice) ? 0 : parsedPrice,
+                  days: q.delivery_time || 0,
+                  type: (q.name.toLowerCase().includes('sedex') ? 'EXPRESSO' : 'ECONOMICO') as 'ECONOMICO' | 'EXPRESSO',
+                  logo: q.company?.picture
+                };
+              })
+
+              const filteredOptions2 = options2
+                .filter(opt => {
+                  const raw = quotes2.find((q: any) => `sf_${q.id}` === opt.id);
+                  if (raw?.has_error) return false;
+                  if (opt.price <= 0) return false;
+                  return true;
+                })
+                .sort((a, b) => a.price - b.price);
+
+              if (filteredOptions2.length > 0) {
+                setShippingOptions(filteredOptions2);
+                setSelectedShipping(filteredOptions2[0]);
+                setIsSearching(false);
+                return;
+              }
+            }
+          }
+        } catch (fallbackErr) {
+          console.error("[SuperFrete] Falha no fallback de busca do token:", fallbackErr);
+        }
+
         // Fallback para simulação se não tiver token (mantendo comportamento anterior para evitar travamento total)
         console.warn("Token SuperFrete não configurado. Usando simulação.");
-        // ... lógica de simulação anterior ou alerta ...
-        // Para esta task, vamos tentar usar o serviço se tiver token, senão simulação.
         const destinationRegion = parseInt(cleanZip[0]);
         const originRegion = parseInt(ORIGIN_ZIP[0]);
         let distanceMultiplier = 1.0;
@@ -287,7 +415,15 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             price: (baseFee * 2 * distanceMultiplier) + (weightCost * 1.2),
             days: destinationRegion === originRegion ? 1 : 3, type: 'EXPRESSO'
           }
-        ] as ShippingOption[]).sort((a, b) => a.price - b.price);
+        ] as ShippingOption[])
+          .filter(opt => opt.price > 0)
+          .sort((a, b) => a.price - b.price);
+
+        if (options.length === 0) {
+          setShippingError("Nenhuma opção de frete válida encontrada (Preço zero).");
+          setIsSearching(false);
+          return;
+        }
 
         setShippingOptions(options);
         setSelectedShipping(options[0]);
@@ -340,21 +476,45 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           type: (q.name.toLowerCase().includes('sedex') ? 'EXPRESSO' : 'ECONOMICO') as 'ECONOMICO' | 'EXPRESSO',
           logo: q.company?.picture
         };
-      }).sort((a, b) => a.price - b.price);
+      });
 
-      setShippingOptions(options);
-      setSelectedShipping(options[0]);
+      console.log('[Frete] Todas as opções brutas da API:', options.map(o => `${o.name}: R$${o.price}`));
+
+      const filteredOptions = options
+        .filter(opt => {
+          const raw = quotes.find((q: any) => `sf_${q.id}` === opt.id);
+          if (raw?.has_error) {
+            console.warn(`[Frete] Descartando ${opt.name}: has_error=true (${raw.error})`);
+            return false;
+          }
+          if (opt.price <= 0) {
+            console.warn(`[Frete] Descartando ${opt.name}: preço zero`);
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => a.price - b.price);
+
+      console.log('[Frete] Opções válidas após filtro:', filteredOptions.map(o => `${o.name}: R$${o.price}`));
+
+      if (filteredOptions.length === 0) {
+        throw new Error('Cálculo de frete retornou valores zerados. Tente novamente mais tarde.');
+      }
+
+      setShippingOptions(filteredOptions);
+      setSelectedShipping(filteredOptions[0]);
       setIsSearching(false);
 
     } catch (error) {
       console.error("Erro no cálculo logístico:", error);
       setIsSearching(false);
-      alert(error instanceof Error ? error.message : "Houve um erro ao conectar com o serviço de frete. Tente novamente.");
+      setShippingError(error instanceof Error ? error.message : "Houve um erro ao conectar com o serviço de frete. Tente novamente.");
     }
   };
 
   const validationErrors = useMemo(() => {
     const errs: string[] = [];
+    if (!lgpdAccepted) errs.push("Você precisa aceitar os termos e política de privacidade.");
     if (!selectedShipping) errs.push("Cálculo de frete pendente.");
     if (isCustomAddress && (!address.street || !address.number || !address.zipCode || !address.city || !address.state)) {
       errs.push("Endereço de entrega incompleto.");
@@ -414,7 +574,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return;
     }
     if (selectedItems.length === 0) {
-      alert("Selecione ao menos um item para comprar.");
+      setErrorMessage("Selecione ao menos um item para comprar.");
+      setShowValidationAlert(true);
       return;
     }
     if (!currentUser) { onRequireLogin(); return; }
@@ -451,7 +612,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       createdAt: new Date().toISOString(),
       carrier: `${selectedShipping?.company} (${selectedShipping?.name})`,
       estimatedDelivery: `${selectedShipping?.days} dias úteis`,
-      shippingAddress: address
+      shippingAddress: address,
+      customerEmail: payerEmail,
+      customerName: cardData.name || currentUser?.name || 'Cliente'
     };
 
     if (paymentMethod === PaymentMethod.MERCADO_PAGO) {
@@ -481,48 +644,51 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || ' ';
 
+          // 1.1 Capture Device ID for fraud prevention
+          let deviceId = '';
+          try {
+            if (mercadoPago) {
+              deviceId = mercadoPago.getIdentification().getDeviceId();
+              console.log('[MP] Device ID captured:', deviceId);
+            }
+          } catch (devErr) {
+            console.warn('[MP] Could not capture Device ID:', devErr);
+          }
+
           // 2. Persist order as PENDING first (database safety)
           console.log('[MP] Persisting order as PENDING before payment...');
           await onPlaceOrder(orderData, { silent: true });
 
-          // 3. Tokenize card (FRESH TOKEN right before payment)
+          // 3. Tokenize card via MP SDK createCardToken (custom checkout form method)
           console.log('[MP] Creating card token for order:', orderData.id);
           let cardTokenResponse;
           try {
-            // Parse expiry
-            let [expMonth, expYear] = cardData.expiry.split('/').map(s => s.trim());
-            if (!expMonth || !expYear) throw new Error("Validade do cartão inválida. Use MM/AA.");
-            if (expYear.length === 2) expYear = `20${expYear}`;
+            const expiryParts = cardData.expiry.split('/');
+            const expirationMonth = expiryParts[0]?.padStart(2, '0') || '';
+            const expirationYear = expiryParts[1] ? `20${expiryParts[1]}` : '';
 
-            const tokenData = {
+            cardTokenResponse = await mercadoPago.createCardToken({
               cardNumber: cardNumber,
               cardholderName: cardData.name,
-              cardExpirationMonth: expMonth,
-              cardExpirationYear: expYear,
+              cardExpirationMonth: expirationMonth,
+              cardExpirationYear: expirationYear,
               securityCode: cardData.cvv,
-              identification: {
-                type: 'CPF',
-                number: cpf
-              }
-            };
-
-            cardTokenResponse = await mercadoPago.createCardToken(tokenData);
+              identificationType: 'CPF',
+              identificationNumber: cpf.replace(/\D/g, '')
+            });
 
             if (!cardTokenResponse || !cardTokenResponse.id) {
               console.error('[MP] No token ID in response:', cardTokenResponse);
-              throw new Error('Não foi possível gerar a autorização do cartão. Verifique os dados digitados.');
+              throw new Error('Não foi possível gerar a autorização do cartão. Verifique os dados e tente novamente.');
             }
 
             console.log('[MP] Card token created successfully:', cardTokenResponse.id);
-            // Small delay to ensure MP Sandbox settles token
             await new Promise(resolve => setTimeout(resolve, 500));
           } catch (mpErr: any) {
             console.error('[MP] SDK Token Error:', mpErr);
-            if (Array.isArray(mpErr)) {
-              const messages = mpErr.map((e: any) => e.message || e.code).join(', ');
-              throw new Error(`Validação do Cartão: ${messages}`);
-            }
-            throw new Error(`Erro no Mercado Pago: ${mpErr.message || 'Falha na comunicação com a operadora'}`);
+            const firstError = Array.isArray(mpErr) ? mpErr[0] : mpErr;
+            const errorMsg = firstError.message || firstError.cause?.[0]?.description || firstError.code || 'Falha na validação do cartão';
+            throw new Error(`Erro na validação do cartão: ${errorMsg}. Verifique os dados preenchidos.`);
           }
 
           // 4. Process payment with the Edge Function
@@ -539,13 +705,22 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             currentUser.email,
             total,
             `Pagamento Pedido #${orderId}`,
-            1,
+            installments,
             'CPF',
-            address.cpf || '',
+            cpf,
             orderId,
             firstName,
             lastName,
-            attemptId
+            attemptId,
+            deviceId,
+            selectedItems.map(item => ({
+              id: item.id,
+              title: item.name,
+              quantity: item.quantity,
+              unit_price: item.price,
+              category_id: 'others', // Default category
+              description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
+            }))
           );
 
           console.log('[MP] Payment result:', paymentResult);
@@ -572,21 +747,34 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             // 3. Finalize UI via prop (Clear and Navigate)
             if (onCheckoutSuccess) {
               onCheckoutSuccess();
-              alert("✓ Pedido realizado e pagamento aprovado!");
+              setSuccessMessage("✓ Pedido realizado e pagamento aprovado!");
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }
           } else if (paymentResult.status === 'pending' || paymentResult.status === 'in_process') {
             if (onCheckoutSuccess) {
               onCheckoutSuccess();
-              alert('⏳ Pagamento em análise. Você será notificado quando for aprovado.');
+              setSuccessMessage('⏳ Pagamento em análise. Você será notificado quando for aprovado.');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            } else {
+              window.location.href = '/dashboard?payment=pending';
             }
           } else {
             const friendlyMsg = getFriendlyErrorMessage(paymentResult.status_detail);
-            alert(`❌ ${friendlyMsg}`);
+            setErrorMessage(`❌ ${friendlyMsg}. Seu pedido foi registrado, você pode tentar pagar novamente no seu perfil.`);
+            setShowValidationAlert(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (onCheckoutSuccess) {
+              onCheckoutSuccess();
+            } else {
+              window.location.href = '/dashboard?payment=failed';
+            }
             releaseLock();
           }
         } catch (err: any) {
           console.error('[MP] Major process error:', err);
-          alert(err.message || 'Erro inesperado ao processar pagamento.');
+          setErrorMessage(err.message || 'Erro inesperado ao processar pagamento.');
+          setShowValidationAlert(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           sessionStorage.removeItem(`onbio_pay_lock_global`);
           releaseLock();
         }
@@ -617,7 +805,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             cpf,
             orderData.id,
             firstName,
-            lastName
+            lastName,
+            undefined, // no attemptId
+            undefined, // no deviceId for PIX usually needed but good to have
+            selectedItems.map(item => ({
+              id: item.id,
+              title: item.name,
+              quantity: item.quantity,
+              unit_price: item.price,
+              category_id: 'others',
+              description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
+            }))
           );
 
           console.log('[MP PIX] Result:', paymentResult);
@@ -628,13 +826,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               payload: qr_code,
               qrCodeUrl: `data:image/png;base64,${qr_code_base64}`
             });
+            // Esvaia o carrinho localmente mas NÃO redireciona no PIX
+            if (onCheckoutSuccess) onCheckoutSuccess(false);
             releaseLock();
           } else {
             throw new Error('QR Code não gerado pelo Mercado Pago');
           }
         } catch (err: any) {
           console.error('[MP PIX] Major process error:', err);
-          alert(err.message || 'Erro ao gerar Pix.');
+          setErrorMessage(err.message || 'Erro ao gerar Pix.');
+          setShowValidationAlert(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           sessionStorage.removeItem(`onbio_pay_lock_global`);
           releaseLock();
         }
@@ -649,7 +851,6 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }, 2000);
   };
 
-  const isCardPayment = paymentMethod === PaymentMethod.CARD || paymentMethod === PaymentMethod.MERCADO_PAGO;
 
   // Helper function to identify payment method from card BIN
   const getPaymentMethodId = async (bin: string): Promise<string> => {
@@ -728,6 +929,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             </ul>
           </div>
           <button onClick={() => setShowValidationAlert(false)} className="text-red-300 hover:text-red-500"><X size={20} /></button>
+        </div>
+      )}
+      {(errorMessage || successMessage || shippingError) && (
+        <div className="mb-8 space-y-3">
+          {errorMessage && <Alert type="error" message={errorMessage} />}
+          {successMessage && <Alert type="success" message={successMessage} />}
+          {shippingError && <Alert type="warning" message={shippingError} />}
         </div>
       )}
 
@@ -849,12 +1057,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                       placeholder="00000-000"
                       value={address.zipCode}
                       onChange={e => setAddress({ ...address, zipCode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
-                      className="flex-1 bg-slate-50 border border-slate-100 px-4 py-2.5 font-black text-slate-900 rounded-xl outline-none focus:border-[#002b5c] transition-all text-sm"
+                      className="flex-1 bg-slate-50 border border-slate-100 px-3 py-1.5 font-black text-slate-900 rounded-lg outline-none focus:border-[#002b5c] transition-all text-xs"
                     />
                     <button
                       onClick={handleCalculateShipping}
                       disabled={isSearching || cart.length === 0}
-                      className="bg-[#002b5c] text-white px-5 rounded-xl font-black text-[10px] uppercase tracking-widest hover:brightness-110 transition-all flex items-center justify-center gap-2 shadow-sm min-w-[110px] disabled:opacity-50 h-10"
+                      className="bg-[#002b5c] text-white px-4 rounded-lg font-black text-[10px] uppercase tracking-widest hover:brightness-110 transition-all flex items-center justify-center gap-2 shadow-sm min-w-[100px] disabled:opacity-50 h-9"
                     >
                       {isSearching ? <Loader2 className="animate-spin" size={14} /> : 'CALCULAR'}
                     </button>
@@ -887,28 +1095,28 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-2 animate-in slide-in-from-top-2">
                   <div className="md:col-span-9 space-y-1">
                     <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Rua / Logradouro</label>
-                    <input value={address.street} onChange={e => setAddress({ ...address, street: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-lg font-bold text-xs" />
+                    <input value={address.street} onChange={e => setAddress({ ...address, street: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
                   </div>
                   <div className="md:col-span-3 space-y-1">
                     <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Número</label>
-                    <input value={address.number} onChange={e => setAddress({ ...address, number: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-lg font-bold text-xs" />
+                    <input value={address.number} onChange={e => setAddress({ ...address, number: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
                   </div>
                   <div className="md:col-span-12 space-y-1">
                     <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Complemento (Opcional)</label>
-                    <input value={address.complement} onChange={e => setAddress({ ...address, complement: e.target.value })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-lg font-bold text-xs" />
+                    <input value={address.complement} onChange={e => setAddress({ ...address, complement: e.target.value })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
                   </div>
                   <div className="md:col-span-12 grid grid-cols-1 md:grid-cols-12 gap-2">
                     <div className="md:col-span-5 space-y-1">
                       <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Bairro</label>
-                      <input value={address.neighborhood} onChange={e => setAddress({ ...address, neighborhood: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-lg font-bold text-xs" />
+                      <input value={address.neighborhood} onChange={e => setAddress({ ...address, neighborhood: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
                     </div>
                     <div className="md:col-span-5 space-y-1">
                       <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Cidade</label>
-                      <input value={address.city} onChange={e => setAddress({ ...address, city: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-lg font-bold text-xs" />
+                      <input value={address.city} onChange={e => setAddress({ ...address, city: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
                     </div>
                     <div className="md:col-span-2 space-y-1">
                       <label className="text-[8px] font-black uppercase text-slate-400 ml-1">UF</label>
-                      <input maxLength={2} value={address.state} onChange={e => setAddress({ ...address, state: e.target.value.toUpperCase() })} className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-lg font-black text-center text-xs" />
+                      <input maxLength={2} value={address.state} onChange={e => setAddress({ ...address, state: e.target.value.toUpperCase() })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-black text-center text-xs" />
                     </div>
                   </div>
                 </div>
@@ -917,21 +1125,21 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               {/* CPF e Email automatizados do cadastro */}
 
               {shippingOptions.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 animate-in fade-in">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-4 animate-in fade-in">
                   {shippingOptions.map((opt) => (
                     <button
                       key={opt.id}
                       onClick={() => setSelectedShipping(opt)}
-                      className={`flex items-center justify-between p-6 rounded-[2rem] border-2 transition-all group ${selectedShipping?.id === opt.id ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
+                      className={`flex items-center justify-between p-3.5 rounded-xl border-2 transition-all group ${selectedShipping?.id === opt.id ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
                     >
                       <div className="text-left">
-                        <p className="text-[11px] font-black text-slate-900 uppercase tracking-widest">{opt.company} {opt.name}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <Clock size={10} className="text-slate-400" />
-                          <p className="text-[10px] font-bold text-slate-400 italic">Chega em {opt.days} dias úteis</p>
+                        <p className="text-[10px] font-black text-slate-900 uppercase tracking-widest leading-tight">{opt.company} {opt.name}</p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <Clock size={8} className="text-slate-400" />
+                          <p className="text-[9px] font-bold text-slate-400 italic">Chega em {opt.days} dias úteis</p>
                         </div>
                       </div>
-                      <span className="text-lg font-black text-[#002b5c] italic">R$ {formatCurrency(opt.price)}</span>
+                      <span className="text-base font-black text-[#002b5c] italic">R$ {formatCurrency(opt.price)}</span>
                     </button>
                   ))}
                 </div>
@@ -939,128 +1147,159 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <div className="flex items-center gap-2 text-[#002b5c]">
-              <ShieldCheck size={20} />
-              <h3 className="text-base font-black italic uppercase">Pagamento</h3>
-            </div>
+          {selectedShipping || pixData ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-4">
+              <div className="flex items-center gap-2 text-[#002b5c]">
+                <ShieldCheck size={20} />
+                <h3 className="text-base font-black italic uppercase">Pagamento</h3>
+              </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
-                { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
-              ].map((m) => (
-                <button
-                  key={m.type}
-                  onClick={() => {
-                    setPaymentMethod(m.type as any);
-                    if (showValidationAlert) setShowValidationAlert(false);
-                  }}
-                  className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
-                >
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
-                  <div>
-                    <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none">{m.label}</p>
-                    <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none">{m.sub}</p>
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
+                  { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
+                ].map((m) => (
+                  <button
+                    key={m.type}
+                    onClick={() => {
+                      setPaymentMethod(m.type as any);
+                      if (showValidationAlert) setShowValidationAlert(false);
+                    }}
+                    className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
+                  >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
+                    <div>
+                      <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none">{m.label}</p>
+                      <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none">{m.sub}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {isCardPayment && (
+                <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
+                  <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+                    <CardIcon className="text-[#002b5c]" size={16} />
+                    <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Cartão</p>
                   </div>
-                </button>
-              ))}
-            </div>
-
-            {isCardPayment && (
-              <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
-                <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-                  <CardIcon className="text-[#002b5c]" size={16} />
-                  <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Cartão</p>
-                </div>
-                <div className="md:col-span-2 space-y-2">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Cartão para Pagamento</label>
-                    <select
-                      value={selectedCardId}
-                      onChange={e => {
-                        setSelectedCardId(e.target.value);
-                        if (e.target.value !== 'new') {
-                          const card = savedCards.find(c => c.id === e.target.value);
-                          if (card) {
-                            setCardData({
-                              number: '**** **** **** ' + card.lastFour,
-                              name: card.holderName,
-                              expiry: card.expiry,
-                              cvv: ''
-                            });
+                  <div className="md:col-span-2 space-y-2">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Cartão para Pagamento</label>
+                      <select
+                        value={selectedCardId}
+                        onChange={e => {
+                          setSelectedCardId(e.target.value);
+                          if (e.target.value !== 'new') {
+                            const card = savedCards.find(c => c.id === e.target.value);
+                            if (card) {
+                              setCardData({
+                                number: '**** **** **** ' + card.lastFour,
+                                name: card.holderName,
+                                expiry: card.expiry,
+                                cvv: ''
+                              });
+                            }
+                          } else {
+                            setCardData({ number: '', name: '', expiry: '', cvv: '' });
                           }
-                        } else {
-                          setCardData({ number: '', name: '', expiry: '', cvv: '' });
-                        }
-                      }}
-                      className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                    >
-                      <option value="new">Novo cartão</option>
-                      {savedCards.map(c => (
-                        <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
-                      ))}
-                    </select>
-                  </div>
+                        }}
+                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                      >
+                        <option value="new">Novo cartão</option>
+                        {savedCards.map(c => (
+                          <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
+                        ))}
+                      </select>
+                    </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 animate-in slide-in-from-top-2">
                     {selectedCardId === 'new' && (
-                      <div className="md:col-span-2 space-y-1">
-                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Número do Cartão</label>
-                        <input
-                          placeholder="0000 0000 0000 0000"
-                          value={cardData.number}
-                          onChange={e => setCardData({ ...cardData, number: e.target.value.replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ') })}
-                          className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] tracking-widest outline-none focus:border-[#002b5c] transition-all text-xs"
-                        />
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 animate-in slide-in-from-top-2">
+                        <div className="md:col-span-2 space-y-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Número do Cartão</label>
+                          <input
+                            placeholder="0000 0000 0000 0000"
+                            value={cardData.number}
+                            onChange={e => {
+                              const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
+                              const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
+                              setCardData({ ...cardData, number: formatted });
+                            }}
+                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs tracking-widest"
+                            inputMode="numeric"
+                            maxLength={19}
+                          />
+                        </div>
+
+                        <div className="md:col-span-2 space-y-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome no Cartão</label>
+                          <input
+                            placeholder="Como impresso no cartão"
+                            value={cardData.name}
+                            onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })}
+                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 md:col-span-2">
+                          <div className="space-y-1">
+                            <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Validade</label>
+                            <input
+                              placeholder="MM/AA"
+                              value={cardData.expiry}
+                              onChange={e => {
+                                const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                const formatted = raw.length > 2 ? raw.slice(0, 2) + '/' + raw.slice(2) : raw;
+                                setCardData({ ...cardData, expiry: formatted });
+                              }}
+                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                              inputMode="numeric"
+                              maxLength={5}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV</label>
+                            <input
+                              placeholder="000"
+                              value={cardData.cvv}
+                              onChange={e => setCardData({ ...cardData, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                              inputMode="numeric"
+                              maxLength={4}
+                              type="password"
+                            />
+                          </div>
+                        </div>
                       </div>
                     )}
-
-                    <div className="md:col-span-2 space-y-1">
-                      <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome no Cartão</label>
-                      <input
-                        placeholder="Como impresso no cartão"
-                        value={cardData.name}
-                        onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })}
-                        className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Validade</label>
-                        <input
-                          placeholder="MM/AA"
-                          value={cardData.expiry}
-                          onChange={e => setCardData({ ...cardData, expiry: e.target.value })}
-                          className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-center outline-none focus:border-[#002b5c] transition-all text-xs"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV</label>
-                        <input
-                          placeholder="000"
-                          value={cardData.cvv}
-                          maxLength={3}
-                          onChange={e => setCardData({ ...cardData, cvv: e.target.value.replace(/\D/g, '') })}
-                          className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-center outline-none focus:border-[#002b5c] transition-all text-xs"
-                        />
-                      </div>
-                    </div>
 
                     <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Parcelas</label>
                       <select
                         value={installments}
                         onChange={e => setInstallments(Number(e.target.value))}
-                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-sm"
+                        disabled={isFetchingInstallments}
+                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-sm disabled:opacity-50"
                       >
-                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
-                          <option key={i} value={i}>
-                            {i}x de R$ {formatCurrency(total / i)} {i === 1 ? '(à vista)' : ''}
-                          </option>
-                        ))}
+                        {installmentOptions.length > 0 ? (
+                          installmentOptions.map(opt => (
+                            <option key={opt.installments} value={opt.installments}>
+                              {opt.recommended_message}
+                            </option>
+                          ))
+                        ) : (
+                          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
+                            <option key={i} value={i}>
+                              {i}x de R$ {formatCurrency(total / i)} {i === 1 ? '(à vista)' : ''}
+                            </option>
+                          ))
+                        )}
                       </select>
+                      {isFetchingInstallments && (
+                        <div className="flex items-center gap-2 mt-1 ml-1">
+                          <Loader2 size={10} className="animate-spin text-blue-500" />
+                          <span className="text-[8px] font-bold text-slate-400 uppercase italic">Calculando taxas...</span>
+                        </div>
+                      )}
                     </div>
 
                     {selectedCardId === 'new' && currentUser && (
@@ -1087,29 +1326,50 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
-            )}
+              )}
 
-            {paymentMethod === PaymentMethod.PIX && pixData && (
-              <div className="bg-slate-50/50 border border-slate-100 p-10 rounded-[2.5rem] space-y-8 animate-in zoom-in-95">
-                <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                  <Zap className="text-[#002b5c]" size={20} />
-                  <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Pagar com Pix</p>
+              {paymentMethod === PaymentMethod.PIX && (
+                <div className="bg-slate-50/50 border border-slate-100 p-10 rounded-[2.5rem] space-y-8 animate-in zoom-in-95">
+                  <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+                    <Zap className="text-[#002b5c]" size={20} />
+                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Pagar com Pix</p>
+                  </div>
+                  {pixData ? (
+                    <div className="flex flex-col items-center justify-center gap-6">
+                      <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-48 h-48 border border-slate-200 rounded-xl p-2" />
+                      <p className="text-sm font-black text-slate-700 text-center">Escaneie o QR Code acima com o aplicativo do seu banco.</p>
+                      <button
+                        onClick={() => { navigator.clipboard.writeText(pixData.payload); setSuccessMessage('Código Pix copiado!'); }}
+                        className="flex items-center gap-2 bg-[#002b5c] text-white px-6 py-3 rounded-xl font-black text-[11px] uppercase tracking-widest hover:brightness-110 transition-all"
+                      >
+                        <Copy size={16} /> COPIAR CÓDIGO PIX
+                      </button>
+                      <p className="text-xs text-slate-500 text-center">O pedido será confirmado automaticamente após a identificação do pagamento.</p>
+                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Este código expira em 60 minutos</p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-4 py-6">
+                      <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-[#002b5c] shadow-sm border border-slate-100">
+                        <Zap size={32} />
+                      </div>
+                      <p className="text-sm font-black text-slate-700 text-center">Pagamento instantâneo via Pix</p>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-center max-w-xs">Clique em "Confirmar Pedido" abaixo para gerar o QR Code de pagamento via Mercado Pago.</p>
+                    </div>
+                  )}
                 </div>
-                <div className="flex flex-col items-center justify-center gap-6">
-                  <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-48 h-48 border border-slate-200 rounded-xl p-2" />
-                  <p className="text-sm font-black text-slate-700 text-center">Escaneie o QR Code acima com o aplicativo do seu banco.</p>
-                  <button
-                    onClick={() => navigator.clipboard.writeText(pixData.payload)}
-                    className="flex items-center gap-2 bg-[#002b5c] text-white px-6 py-3 rounded-xl font-black text-[11px] uppercase tracking-widest hover:brightness-110 transition-all"
-                  >
-                    <Copy size={16} /> COPIAR CÓDIGO PIX
-                  </button>
-                  <p className="text-xs text-slate-500 text-center">O pedido será confirmado após a identificação do pagamento.</p>
-                </div>
+              )}
+            </div>
+          ) : (
+            <div className="bg-slate-50 border-2 border-dashed border-slate-200 p-12 rounded-[2rem] flex flex-col items-center justify-center text-center gap-4 group">
+              <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-slate-300 shadow-sm border border-slate-100 group-hover:text-blue-500 group-hover:border-blue-200 transition-all">
+                <Truck size={32} />
               </div>
-            )}
-          </div>
+              <div>
+                <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest">Aguardando Frete</h4>
+                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight mt-1">Calcule e selecione uma opção de entrega para liberar as formas de pagamento.</p>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-4">
@@ -1171,7 +1431,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             <div className="border-t border-white/10 pt-4 flex justify-between items-end">
               <div>
                 <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-0.5">Total a Pagar</p>
-                <p className="text-3xl font-black tracking-tighter italic text-white leading-none">R$ {formatCurrency(total)}</p>
+                <p className="text-3xl font-black tracking-tighter italic text-white leading-none">R$ {formatCurrency(totalWithInterest)}</p>
+                {totalWithInterest > total && (
+                  <p className="text-[8px] font-black text-blue-400 uppercase tracking-widest mt-1 italic">Incluindo taxas de parcelamento</p>
+                )}
               </div>
               {(affiliateSavings + discountAmount) > 0 && (
                 <div className="text-right">
@@ -1180,10 +1443,37 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 </div>
               )}
             </div>
+
+            {!currentUser && (
+              <div className="space-y-4 pt-4 border-t border-white/10 mb-4 bg-white/5 p-4 rounded-xl">
+                <ConsentCheckbox
+                  id="checkout-lgpd"
+                  checked={lgpdAccepted}
+                  onChange={setLgpdAccepted}
+                  required
+                  label={
+                    <span className="text-white/70">
+                      Li e concordo com os <button type="button" className="text-blue-400 hover:underline">Termos de Uso</button> e a <button type="button" className="text-blue-400 hover:underline">Política de Privacidade</button> da Onbio.
+                    </span>
+                  }
+                />
+                <ConsentCheckbox
+                  id="checkout-marketing"
+                  checked={marketingAccepted}
+                  onChange={setMarketingAccepted}
+                  label={
+                    <span className="text-white/70">
+                      Desejo receber novidades e ofertas exclusivas via e-mail.
+                    </span>
+                  }
+                />
+              </div>
+            )}
+
             <button
-              disabled={isProcessing || cart.length === 0}
+              disabled={isProcessing || cart.length === 0 || !lgpdAccepted || !selectedShipping}
               onClick={handleCheckout}
-              className={`w-full py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${validationErrors.length > 0 && !isProcessing
+              className={`w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${validationErrors.length > 0 && !isProcessing
                 ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
                 : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
                 }`}
@@ -1194,7 +1484,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             <button
               onClick={onBack}
               disabled={isProcessing}
-              className="w-full py-2.5 rounded-xl flex items-center justify-center gap-2 border border-blue-400/10 text-blue-400/60 hover:bg-blue-400/5 transition-all text-[9px] font-black uppercase tracking-widest"
+              className="w-full py-2 rounded-lg flex items-center justify-center gap-2 border border-blue-400/10 text-blue-400/60 hover:bg-blue-400/5 transition-all text-[9px] font-black uppercase tracking-widest"
             >
               <ShoppingBag size={12} /> continuar comprando
             </button>

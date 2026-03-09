@@ -36,11 +36,11 @@ export async function compressImage(source: File | string, maxWidth = 1200, qual
                         if (blob) resolve(blob);
                         else reject(new Error('Canvas toBlob failed'));
                     },
-                    'image/jpeg',
+                    'image/webp',
                     quality
                 );
             } else {
-                const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
+                const compressedBase64 = canvas.toDataURL('image/webp', quality);
                 resolve(compressedBase64);
             }
         };

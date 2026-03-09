@@ -193,7 +193,7 @@ const Navbar: React.FC<NavbarProps> = ({
                 <div className="flex items-center gap-3">
                   <button
                     onClick={handleProfileClick}
-                    className="text-sm font-black text-[#002b5c] hover:underline underline-offset-4 hidden sm:block decoration-2 transition-all"
+                    className="text-sm font-black text-[#002b5c] hover:underline underline-offset-4 decoration-2 transition-all truncate max-w-[100px] sm:max-w-none"
                   >
                     {currentUser.name.split(' ')[0]}
                   </button>

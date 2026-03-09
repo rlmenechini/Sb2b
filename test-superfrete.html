@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>SuperFrete Token Diagnostic</title>
+</head>
+
+<body style="font-family:monospace;padding:20px;background:#111;color:#0f0">
+    <h2>🔧 SuperFrete Token Diagnostic</h2>
+    <button id="btn" onclick="runTest()"
+        style="padding:15px 30px;font-size:18px;cursor:pointer;background:#0f0;color:#111;border:none;border-radius:8px;font-weight:bold">▶
+        RODAR DIAGNÓSTICO</button>
+    <pre id="output"
+        style="margin-top:20px;white-space:pre-wrap;font-size:14px;background:#222;padding:20px;border-radius:8px">Clique no botão para iniciar...</pre>
+    <script>
+        async function runTest() {
+            const out = document.getElementById('output');
+            const btn = document.getElementById('btn');
+            btn.disabled = true;
+            btn.textContent = '⏳ Testando...';
+            out.textContent = 'Conectando ao servidor...\n';
+
+            try {
+                // Get token from Supabase
+                const SUPABASE_URL = 'https://kvidtdqphevzxbpbkadq.supabase.co';
+                const ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt2aWR0ZHFwaGV2enhicGJrYWRxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Mzk4OTEyMTcsImV4cCI6MjA1NTQ2NzIxN30.ZYJNNiPeMFUE6jnDf2ockL7OQY1KIiMd13rCRpdEahQ';
+
+                out.textContent += 'Buscando token do banco...\n';
+                const dbRes = await fetch(`${SUPABASE_URL}/rest/v1/logistics_config?select=super_frete_token&limit=1`, {
+                    headers: { 'apikey': ANON_KEY, 'Authorization': `Bearer ${ANON_KEY}` }
+                });
+                const dbData = await dbRes.json();
+                const token = dbData?.[0]?.super_frete_token;
+
+                if (!token) {
+                    out.textContent += '❌ ERRO: Token não encontrado no banco!\n';
+                    btn.disabled = false;
+                    btn.textContent = '▶ RODAR DIAGNÓSTICO';
+                    return;
+                }
+
+                out.textContent += `✅ Token encontrado (${token.length} chars): ${token.substring(0, 20)}...${token.substring(token.length - 10)}\n\n`;
+                out.textContent += 'Enviando diagnóstico para Edge Function...\n\n';
+
+                const res = await fetch(`${SUPABASE_URL}/functions/v1/calculate-shipping`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'apikey': ANON_KEY },
+                    body: JSON.stringify({ action: 'diagnose', token })
+                });
+
+                const data = await res.json();
+                out.textContent += '========= RESULTADOS =========\n\n';
+
+                for (const [key, val] of Object.entries(data)) {
+                    const v = val;
+                    const statusIcon = v.status === 200 ? '✅' : '❌';
+                    out.textContent += `${statusIcon} ${key}: Status ${v.status || 'ERRO'}\n`;
+                    out.textContent += `   Response: ${v.response || v.error || 'N/A'}\n\n`;
+                }
+            } catch (e) {
+                out.textContent += `❌ ERRO: ${e.message}\n`;
+            }
+
+            btn.disabled = false;
+            btn.textContent = '▶ RODAR DIAGNÓSTICO';
+        }
+    </script>
+</body>
+
+</html>

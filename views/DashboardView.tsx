@@ -1,6 +1,6 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
-import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest } from '../types';
+import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod } from '../types';
 // Added ArrowRight to imports to fix "Cannot find name" error on line 349
 import {
   TrendingUp, DollarSign, ExternalLink, ArrowUpRight, BarChart3,
@@ -9,11 +9,14 @@ import {
   Calendar, Mail, Users, ChevronRight, Hash, ReceiptText,
   Search, Filter, ArrowDownRight, Tag, BarChart as BarChartIcon, Info, Save, X, Edit,
   TrendingDown, Check, UserPlus, Phone, Briefcase, Link2, Copy, AlertCircle, Banknote, Wallet,
-  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2
+  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2, Truck, Box, Zap, QrCode, Receipt, Globe, ChevronDown, Lock
 } from 'lucide-react';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList
 } from 'recharts';
+import { syncTrackingInfo } from '../src/services/superfrete';
+import { getSavedCards, saveCard } from '../src/services/payment';
+import { Alert } from '../components/Alert';
 
 interface DashboardViewProps {
   user: User;
@@ -28,13 +31,20 @@ interface DashboardViewProps {
   tiers?: CommissionTier[];
   rules?: any;
   onDeleteUser?: (userId: string) => void;
+  products?: any[]; // productsWithDiscounts
+  onUpdateOrder: (id: string, updates: Partial<Order>) => void;
+  logisticsConfig?: LogisticsConfig;
+  paymentConfig?: PaymentConfig;
+  onSubmitTestimonial?: (t: any) => Promise<void>;
+  onGoToStore?: () => void;
 }
 
 const DashboardView: React.FC<DashboardViewProps> = ({
   user, orders, commissions, allUsers, onUpdateProfile, onRequestAffiliate,
-  onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser
+  onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser,
+  products = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'profile' | 'team' | 'withdrawals'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals'>('overview');
   const [searchTerm, setSearchTerm] = useState('');
   const [salesStatusFilter, setSalesStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'AVAILABLE'>('ALL');
   const [salesDateFilter, setSalesDateFilter] = useState<string>('');
@@ -48,20 +58,140 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [isEditingGoal, setIsEditingGoal] = useState(false);
   const [tempGoal, setTempGoal] = useState(user.teamGoal?.toString() || '0');
 
+  // Filtros de Período (Mês e Ano)
+  const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
+  const [filterYear, setFilterYear] = useState(new Date().getFullYear());
+
+  const months = [
+    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+  ];
+
+  const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
+
   // Estados para Adicionar Afiliado
   const [showAddAffiliateModal, setShowAddAffiliateModal] = useState(false);
   const [affiliateFormTab, setAffiliateFormTab] = useState<'ident' | 'address' | 'bank'>('ident');
   const [affiliateForm, setAffiliateForm] = useState<Partial<User>>({
-    name: '', email: '', cpf: '', rg: '', phone: '', birthDate: '', gender: '',
+    name: '', email: '', cpf: '', phone: '', birthDate: '', gender: '',
     address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' },
     bankAccount: { bankName: '', agency: '', account: '', pixKey: '' }
   });
+
+  // --- Estados de Compras Pessoais ---
+  const [isSyncing, setIsSyncing] = useState<string | null>(null);
+  const [isPaying, setIsPaying] = useState<string | null>(null);
+  const [showPaymentSelector, setShowPaymentSelector] = useState<string | null>(null);
+  const [tempPaymentMethod, setTempPaymentMethod] = useState<PaymentMethod | null>(null);
+
+  const [savedCards, setSavedCards] = useState<UserCard[]>([]);
+  const [selectedCardId, setSelectedCardId] = useState<string>('new');
+  const [cardData, setCardData] = useState({ number: '', name: user.name || '', expiry: '', cvv: '' });
+  const [shouldSaveCard, setShouldSaveCard] = useState(false);
+  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string } | null>(null);
+  const [installments, setInstallments] = useState(1);
+  const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
+  const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
+
+  // Estados para Avaliação de Depoimento
+  const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [rating, setRating] = useState(5);
+  const [reviewContent, setReviewContent] = useState('');
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchInstallments = async () => {
+      const order = orders.find(o => o.id === showPaymentSelector);
+      if (!order || tempPaymentMethod !== PaymentMethod.MERCADO_PAGO) {
+        setInstallmentOptions([]);
+        return;
+      }
+
+      const bin = cardData.number.replace(/\s/g, '').slice(0, 6);
+      if (bin.length < 6) {
+        setInstallmentOptions([]);
+        return;
+      }
+
+      if (!(window as any).MercadoPago || !paymentConfig?.mercadopagoPublicKey) return;
+
+      setIsFetchingInstallments(true);
+      try {
+        const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey);
+        const results = await mp.getInstallments({
+          amount: order.total.toString(),
+          bin: bin,
+          paymentTypeId: 'credit_card'
+        });
+
+        if (results && results.length > 0 && results[0].payer_costs) {
+          setInstallmentOptions(results[0].payer_costs);
+        } else {
+          setInstallmentOptions([]);
+        }
+      } catch (err) {
+        console.error('[MP SDK Dashboard] Error fetching installments:', err);
+        setInstallmentOptions([]);
+      } finally {
+        setIsFetchingInstallments(false);
+      }
+    };
+
+    fetchInstallments();
+  }, [cardData.number, showPaymentSelector, tempPaymentMethod, paymentConfig?.mercadopagoPublicKey, orders]);
+  const processingRef = React.useRef(false);
+
+  useEffect(() => {
+    getSavedCards(user.id).then(setSavedCards);
+  }, [user.id]);
+
+  React.useEffect(() => {
+    let interval: NodeJS.Timeout;
+
+    if (pixData && showPaymentSelector) {
+      interval = setInterval(async () => {
+        try {
+          const { supabase } = await import('../src/lib/supabase');
+          const { data, error } = await supabase
+            .from('orders')
+            .select('status, payment_status')
+            .eq('id', showPaymentSelector)
+            .single();
+
+          if (!error && data && data.status === 'APPROVED') {
+            setSuccessMessage("Pagamento confirmado! O status do seu pedido foi atualizado.");
+            onUpdateOrder(showPaymentSelector, {
+              status: data.status,
+              paymentStatus: data.payment_status
+            });
+            setShowPaymentSelector(null);
+            setPixData(null);
+            setIsPaying(null);
+          }
+        } catch (err) {
+          console.error('[Polling] Error checking order status:', err);
+        }
+      }, 5000);
+    }
+
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [pixData, showPaymentSelector, onUpdateOrder]);
+
+  const releaseLock = () => {
+    (window as any).__onbio_checkout_lock = false;
+    processingRef.current = false;
+    setIsPaying(null);
+  };
 
   const MINIMUM_WITHDRAWAL = 100.00;
 
   // --- MÁSCARAS ---
   const maskCPF = (v: string) => v.replace(/\D/g, '').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 14);
-  const maskRG = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 12);
   const maskPhone = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 15);
   const maskCEP = (v: string) => v.replace(/\D/g, '').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 9);
   const maskDate = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1/$2').replace(/(\d{2})(\d)/, '$1/$2').slice(0, 10);
@@ -97,17 +227,29 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  const handleSaveProfile = () => {
-    onUpdateProfile(user.id, editForm);
-    setIsEditing(false);
-    alert('Perfil atualizado com sucesso!');
+  const handleSaveProfile = async () => {
+    try {
+      setSuccessMessage(null);
+      setErrorMessage(null);
+      await onUpdateProfile(user.id, editForm);
+      setIsEditing(false);
+      setSuccessMessage('Perfil atualizado com sucesso!');
+      setTimeout(() => setSuccessMessage(null), 5000);
+    } catch (err) {
+      setErrorMessage('Erro ao salvar perfil.');
+    }
   };
 
-  const handleSaveGoal = () => {
-    const goalValue = parseFloat(tempGoal);
-    onUpdateProfile(user.id, { teamGoal: isNaN(goalValue) ? 0 : goalValue });
-    setIsEditingGoal(false);
-    alert('Meta da equipe atualizada!');
+  const handleSaveGoal = async () => {
+    try {
+      const goalValue = parseFloat(tempGoal);
+      await onUpdateProfile(user.id, { teamGoal: isNaN(goalValue) ? 0 : goalValue });
+      setIsEditingGoal(false);
+      setSuccessMessage('Meta da equipe atualizada!');
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (err) {
+      setErrorMessage('Erro ao atualizar meta.');
+    }
   };
 
   const handleAddAffiliateSubmit = (e: React.FormEvent) => {
@@ -130,7 +272,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       bankAccount: { bankName: '', agency: '', account: '', pixKey: '' }
     });
     setAffiliateFormTab('ident');
-    alert('Solicitação de nova afiliação enviada para aprovação do administrador!');
+    setSuccessMessage('Solicitação de nova afiliação enviada!');
+    setTimeout(() => setSuccessMessage(null), 5000);
   };
 
   // Efeito para "Self-healing": se um gestor/afiliado não tem código, dispara uma atualização vazia
@@ -151,14 +294,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
     const pendingCommissions = myCommissions.filter(c => c.status === 'PENDING');
 
+    const myWithdrawals = withdrawalRequests.filter(w => w.userId === user.id);
+    const totalWithdrawn = myWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + w.amount, 0);
+    const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
+
     const availableCommissions = pendingCommissions.filter(c => new Date(c.releaseDate) <= today);
-    const availableBalance = availableCommissions.reduce((acc, c) => acc + c.amount, 0);
+    const rawAvailableBalance = availableCommissions.reduce((acc, c) => acc + c.amount, 0);
+
+    // O saldo disponível para NOVOS saques deve subtrair o que já foi sacado ou está em processamento
+    const availableBalance = Math.max(0, rawAvailableBalance - totalWithdrawn - totalWithdrawalPending);
 
     const actualPending = pendingCommissions.filter(c => new Date(c.releaseDate) > today).reduce((acc, c) => acc + c.amount, 0);
 
-    // Volume direto (vendas próprias do gestor) - MÊS ATUAL
-    const currentMonth = today.getMonth();
-    const currentYear = today.getFullYear();
+    // Volume direto (vendas próprias do gestor/afiliado) - PERÍODO FILTRADO
+    const currentMonth = filterMonth;
+    const currentYear = filterYear;
 
     const directOrderIds = new Set(myCommissions.filter(c => c.type === 'DIRECT').map(c => c.orderId));
     const totalSalesVolume = orders
@@ -176,17 +326,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     const teamTotalVolume = orders
       .filter(o => {
         const orderDate = new Date(o.createdAt);
+        // Inclui as vendas do próprio gestor + as vendas dos afiliados do time
         return o.affiliateId &&
-          teamMemberIds.has(o.affiliateId) &&
+          (o.affiliateId === user.id || teamMemberIds.has(o.affiliateId)) &&
           o.status === OrderStatus.APPROVED &&
           orderDate.getMonth() === currentMonth &&
           orderDate.getFullYear() === currentYear;
       })
       .reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
-
-    const myWithdrawals = withdrawalRequests.filter(w => w.userId === user.id);
-    const totalWithdrawn = myWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + w.amount, 0);
-    const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
 
     // Lógica de Tier e Progressão
     const sortedTiers = [...tiers].sort((a, b) => a.minSales - b.minSales);
@@ -215,7 +362,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     });
 
     orders
-      .filter(o => o.status === OrderStatus.APPROVED && (o.affiliateId === user.id || (teamMemberIds.has(o.affiliateId || ''))))
+      .filter(o => o.status === OrderStatus.APPROVED && (o.affiliateId === user.id || (o.affiliateId && teamMemberIds.has(o.affiliateId))))
       .forEach(o => {
         const orderDate = new Date(o.createdAt);
         const m = orderDate.getMonth();
@@ -238,16 +385,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       goalProgress,
       monthlySalesData
     };
-  }, [commissions, orders, tiers, user.id, user.teamGoal, team, withdrawalRequests]);
+  }, [commissions, orders, tiers, user.id, user.teamGoal, team, withdrawalRequests, filterMonth, filterYear]);
 
   const handleWithdrawalRequestInternal = () => {
     if (!user.bankAccount?.pixKey) {
-      alert('Configure sua chave PIX no perfil antes de solicitar o saque.');
+      setErrorMessage('Configure sua chave PIX no perfil antes de solicitar o saque.');
       setActiveSubTab('profile');
+      setTimeout(() => setErrorMessage(null), 5000);
       return;
     }
     if (stats.availableBalance < MINIMUM_WITHDRAWAL) {
-      alert(`O valor mínimo para saque é de R$ ${formatCurrency(MINIMUM_WITHDRAWAL)}. Seu saldo disponível: R$ ${formatCurrency(stats.availableBalance)}`);
+      setErrorMessage(`O valor mínimo para saque é de R$ ${formatCurrency(MINIMUM_WITHDRAWAL)}.`);
+      setTimeout(() => setErrorMessage(null), 5000);
       return;
     }
 
@@ -266,7 +415,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     setTimeout(() => {
       setIsProcessingWithdrawal(false);
       setShowWithdrawalModal(false);
-      alert('Solicitação de saque enviada com sucesso! Aguarde o processamento do administrador.');
+      setSuccessMessage('Solicitação de saque enviada com sucesso! Aguarde o processamento.');
+      setTimeout(() => setSuccessMessage(null), 5000);
     }, 1200);
   };
 
@@ -276,10 +426,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(referralLink);
-    alert('Link de indicação copiado para a área de transferência!');
+    setSuccessMessage('✓ Link de indicação copiado!');
+    setTimeout(() => setSuccessMessage(null), 3000);
   };
 
   const mySalesHistory = useMemo(() => {
+    const teamIds = new Set(team.map(m => m.id));
     return commissions
       .filter(c => c.userId === user.id)
       .map(comm => ({
@@ -300,21 +452,212 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
         return matchesClient && matchesStatus && matchesDate;
       });
-  }, [commissions, orders, allUsers, searchTerm, salesStatusFilter, salesDateFilter, user.id]);
+  }, [commissions, orders, allUsers, searchTerm, salesStatusFilter, salesDateFilter, user.id, user.role, team]);
 
   const directSalesHistory = useMemo(() => {
     return mySalesHistory.filter(item => item.commission.type === 'DIRECT');
   }, [mySalesHistory]);
 
-  // Função para calcular volume individual de um membro do time (Apenas aprovados)
+  // Volume individual de compras do próprio usuário
+  const myPurchases = useMemo(() => {
+    return orders.filter(o => o.customerId === user.id);
+  }, [orders, user.id]);
+
+  // Handlers de Pagamento e Rastreio (Reutilizados do CustomerDashboardView)
+  const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
+    if (mp) {
+      try {
+        const paymentMethods = await mp.getPaymentMethods({ bin });
+        if (paymentMethods?.results?.[0]) {
+          return paymentMethods.results[0].id;
+        }
+      } catch (err) {
+        console.warn('[MP Dashboard] Failed SDK detection:', err);
+      }
+    }
+    if (bin.startsWith('4')) return 'visa';
+    if (bin.startsWith('5')) return 'master';
+    if (bin.startsWith('37') || bin.startsWith('34')) return 'amex';
+    if (bin.startsWith('6')) return 'elo';
+    if (bin.startsWith('38') || bin.startsWith('36')) return 'diners';
+    return 'visa'; // default fallback
+  };
+
+  const handlePayOrder = async (order: Order, newMethod?: PaymentMethod) => {
+    if (isPaying || processingRef.current || (window as any).__onbio_checkout_lock) {
+      return;
+    }
+
+    const finalMethod = newMethod || order.paymentMethod;
+    processingRef.current = true;
+    (window as any).__onbio_checkout_lock = true;
+    setIsPaying(order.id);
+
+    try {
+      if (finalMethod === PaymentMethod.PIX) {
+        const { processDirectPayment } = await import('../src/services/mercadopago');
+        const nameParts = (user.name || 'Parceiro Onbio').trim().split(' ');
+        const firstName = nameParts[0];
+        const lastName = nameParts.slice(1).join(' ') || ' ';
+
+        const paymentResult = await processDirectPayment(
+          null, 'pix', user.email, order.total, `Pagamento Pedido #${order.id}`,
+          1, 'CPF', user.cpf || '', order.id, firstName, lastName
+        );
+
+        let isPixGenerated = false;
+        if (paymentResult?.point_of_interaction?.transaction_data) {
+          const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
+          setPixData({ payload: qr_code, qrCodeUrl: `data:image/png;base64,${qr_code_base64}` });
+          isPixGenerated = true;
+        } else {
+          throw new Error("Não foi possível gerar o QR Code do Pix.");
+        }
+
+        // Se gerou Pix, mantemos o seletor aberto para o QR aparecer
+        if (isPixGenerated) {
+          (window as any).__onbio_checkout_lock = false;
+          processingRef.current = false;
+          setIsPaying(null);
+          return;
+        }
+
+        releaseLock();
+        return;
+      }
+
+      if (finalMethod === PaymentMethod.MERCADO_PAGO) {
+        if (!cardData.number || !cardData.expiry || !cardData.cvv) throw new Error("Dados do cartão incompletos.");
+        const { processDirectPayment } = await import('../src/services/mercadopago');
+        if (!(window as any).MercadoPago) throw new Error("SDK do Mercado Pago não carregado.");
+
+        const mp = new (window as any).MercadoPago(paymentConfig?.mercadopagoPublicKey);
+        const sessionLock = sessionStorage.getItem(`onbio_pay_lock_${order.id}`);
+        if (sessionLock && Date.now() - Number(sessionLock) < 30000) throw new Error("Aguarde 30 segundos.");
+        sessionStorage.setItem(`onbio_pay_lock_${order.id}`, Date.now().toString());
+
+        let cardNumber = cardData.number.replace(/\s/g, '');
+        if (selectedCardId !== 'new') {
+          const savedCard = savedCards.find(c => c.id === selectedCardId);
+          if (savedCard) cardNumber = savedCard.cardNumber;
+        }
+
+        let [expMonth, expYear] = cardData.expiry.split('/').map(s => s.trim());
+        if (expYear.length === 2) expYear = `20${expYear}`;
+
+        const tokenData = {
+          cardNumber, cardholderName: cardData.name, cardExpirationMonth: expMonth,
+          cardExpirationYear: expYear, securityCode: cardData.cvv, identification: { type: 'CPF', number: user.cpf || '' }
+        };
+
+        if (!user.cpf) throw new Error("CPF necessário para cartão.");
+
+        const cardTokenResponse = await mp.createCardToken(tokenData);
+        if (!cardTokenResponse?.id) throw new Error('Erro ao gerar token do cartão.');
+
+        const paymentMethodId = await getPaymentMethodId(cardNumber.substring(0, 6), mp);
+        const nameParts = cardData.name.trim().split(' ');
+        const paymentResult = await processDirectPayment(
+          cardTokenResponse.id, paymentMethodId, user.email, order.total,
+          `Pagamento Pedido #${order.id}`, installments, 'CPF', user.cpf || '', order.id,
+          nameParts[0], nameParts.slice(1).join(' ') || ' ', `att_${Date.now()}`
+        );
+
+        if (paymentResult.status === 'approved') {
+          if (shouldSaveCard && selectedCardId === 'new') {
+            await saveCard({ userId: user.id, lastFour: cardNumber.slice(-4), brand: paymentMethodId, holderName: cardData.name, cardNumber: cardNumber });
+          }
+          setSuccessMessage("Pagamento aprovado!");
+          setTimeout(() => setSuccessMessage(null), 5000);
+          releaseLock();
+        } else {
+          setErrorMessage(`Pagamento recusado: ${paymentResult.status_detail || paymentResult.status}`);
+          releaseLock();
+        }
+        return;
+      }
+    } catch (err: any) {
+      console.error(err);
+      setErrorMessage(err.message || "Erro ao processar pagamento.");
+      sessionStorage.removeItem(`onbio_pay_lock_${order.id}`);
+      releaseLock();
+    } finally {
+      // Se gerou um PIX, não fecha o seletor para que o QR apareça imediatamente
+      // Verificamos tanto o estado global quanto se acabamos de setar
+      const isPixSuccess = tempPaymentMethod === PaymentMethod.PIX && pixData;
+      if (!isPixSuccess) {
+        setShowPaymentSelector(null);
+      }
+    }
+  };
+
+  const handleSyncTrackingInternal = async (order: Order) => {
+    if (!order.labelId) return;
+    try {
+      setIsSyncing(order.id);
+      const result = await syncTrackingInfo(order.labelId, logisticsConfig?.superFreteToken || '');
+      onUpdateOrder(order.id, { trackingHistory: result.history, trackingCode: result.tracking });
+      setSuccessMessage('Rastreio atualizado com sucesso!');
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (err) {
+      setErrorMessage('Erro ao atualizar rastreio.');
+    } finally {
+      setIsSyncing(null);
+    }
+  };
+
+  const handleReviewSubmitInternal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewOrder || !selectedProductId || !reviewContent.trim() || !onSubmitTestimonial) return;
+    setIsSubmittingReview(true);
+    try {
+      await onSubmitTestimonial({
+        id: `t_${Date.now()}`, name: user.name, role: 'Parceiro Onbio', content: reviewContent,
+        rating, avatar: '', status: 'PENDING', userId: user.id, productId: selectedProductId
+      });
+      setSuccessMessage('Obrigado pela sua avaliação! Ela será analisada pelo administrador.');
+      setReviewOrder(null);
+      setReviewContent('');
+      setTimeout(() => setSuccessMessage(null), 5000);
+    } catch (err) {
+      setErrorMessage('Erro ao enviar avaliação.');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
+
+  const getStatusInfoInternal = (status: OrderStatus) => {
+    switch (status) {
+      case OrderStatus.APPROVED: return { label: 'Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
+      case OrderStatus.PENDING: return { label: 'Pendente', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+      case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
+      default: return { label: 'Processando', icon: <Clock className="text-blue-500" size={18} />, color: 'text-blue-600' };
+    }
+  };
+
+  // Função para calcular volume individual de um membro do time (Apenas aprovados e do período selecionado)
   const getMemberVolume = (memberId: string) => {
     return orders
-      .filter(o => o.affiliateId === memberId && o.status === OrderStatus.APPROVED)
+      .filter(o => {
+        const orderDate = new Date(o.createdAt);
+        return o.affiliateId === memberId &&
+          o.status === OrderStatus.APPROVED &&
+          orderDate.getMonth() === filterMonth &&
+          orderDate.getFullYear() === filterYear;
+      })
       .reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
   };
 
   return (
     <div className="space-y-8 pb-20 animate-in fade-in">
+      {(successMessage || errorMessage) && (
+        <div className="fixed top-8 left-1/2 -translate-x-1/2 z-[150] w-full max-w-md px-4 pointer-events-none">
+          <div className="pointer-events-auto">
+            {successMessage && <Alert type="success" message={successMessage} />}
+            {errorMessage && <Alert type="error" message={errorMessage} />}
+          </div>
+        </div>
+      )}
       {/* Modal de Saque */}
       {showWithdrawalModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
@@ -333,7 +676,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100 space-y-4">
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Landmark size={14} /> Destino PIX</p>
               <p className="text-lg font-black text-[#002b5c] truncate">{user.bankAccount?.pixKey || 'Chave PIX não cadastrada'}</p>
-              <p className="text-xs font-bold text-slate-400">{user.bankAccount?.bankName}</p>
             </div>
             <div className="flex gap-4">
               <button onClick={() => setShowWithdrawalModal(false)} className="flex-1 py-4 text-slate-400 font-black uppercase text-[10px]">Cancelar</button>
@@ -398,10 +740,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       <input required value={affiliateForm.cpf} onChange={e => setAffiliateForm({ ...affiliateForm, cpf: maskCPF(e.target.value) })} maxLength={14} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">RG</label>
-                      <input value={affiliateForm.rg} onChange={e => setAffiliateForm({ ...affiliateForm, rg: maskRG(e.target.value) })} maxLength={12} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
-                    </div>
-                    <div className="space-y-2">
                       <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Data Nascimento</label>
                       <input type="date" value={affiliateForm.birthDate} onChange={e => setAffiliateForm({ ...affiliateForm, birthDate: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
@@ -427,8 +765,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         <input required maxLength={2} placeholder="UF" value={affiliateForm.address?.state} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, state: e.target.value.toUpperCase() } })} className="w-20 bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-black text-center outline-none" />
                       </div>
                     </div>
-                    <div className="col-span-2 grid grid-cols-3 gap-4">
-                      <div className="col-span-2 space-y-2">
+                    <div className="col-span-2 grid grid-cols-1 md:grid-cols-3 gap-8">
+                      <div className="md:col-span-2 space-y-2">
                         <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Logradouro *</label>
                         <input required value={affiliateForm.address?.street} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                       </div>
@@ -436,6 +774,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nº *</label>
                         <input required value={affiliateForm.address?.number} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, number: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                       </div>
+                    </div>
+                    <div className="col-span-2 space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Complemento</label>
+                      <input value={affiliateForm.address?.complement} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, complement: e.target.value } })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                   </div>
                 </div>
@@ -450,15 +792,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       <p className="text-xs text-slate-500 font-medium">Informações necessárias para o repasse de comissões.</p>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Instituição Bancária</label>
-                      <input value={affiliateForm.bankAccount?.bankName} onChange={e => setAffiliateForm({ ...affiliateForm, bankAccount: { ...affiliateForm.bankAccount!, bankName: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Chave PIX Principal *</label>
-                      <input required value={affiliateForm.bankAccount?.pixKey} onChange={e => setAffiliateForm({ ...affiliateForm, bankAccount: { ...affiliateForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none" />
-                    </div>
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Chave PIX Principal *</label>
+                    <input required value={affiliateForm.bankAccount?.pixKey} onChange={e => setAffiliateForm({ ...affiliateForm, bankAccount: { ...affiliateForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none" />
                   </div>
                 </div>
               )}
@@ -488,12 +824,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="text-slate-500 font-medium">Gestão de resultados Onbio.</p>
         </div>
         <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm overflow-x-auto scrollbar-hide">
-          {['overview', (user.role === UserRole.MANAGER ? 'direct-sales' : null), 'sales', 'withdrawals', (user.role === UserRole.MANAGER ? 'team' : null), 'profile'].filter(Boolean).map(tab => (
+          {['overview', (user.role === UserRole.MANAGER ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (user.role === UserRole.MANAGER ? 'team' : null), 'profile'].filter(Boolean).map(tab => (
             <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}>
               {tab === 'overview' && 'Início'}
               {tab === 'direct-sales' && 'Vendas Diretas'}
               {tab === 'sales' && (user.role === UserRole.MANAGER ? 'Comissões (Geral)' : 'Vendas')}
               {tab === 'withdrawals' && 'Meus Saques'}
+              {tab === 'purchases' && 'Minhas Compras'}
               {tab === 'team' && 'Sua Rede'}
               {tab === 'profile' && 'Perfil'}
             </button>
@@ -501,13 +838,54 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {/* Filtro Global de Período (Apenas para abas de performance) */}
+      {(activeSubTab === 'overview' || activeSubTab === 'team') && (
+        <div className="bg-white p-6 rounded-[2rem] border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4 animate-in fade-in duration-500">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center shadow-inner">
+              <Calendar size={20} />
+            </div>
+            <div>
+              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Período de Referência</h4>
+              <p className="text-xs font-bold text-[#002b5c] italic uppercase">{months[filterMonth]} {filterYear}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={filterMonth}
+              onChange={e => setFilterMonth(parseInt(e.target.value))}
+              className="bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer hover:bg-slate-100"
+            >
+              {months.map((m, i) => <option key={i} value={i}>{m}</option>)}
+            </select>
+            <select
+              value={filterYear}
+              onChange={e => setFilterYear(parseInt(e.target.value))}
+              className="bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer hover:bg-slate-100"
+            >
+              {years.map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+            {(filterMonth !== new Date().getMonth() || filterYear !== new Date().getFullYear()) && (
+              <button
+                onClick={() => { setFilterMonth(new Date().getMonth()); setFilterYear(new Date().getFullYear()); }}
+                className="p-2.5 text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                title="Resetar para mês atual"
+              >
+                <X size={18} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Conteúdo Início */}
       {activeSubTab === 'overview' && (
         <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
               <TrendingUp className="text-blue-600 mb-4" size={24} />
-              <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest">Seu Volume Direto (Mês Atual)</p>
+              <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest">Seu Volume Direto ({months[filterMonth].slice(0, 3)})</p>
               <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.totalSalesVolume)}</h3>
             </div>
             <div className="bg-[#002b5c] p-8 rounded-[2.5rem] text-white shadow-xl relative group overflow-hidden">
@@ -579,7 +957,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="h-[250px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={stats.monthlySalesData}>
+                  <BarChart data={stats.monthlySalesData} margin={{ top: 22, right: 4, left: 4, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                     <XAxis
                       dataKey="name"
@@ -609,6 +987,29 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       {stats.monthlySalesData.map((_entry: any, index: number) => (
                         <Cell key={`cell-${index}`} fill={index === stats.monthlySalesData.length - 1 ? '#002b5c' : '#5c56e9'} fillOpacity={index === stats.monthlySalesData.length - 1 ? 1 : 0.2 + (index * 0.15)} />
                       ))}
+                      <LabelList
+                        dataKey="value"
+                        position="top"
+                        content={({ x, y, width, value }: any) => {
+                          if (!value || value === 0) return null;
+                          const formatted = Number(value) >= 1000
+                            ? `R$${(Number(value) / 1000).toFixed(1)}k`
+                            : `R$${formatCurrency(Number(value))}`;
+                          return (
+                            <text
+                              x={Number(x) + Number(width) / 2}
+                              y={Number(y) - 6}
+                              textAnchor="middle"
+                              fontSize={9}
+                              fontWeight={900}
+                              fill="#002b5c"
+                              fontFamily="inherit"
+                            >
+                              {formatted}
+                            </text>
+                          );
+                        }}
+                      />
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
@@ -690,7 +1091,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
                       <p className="text-[9px] font-mono text-slate-400 mt-1">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
                     </td>
-                    <td className="px-8 py-5 font-black text-slate-700">R$ {formatCurrency(item.order?.total || 0)}</td>
+                    <td className="px-8 py-5 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
                     <td className="px-8 py-5 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
                     <td className="px-8 py-5">
                       <div className="flex items-center gap-2">
@@ -793,7 +1194,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         )}
                       </div>
                     </td>
-                    <td className="px-8 py-5 font-black text-slate-700">R$ {formatCurrency(item.order?.total || 0)}</td>
+                    <td className="px-8 py-5 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
                     <td className="px-8 py-5 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
                     <td className="px-8 py-5">
                       <div className="flex items-center gap-2">
@@ -830,7 +1231,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <div>
                 <div className="flex items-center gap-2 mb-4">
                   <Sparkles className="text-amber-500" size={20} />
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Nível de Carreira Atual</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{filterMonth === new Date().getMonth() && filterYear === new Date().getFullYear() ? 'Nível de Carreira Atual' : `Nível Alcançado (${months[filterMonth].slice(0, 3)})`}</p>
                 </div>
                 <h3 className="text-3xl font-black text-[#002b5c] tracking-tighter italic uppercase">{stats.currentTier?.name}</h3>
                 <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">
@@ -860,7 +1261,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
                   <Target className="text-[#002b5c]" size={20} />
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Meta de Vendas da Equipe (Mês Atual)</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Meta de Vendas da Equipe ({months[filterMonth]} {filterYear})</p>
                 </div>
                 {isEditingGoal ? (
                   <div className="flex items-center gap-2">
@@ -897,7 +1298,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="p-8 border-b border-slate-50 bg-slate-50/30 flex justify-between items-center">
               <div>
                 <h3 className="text-xl font-black text-slate-900 italic tracking-tight">Membros da Minha Rede</h3>
-                <p className="text-xs text-slate-400 font-medium">Acompanhe a performance individual dos seus afiliados (Vendas Aprovadas).</p>
+                <p className="text-xs text-slate-400 font-medium">Acompanhe a performance individual dos seus afiliados em {months[filterMonth]} {filterYear} (Vendas Aprovadas).</p>
               </div>
               <div className="flex items-center gap-3">
                 <button
@@ -917,7 +1318,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   <th className="px-8 py-5">Afiliado</th>
                   <th className="px-8 py-5">Código</th>
                   <th className="px-8 py-5">Ingresso</th>
-                  <th className="px-8 py-5 text-right">Volume Aprovado</th>
+                  <th className="px-8 py-5 text-right">Volume Aprovado ({months[filterMonth].slice(0, 3)})</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1035,13 +1436,301 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {/* Minhas Compras (Pessoal) */}
+      {activeSubTab === 'purchases' && (
+        <div className="grid grid-cols-1 gap-6 animate-in slide-in-from-bottom-4">
+          {myPurchases.length === 0 ? (
+            <div className="bg-white py-20 rounded-[2.5rem] border border-slate-200 text-center space-y-4 shadow-sm">
+              <ShoppingBag size={48} className="mx-auto text-slate-200" strokeWidth={1.5} />
+              <p className="text-sm font-black text-slate-400 uppercase tracking-[0.2em]">Nenhum pedido pessoal encontrado</p>
+              <button onClick={onGoToStore} className="bg-[#002b5c] text-white px-10 py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl hover:brightness-110 transition-all">Começar a Comprar</button>
+            </div>
+          ) : (
+            myPurchases.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((order) => {
+              const statusInfo = getStatusInfoInternal(order.status);
+              return (
+                <div key={order.id} className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-all group">
+                  <div className="p-8 md:p-10">
+                    <div className="flex flex-wrap items-center justify-between gap-6 mb-8 pb-8 border-b border-slate-50">
+                      <div className="flex items-center gap-5">
+                        <div className="w-14 h-14 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center shadow-inner border border-blue-100">
+                          <Package size={24} />
+                        </div>
+                        <div className="space-y-1">
+                          <h3 className="text-xl font-black text-slate-900 tracking-tighter italic uppercase leading-none">PEDIDO #{order.id.slice(-6).toUpperCase()}</h3>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{new Date(order.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <div className={`flex items-center gap-2 px-5 py-2 rounded-full border border-slate-100 ${statusInfo.color.replace('text-', 'bg-').replace('600', '50/30')}`}>
+                          {statusInfo.icon}
+                          <span className={`text-[10px] font-black uppercase tracking-widest ${statusInfo.color}`}>{statusInfo.label}</span>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[9px] font-black text-slate-300 uppercase leading-none mb-1">Total</p>
+                          <p className="text-2xl font-black text-[#002b5c] italic tracking-tighter leading-none">R$ {formatCurrency(order.total)}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                      <div className="lg:col-span-8 space-y-8">
+                        <div className="flex flex-wrap gap-3">
+                          {order.items.map((item, idx) => {
+                            const p = products.find(prod => prod.id === item.productId);
+                            return (
+                              <div key={idx} className="flex items-center gap-4 bg-slate-50/50 pr-6 rounded-2xl border border-slate-100/50 hover:bg-white hover:shadow-sm transition-all group/item">
+                                <img src={p?.images[0]} className="w-12 h-12 bg-white rounded-xl object-contain p-2 border border-slate-100 group-hover/item:scale-105 transition-transform" />
+                                <div className="min-w-0">
+                                  <p className="text-[11px] font-black text-slate-800 truncate mb-0.5">{p?.name}</p>
+                                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-tight">{item.quantity}x {item.selectedSize || 'PADRÃO'}</p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {(order.trackingCode || order.labelId) && (
+                          <div className="bg-slate-50 p-8 rounded-3xl border border-slate-100 space-y-6">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2 text-[#002b5c]">
+                                <Truck size={16} />
+                                <span className="text-[11px] font-black uppercase tracking-[0.2em]">Logística de Entrega</span>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <span className="text-[11px] font-black text-slate-600 bg-white px-4 py-2 rounded-xl border border-slate-100 shadow-sm">
+                                  {order.trackingCode || 'AGUARDANDO POSTAGEM'}
+                                </span>
+                                {order.labelId && (
+                                  <button onClick={() => handleSyncTrackingInternal(order)} disabled={isSyncing === order.id} className="p-2.5 bg-white border border-slate-200 text-slate-400 rounded-xl hover:text-blue-600 hover:border-blue-200 hover:shadow-sm transition-all">
+                                    {isSyncing === order.id ? <Clock className="animate-spin" size={14} /> : <Globe size={14} />}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {order.trackingHistory ? (
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {order.trackingHistory.slice(0, 2).map((event, idx) => (
+                                  <div key={idx} className="bg-white p-4 rounded-2xl border border-slate-100/50 flex gap-4">
+                                    <div className={`w-3 h-3 rounded-full mt-1 shrink-0 ${idx === 0 ? 'bg-blue-500 shadow-lg shadow-blue-100 ring-4 ring-blue-50' : 'bg-slate-300'}`} />
+                                    <div>
+                                      <p className="text-[10px] font-black uppercase text-slate-900 leading-none mb-1">{event.status}</p>
+                                      <p className="text-[9px] text-slate-400 font-medium leading-tight">{event.description}</p>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-4 py-2 opacity-50">
+                                <div className="w-3 h-3 rounded-full bg-slate-300" />
+                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Aguardando registro no transportador...</p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-50 pt-8 lg:pt-0 lg:pl-10 space-y-8">
+                        <div className="space-y-2">
+                          <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest flex items-center gap-2 mb-2"><MapPin size={12} /> ENDEREÇO DE ENTREGA</p>
+                          {order.shippingAddress ? (
+                            <div className="text-[12px] font-bold text-slate-600 leading-normal bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+                              <p className="truncate uppercase italic">{order.shippingAddress.street}, {order.shippingAddress.number}</p>
+                              <p className="text-slate-400">{order.shippingAddress.zipCode} • {order.shippingAddress.city}/{order.shippingAddress.state}</p>
+                            </div>
+                          ) : (
+                            <p className="text-[10px] italic text-slate-300 uppercase">Não informado pelo sistema</p>
+                          )}
+                        </div>
+
+                        <div className="bg-slate-50 p-6 rounded-3xl space-y-4">
+                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
+                            <span className="text-slate-400">PAGAMENTO</span>
+                            <span className="text-[#002b5c]">{order.paymentMethod}</span>
+                          </div>
+                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest border-t border-slate-200 pt-4">
+                            <span className="text-slate-400">FRETE</span>
+                            <span className="text-[#002b5c]">R$ {formatCurrency(order.shippingCost || 0)}</span>
+                          </div>
+                        </div>
+
+                        {order.status === OrderStatus.PENDING && (
+                          <div className="space-y-4 animate-in fade-in duration-500">
+                            {pixData && showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.PIX && (
+                              <div className="bg-blue-50 border border-blue-100 p-8 rounded-3xl flex flex-col items-center gap-5 shadow-inner">
+                                <img src={pixData.qrCodeUrl} alt="QR Pix" className="w-44 h-44 rounded-2xl shadow-xl border-4 border-white p-2 bg-white" />
+                                <button
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(pixData.payload);
+                                    setSuccessMessage("Código copiado!");
+                                    setTimeout(() => setSuccessMessage(null), 3000);
+                                  }}
+                                  className="flex items-center gap-2 text-[10px] font-black text-blue-600 uppercase tracking-widest hover:brightness-90 active:scale-95 transition-all"
+                                >
+                                  <Copy size={16} /> COPIAR CÓDIGO PIX
+                                </button>
+                                <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest animate-pulse mt-2">
+                                  Este código expira em 60 minutos
+                                </p>
+                              </div>
+                            )}
+
+                            {showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.MERCADO_PAGO && (
+                              <div className="bg-slate-50 border border-slate-200 p-6 rounded-3xl space-y-4">
+                                <select value={selectedCardId} onChange={e => setSelectedCardId(e.target.value)} className="w-full bg-white border border-slate-200 px-4 py-3 rounded-xl font-bold text-xs outline-none">
+                                  <option value="new">NOVO CARTÃO DE CRÉDITO</option>
+                                  {savedCards.map(c => <option key={c.id} value={c.id}>{c.brand.toUpperCase()} •••• {c.lastFour}</option>)}
+                                </select>
+                                <div className="space-y-3">
+                                  {selectedCardId === 'new' && (
+                                    <input placeholder="NÚMERO DO CARTÃO" value={cardData.number} onChange={e => setCardData({ ...cardData, number: e.target.value.replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ') })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
+                                  )}
+                                  <input placeholder="NOME NO CARTÃO" value={cardData.name} onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
+                                  <div className="grid grid-cols-2 gap-3">
+                                    <input placeholder="MM/AA" value={cardData.expiry} onChange={e => setCardData({ ...cardData, expiry: e.target.value })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
+                                    <input placeholder="CVV" value={cardData.cvv} maxLength={3} onChange={e => setCardData({ ...cardData, cvv: e.target.value })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {!showPaymentSelector || showPaymentSelector !== order.id ? (
+                              <button
+                                onClick={() => {
+                                  setShowPaymentSelector(order.id);
+                                  setTempPaymentMethod(order.paymentMethod);
+                                  if (order.paymentMethod === PaymentMethod.PIX) {
+                                    handlePayOrder(order, PaymentMethod.PIX);
+                                  }
+                                }}
+                                className="w-full bg-[#009ee3] text-white py-5 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-3"
+                              >
+                                <CreditCard size={18} /> PAGAR AGORA
+                              </button>
+                            ) : (
+                              <div className="space-y-3">
+                                <div className="flex gap-2">
+                                  {[
+                                    { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={14} />, label: 'CARTÃO' },
+                                    { type: PaymentMethod.PIX, icon: <Zap size={14} />, label: 'PIX' },
+                                  ].map((m) => (
+                                    <button key={m.type} onClick={() => { setTempPaymentMethod(m.type); setPixData(null); }} className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border-2 transition-all transition-all ${tempPaymentMethod === m.type ? 'border-[#002b5c] bg-blue-50 text-[#002b5c]' : 'border-slate-100 text-slate-400 hover:bg-slate-50'}`}>
+                                      {m.icon} <span className="text-[10px] font-black uppercase">{m.label}</span>
+                                    </button>
+                                  ))}
+                                </div>
+
+                                {tempPaymentMethod === PaymentMethod.MERCADO_PAGO && (
+                                  <div className="space-y-4 pt-4 border-t border-slate-100 animate-in fade-in slide-in-from-top-2">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                      <div className="space-y-1">
+                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Número do Cartão</label>
+                                        <input
+                                          value={cardData.number}
+                                          onChange={e => setCardData({ ...cardData, number: e.target.value })}
+                                          placeholder="0000 0000 0000 0000"
+                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
+                                        />
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Nome no Cartão</label>
+                                        <input
+                                          value={cardData.name}
+                                          onChange={e => setCardData({ ...cardData, name: e.target.value })}
+                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs uppercase"
+                                        />
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Validade (MM/AA)</label>
+                                        <input
+                                          value={cardData.expiry}
+                                          onChange={e => setCardData({ ...cardData, expiry: e.target.value })}
+                                          placeholder="MM/AA"
+                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
+                                        />
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">CVV</label>
+                                        <input
+                                          value={cardData.cvv}
+                                          onChange={e => setCardData({ ...cardData, cvv: e.target.value })}
+                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    {installmentOptions.length > 0 && (
+                                      <div className="space-y-1">
+                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Parcelas</label>
+                                        <select
+                                          value={installments}
+                                          onChange={(e) => setInstallments(Number(e.target.value))}
+                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
+                                        >
+                                          {installmentOptions.map((opt) => (
+                                            <option key={opt.installments} value={opt.installments}>
+                                              {opt.recommended_message}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    )}
+
+                                    {isFetchingInstallments && (
+                                      <div className="flex items-center gap-2 py-1">
+                                        <div className="w-3 h-3 border-2 border-[#002b5c] border-t-transparent rounded-full animate-spin"></div>
+                                        <span className="text-[8px] font-black uppercase text-slate-400">Buscando parcelas...</span>
+                                      </div>
+                                    )}
+
+                                    <div className="flex items-center gap-2 px-1">
+                                      <input
+                                        type="checkbox"
+                                        id="saveCardAdmin"
+                                        checked={shouldSaveCard}
+                                        onChange={e => setShouldSaveCard(e.target.checked)}
+                                      />
+                                      <label htmlFor="saveCardAdmin" className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Salvar para próximas compras</label>
+                                    </div>
+                                  </div>
+                                )}
+                                <button onClick={() => handlePayOrder(order, tempPaymentMethod || undefined)} disabled={isPaying === order.id} className="w-full bg-[#002b5c] text-white py-5 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-125 transition-all flex items-center justify-center gap-3">
+                                  {isPaying === order.id ? <Clock className="animate-spin" size={18} /> : (tempPaymentMethod === PaymentMethod.PIX ? 'GERAR CÓDIGO PIX' : 'FINALIZAR PAGAMENTO')}
+                                </button>
+                                <button onClick={() => setShowPaymentSelector(null)} className="w-full py-2 text-[9px] font-black text-slate-300 uppercase tracking-[0.3em] hover:text-slate-500">CANCELAR</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {order.status === OrderStatus.APPROVED && (
+                          <button onClick={() => { setReviewOrder(order); setSelectedProductId(order.items[0]?.productId || ''); }} className="w-full py-5 bg-amber-50 text-amber-600 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] border border-amber-100 hover:bg-amber-600 hover:text-white transition-all flex items-center justify-center gap-3 shadow-lg shadow-amber-900/5">
+                            <Star size={18} /> AVALIAR COMPRA
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
       {/* Perfil */}
       {activeSubTab === 'profile' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-in slide-in-from-bottom-4 duration-500">
           <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm text-center h-fit">
             <div className="w-24 h-24 bg-blue-50 text-[#002b5c] rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-inner"><UserIcon size={48} /></div>
             <h3 className="text-2xl font-black text-slate-900 tracking-tight italic uppercase">{user.name}</h3>
-            <p className="text-[10px] font-black uppercase tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">{user.role}</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">
+              {user.role === UserRole.ADMIN ? 'Administrador' :
+                user.role === UserRole.MANAGER ? 'Gestor' :
+                  user.role === UserRole.AFFILIATE ? 'Afiliado' :
+                    'Cliente'}
+            </p>
 
             <div className="mt-10 pt-10 border-t border-slate-100 text-left space-y-6">
               <div className="flex items-center gap-4">
@@ -1105,29 +1794,93 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="bg-[#050b1d] p-10 rounded-[2.5rem] text-white shadow-2xl space-y-10 border border-white/5 relative overflow-hidden">
               <Landmark className="absolute -right-10 -bottom-10 opacity-5" size={240} />
               <div className="flex items-center gap-3 border-b border-white/10 pb-6 text-blue-400"><Banknote size={22} /><h4 className="text-sm font-black uppercase tracking-widest">Dados p/ Liquidação de Comissões</h4></div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Chave PIX Ativa</label>
-                  {isEditing ? (
-                    <input value={editForm.bankAccount?.pixKey} onChange={e => setEditForm({ ...editForm, bankAccount: { ...editForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white/5 border border-white/10 p-3 rounded-xl font-bold text-white" />
-                  ) : (
-                    <p className="text-lg font-black text-blue-400 italic tracking-tight">{user.bankAccount?.pixKey || 'CHAVE NÃO CONFIGURADA'}</p>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Instituição Bancária</label>
-                  {isEditing ? (
-                    <input value={editForm.bankAccount?.bankName} onChange={e => setEditForm({ ...editForm, bankAccount: { ...editForm.bankAccount!, bankName: e.target.value } })} className="w-full bg-white/5 border border-white/10 p-3 rounded-xl font-bold text-white" />
-                  ) : (
-                    <p className="text-lg font-black text-slate-100 italic tracking-tight">{user.bankAccount?.bankName || '---'}</p>
-                  )}
-                </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Chave PIX Ativa</label>
+                {isEditing ? (
+                  <input value={editForm.bankAccount?.pixKey} onChange={e => setEditForm({ ...editForm, bankAccount: { ...editForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white/5 border border-white/10 p-3 rounded-xl font-bold text-white" />
+                ) : (
+                  <p className="text-lg font-black text-blue-400 italic tracking-tight">{user.bankAccount?.pixKey || 'CHAVE NÃO CONFIGURADA'}</p>
+                )}
               </div>
               {isEditing && (
                 <div className="pt-6">
                   <button onClick={handleSaveProfile} className="bg-emerald-500 text-white px-10 py-4 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2"><Save size={16} /> Salvar Alterações</button>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Avaliação para Parceiros */}
+      {reviewOrder && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[110] flex items-center justify-center p-4 animate-in fade-in duration-300">
+          <div className="bg-white w-full max-w-lg rounded-[2.5rem] overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300">
+            <div className="p-8 space-y-8">
+              <div className="flex justify-between items-start">
+                <div className="space-y-1">
+                  <h3 className="text-2xl font-black text-slate-900 tracking-tighter uppercase italic leading-none">Avaliar Produto</h3>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Parceiro, sua opinião ajuda a Onbio!</p>
+                </div>
+                <button onClick={() => setReviewOrder(null)} className="p-2 hover:bg-slate-50 rounded-xl transition-colors"><X size={20} className="text-slate-400" /></button>
+              </div>
+
+              <form onSubmit={handleReviewSubmitInternal} className="space-y-8 text-left">
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Produto da Compra</label>
+                  <select
+                    value={selectedProductId}
+                    onChange={e => setSelectedProductId(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold outline-none appearance-none cursor-pointer"
+                  >
+                    {reviewOrder.items.map(item => {
+                      const p = products.find(prod => prod.id === item.productId);
+                      return <option key={item.productId} value={item.productId}>{p?.name}</option>;
+                    })}
+                  </select>
+                </div>
+
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Sua Nota</label>
+                  <div className="flex gap-4 items-center bg-slate-50 p-6 rounded-2xl border border-slate-100">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <button
+                        type="button"
+                        key={s}
+                        onClick={() => setRating(s)}
+                        className="transition-transform active:scale-90"
+                      >
+                        <Star size={32} className={s <= rating ? 'text-amber-400' : 'text-slate-200'} fill={s <= rating ? 'currentColor' : 'none'} strokeWidth={1.5} />
+                      </button>
+                    ))}
+                    <span className="ml-auto text-sm font-black text-[#002b5c]">{rating}/5</span>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comentário Técnico/Pessoal</label>
+                  <textarea
+                    required
+                    value={reviewContent}
+                    onChange={e => setReviewContent(e.target.value)}
+                    placeholder="Sua experiência real com este produto."
+                    className="w-full bg-slate-50 border border-slate-100 p-6 rounded-2xl font-bold outline-none min-h-[120px] resize-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmittingReview}
+                  className="w-full bg-[#002b5c] text-white py-6 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-3 shadow-xl hover:brightness-110 transition-all disabled:opacity-50"
+                >
+                  {isSubmittingReview ? <Clock className="animate-spin" size={18} /> : (
+                    <>
+                      <CheckCircle size={18} />
+                      Enviar Depoimento de Parceiro
+                    </>
+                  )}
+                </button>
+              </form>
             </div>
           </div>
         </div>

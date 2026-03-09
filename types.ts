@@ -34,6 +34,27 @@ export interface PaymentConfig {
   directPixKey?: string;
 }
 
+export interface BlingConfig {
+  clientId: string;
+  clientSecret: string;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresIn?: number;
+  tokenUpdatedAt?: string;
+  enabled: boolean;
+}
+
+export interface BlingOrderQueue {
+  id: string;
+  orderId: string;
+  status: 'pending' | 'success' | 'error';
+  blingOrderId?: string;
+  attempts: number;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SubCategory {
   id: string;
   name: string;
@@ -82,6 +103,9 @@ export interface Product {
   variationSkus?: {
     [key: string]: string;
   };
+  usageInstructions?: string;
+  importantInfo?: string;
+  includedItems?: string;
 }
 
 export interface UserAddress {
@@ -125,6 +149,7 @@ export interface User {
     account: string;
     pixKey: string;
   };
+  marketing_opt_in?: boolean;
   deletedAt?: string;
 }
 
@@ -156,6 +181,7 @@ export interface WithdrawalRequest {
   bankName?: string;
   createdAt: string;
   processedAt?: string;
+  paymentId?: string;
 }
 
 export interface Order {
@@ -188,6 +214,8 @@ export interface Order {
   paymentId?: string;
   paymentStatus?: string;
   paymentStatusDetail?: string;
+  customerEmail?: string;
+  customerName?: string;
 }
 
 export interface Coupon {

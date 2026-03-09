@@ -15,7 +15,14 @@ serve(async (req) => {
         const body = await req.json();
         const { action, token } = body;
 
-        const BASE_URL = 'https://sandbox.superfrete.com/api/v0';
+        // Determina se é sandbox ou produção baseando-se no prefixo do token
+        const isSandbox = token.startsWith('TEST-');
+        const BASE_URL = isSandbox
+            ? 'https://sandbox.superfrete.com/api/v0'
+            : 'https://api.superfrete.com/api/v0';
+
+        console.log(`[SuperFrete] Modo: ${isSandbox ? 'SANDBOX' : 'PRODUÇÃO'} | URL base: ${BASE_URL}`);
+
         let endpoint = '';
         let method = 'POST';
         let payload: any = null;
@@ -33,20 +40,26 @@ serve(async (req) => {
 
         if (action === 'calculate') {
             const { items, originZip, destinationZip, totalValue } = body;
-            const insurance = Number(totalValue) > 0 ? Number(totalValue) : 0;
+            // Correios minimum insurance value is ~R$ 25,63. 
+            // Only use insurance if totalValue satisfies this threshold to prevent rejecting quotes.
+            const insurance = Number(totalValue) >= 26 ? Number(totalValue) : 0;
 
-            const mappedProducts = items.map((item: any) => ({
-                quantity: Number(item.quantity) || 1,
-                weight: Math.max(0.1, Number(item.weight) || 0.1),
-                height: Math.ceil(Math.max(2, Number(item.height) || 2)),
-                width: Math.ceil(Math.max(11, Number(item.width) || 11)),
-                length: Math.ceil(Math.max(16, Number(item.length) || 16))
-            }));
+            const mappedProducts = items.map((item: any) => {
+                const qty = Number(item.quantity) || 1;
+                return {
+                    quantity: 1,
+                    weight: Math.max(0.1, (Number(item.weight) || 0.1) * qty),
+                    height: Math.ceil(Math.max(2, (Number(item.height) || 2) * qty)),
+                    width: Math.ceil(Math.max(11, Number(item.width) || 11)),
+                    length: Math.ceil(Math.max(16, Number(item.length) || 16))
+                };
+            });
 
             payload = {
                 from: { postal_code: originZip.replace(/\D/g, '') },
                 to: { postal_code: destinationZip.replace(/\D/g, '') },
-                services: "1,2,17",
+                // 1=PAC, 2=SEDEX, 3/4=Jadlog, 14/15/etc=Loggi, 17=Mini
+                services: "1,2,3,4,13,14,15,16,17,18,19,20,21,22",
                 options: {
                     own_hand: false,
                     receipt: false,

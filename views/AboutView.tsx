@@ -46,7 +46,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
       <section className="text-center space-y-6 pt-10">
         <h1 className="text-5xl md:text-6xl font-black text-slate-900 tracking-tighter italic">Nossa História</h1>
         <p className="text-xl text-slate-500 font-medium max-w-2xl mx-auto leading-relaxed">
-          A Nexus Commerce nasceu da união entre tecnologia de ponta e o desejo de transformar ambientes através de experiências sensoriais únicas.
+          A Onbio nasceu da união entre tecnologia de ponta e o desejo de transformar ambientes através de experiências sensoriais únicas.
         </p>
         <div className="h-1 w-24 bg-blue-600 mx-auto rounded-full"></div>
       </section>
@@ -64,7 +64,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Quem Somos</h2>
             <p className="text-slate-600 font-medium leading-relaxed">
-              Fundada em 2020, a Nexus consolidou-se como referência no mercado de limpeza profissional e perfumação de ambientes. Com as marcas Onbio e Haroma, entregamos não apenas produtos, mas o cuidado que sua família merece.
+              Fundada em 2020, a Onbio consolidou-se como referência no mercado de limpeza profissional e perfumação de ambientes. Com as nossas marcas, entregamos não apenas produtos, mas o cuidado que sua família merece.
             </p>
           </div>
           <div className="space-y-4">
@@ -109,7 +109,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
         </div>
         <h2 className="text-4xl font-black italic tracking-tight relative z-10">Faça parte da nossa rede</h2>
         <p className="text-slate-400 font-medium max-w-xl mx-auto relative z-10">
-          Seja como cliente ou como parceiro afiliado, a Nexus oferece o suporte que você precisa para crescer.
+          Seja como cliente ou como parceiro afiliado, a Onbio oferece o suporte que você precisa para crescer.
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center relative z-10">
           <button

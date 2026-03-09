@@ -1,7 +1,9 @@
 
 import React, { useState } from 'react';
 import { User, Order, OrderStatus, Product, TrackingEvent, LogisticsConfig, PaymentConfig, UserCard } from '../types';
-import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star } from 'lucide-react';
+import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star, Shield, ShieldAlert, FileText, Trash2 } from 'lucide-react';
+import { ConsentCheckbox } from '../components/LGPDConsent';
+import { Alert } from '../components/Alert';
 import { syncTrackingInfo } from '../src/services/superfrete';
 import { createMercadoPagoPreference } from '../src/services/mercadopago';
 import { generatePixData, getSavedCards, saveCard } from '../src/services/payment';
@@ -22,7 +24,7 @@ interface CustomerDashboardViewProps {
 const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   user, orders, products, onUpdateProfile, onGoToStore, onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial
 }) => {
-  const [activeTab, setActiveTab] = useState<'pedidos' | 'dados'>('pedidos');
+  const [activeTab, setActiveTab] = useState<'pedidos' | 'dados' | 'seguranca'>('pedidos');
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState<string | null>(null);
   const [showPaymentSelector, setShowPaymentSelector] = useState<string | null>(null);
@@ -33,6 +35,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   const [cardData, setCardData] = useState({ number: '', name: user.name || '', expiry: '', cvv: '' });
   const [shouldSaveCard, setShouldSaveCard] = useState(false);
   const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string } | null>(null);
+  const [installments, setInstallments] = useState(1);
+  const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
+  const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
 
   // Estados para Avaliação de Depoimento
   const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
@@ -40,7 +45,55 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   const [rating, setRating] = useState(5);
   const [content, setContent] = useState('');
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [marketingAccepted, setMarketingAccepted] = useState(user.marketing_opt_in || false);
   const processingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    setMarketingAccepted(user.marketing_opt_in || false);
+  }, [user.marketing_opt_in]);
+
+  React.useEffect(() => {
+    const fetchInstallments = async () => {
+      const order = orders.find(o => o.id === showPaymentSelector);
+      if (!order || tempPaymentMethod !== PaymentMethod.MERCADO_PAGO) {
+        setInstallmentOptions([]);
+        return;
+      }
+
+      const bin = cardData.number.replace(/\s/g, '').slice(0, 6);
+      if (bin.length < 6) {
+        setInstallmentOptions([]);
+        return;
+      }
+
+      if (!(window as any).MercadoPago || !paymentConfig.mercadopagoPublicKey) return;
+
+      setIsFetchingInstallments(true);
+      try {
+        const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey);
+        const results = await mp.getInstallments({
+          amount: order.total.toString(),
+          bin: bin,
+          paymentTypeId: 'credit_card'
+        });
+
+        if (results && results.length > 0 && results[0].payer_costs) {
+          setInstallmentOptions(results[0].payer_costs);
+        } else {
+          setInstallmentOptions([]);
+        }
+      } catch (err) {
+        console.error('[MP SDK Dashboard] Error fetching installments:', err);
+        setInstallmentOptions([]);
+      } finally {
+        setIsFetchingInstallments(false);
+      }
+    };
+
+    fetchInstallments();
+  }, [cardData.number, showPaymentSelector, tempPaymentMethod, paymentConfig.mercadopagoPublicKey]);
 
   const releaseLock = () => {
     (window as any).__onbio_checkout_lock = false;
@@ -51,6 +104,40 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   React.useEffect(() => {
     getSavedCards(user.id).then(setSavedCards);
   }, [user.id]);
+
+  React.useEffect(() => {
+    let interval: NodeJS.Timeout;
+
+    if (pixData && showPaymentSelector) {
+      interval = setInterval(async () => {
+        try {
+          const { supabase } = await import('../src/lib/supabase');
+          const { data, error } = await supabase
+            .from('orders')
+            .select('status, payment_status')
+            .eq('id', showPaymentSelector)
+            .single();
+
+          if (!error && data && data.status === 'APPROVED') {
+            setSuccessMessage("Pagamento confirmado! O status do seu pedido foi atualizado.");
+            onUpdateOrder(showPaymentSelector, {
+              status: data.status,
+              paymentStatus: data.payment_status
+            });
+            setShowPaymentSelector(null);
+            setPixData(null);
+            setIsPaying(null);
+          }
+        } catch (err) {
+          console.error('[Polling] Error checking order status:', err);
+        }
+      }, 5000);
+    }
+
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [pixData, showPaymentSelector, onUpdateOrder]);
 
   // Helper function to identify payment method from card BIN
   const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
@@ -79,6 +166,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     }
 
     const finalMethod = newMethod || order.paymentMethod;
+    let isPixGenerated = false;
     processingRef.current = true;
     (window as any).__onbio_checkout_lock = true;
     setIsPaying(order.id);
@@ -112,6 +200,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             payload: qr_code,
             qrCodeUrl: `data:image/png;base64,${qr_code_base64}`
           });
+          isPixGenerated = true;
         } else {
           throw new Error("Não foi possível gerar o QR Code do Pix.");
         }
@@ -183,9 +272,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           const paymentMethodId = await getPaymentMethodId(cardNumber.substring(0, 6), mp);
 
           // Split name
-          const nameParts = cardData.name.trim().split(' ');
+          const nameParts = (cardData.name || 'Comprador Onbio').trim().split(' ');
           const firstName = nameParts[0];
-          const lastName = nameParts.slice(1).join(' ') || ' ';
+          const lastName = nameParts.slice(1).join(' ') || 'Onbio';
 
           // Small delay to ensure MP Sandbox settles token
           await new Promise(resolve => setTimeout(resolve, 1000));
@@ -199,7 +288,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             user.email,
             order.total,
             `Pagamento Pedido #${order.id}`,
-            1,
+            installments,
             'CPF',
             user.cpf || '',
             order.id,
@@ -225,10 +314,11 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             }
             // The server-side Edge Function (process-payment) already updated the DB status to APPROVED.
             // We don't try to update it from the client side to avoid RLS security errors.
-            alert("Pagamento aprovado com sucesso! Atualize a página se o status não mudar em instantes.");
+            setSuccessMessage("Pagamento aprovado com sucesso! Se o status não atualizar em instantes, recarregue a página.");
+            setTimeout(() => setSuccessMessage(null), 5000);
             releaseLock();
           } else {
-            alert(`Pagamento recusado: ${paymentResult.status_detail || paymentResult.status}`);
+            setErrorMessage(`Pagamento recusado: ${paymentResult.status_detail || paymentResult.status}`);
             releaseLock();
           }
         } catch (mpErr: any) {
@@ -261,11 +351,16 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     } catch (err: any) {
       console.error("Erro final no processamento:", err);
       const finalMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
-      alert(finalMsg || "Erro ao processar pagamento.");
+      setErrorMessage(finalMsg || "Erro ao processar pagamento.");
       sessionStorage.removeItem(`onbio_pay_lock_${order.id}`);
       releaseLock();
     } finally {
-      setShowPaymentSelector(null);
+      // Se gerou um PIX, não fecha o seletor para que o QR apareça imediatamente
+      // Usamos isPixGenerated pois pixData (estado) pode não ter atualizado ainda
+      const isPixSuccess = (tempPaymentMethod === PaymentMethod.PIX && isPixGenerated) || (tempPaymentMethod === PaymentMethod.PIX && pixData);
+      if (!isPixSuccess) {
+        setShowPaymentSelector(null);
+      }
     }
   };
 
@@ -282,10 +377,11 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       };
 
       onUpdateOrder(order.id, updates);
-      alert('Informações de entrega atualizadas!');
+      setSuccessMessage('Informações de entrega atualizadas!');
+      setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err: any) {
       console.error("Erro ao sincronizar rastreio:", err);
-      alert(`Erro ao atualizar rastreio: ${err.message || 'Verifique sua conexão.'}`);
+      setErrorMessage(`Erro ao atualizar rastreio: ${err.message || 'Verifique sua conexão.'}`);
     } finally {
       setIsSyncing(null);
     }
@@ -309,13 +405,14 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         userId: user.id,
         productId: selectedProductId
       });
-      alert('Obrigado pelo seu depoimento! Ele será analisado pelo administrador antes de ser publicado.');
+      setSuccessMessage('Obrigado pelo seu depoimento! Ele será analisado pelo administrador antes de ser publicado.');
       setReviewOrder(null);
       setContent('');
       setRating(5);
+      setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err) {
       console.error('Erro ao enviar depoimento:', err);
-      alert('Erro ao enviar depoimento.');
+      setErrorMessage('Erro ao enviar depoimento.');
     } finally {
       setIsSubmittingReview(false);
     }
@@ -329,10 +426,15 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  const handleSaveProfile = () => {
-    onUpdateProfile(user.id, editForm);
-    setIsEditing(false);
-    alert('Informações atualizadas!');
+  const handleSaveProfile = async () => {
+    try {
+      await onUpdateProfile(user.id, editForm);
+      setIsEditing(false);
+      setSuccessMessage('Informações atualizadas com sucesso!');
+      setTimeout(() => setSuccessMessage(null), 5000);
+    } catch (err) {
+      setErrorMessage('Erro ao salvar informações.');
+    }
   };
 
   const getStatusInfo = (status: OrderStatus) => {
@@ -347,13 +449,20 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-10 pb-20 animate-in fade-in duration-500">
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
+        <div className="flex-1">
           <h1 className="text-4xl font-black text-slate-900 tracking-tighter italic uppercase">Meu Portal Onbio</h1>
           <p className="text-slate-500 font-medium">Acompanhe suas compras e dados de entrega.</p>
+          {(successMessage || errorMessage) && (
+            <div className="mt-4 max-w-md">
+              {successMessage && <Alert type="success" message={successMessage} />}
+              {errorMessage && <Alert type="error" message={errorMessage} />}
+            </div>
+          )}
         </div>
-        <div className="flex bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
-          <button onClick={() => setActiveTab('pedidos')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === 'pedidos' ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><Package size={16} /> Meus Pedidos</button>
-          <button onClick={() => setActiveTab('dados')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${activeTab === 'dados' ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><UserIcon size={16} /> Meus Dados</button>
+        <div className="flex bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm overflow-x-auto scrollbar-hide">
+          <button onClick={() => setActiveTab('pedidos')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'pedidos' ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><Package size={16} /> Meus Pedidos</button>
+          <button onClick={() => setActiveTab('dados')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'dados' ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><UserIcon size={16} /> Meus Dados</button>
+          <button onClick={() => setActiveTab('seguranca')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'seguranca' ? 'bg-emerald-600 text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><Shield size={16} /> Segurança</button>
         </div>
       </header>
 
@@ -500,11 +609,17 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                 <div className="bg-slate-50 border border-slate-200 p-6 rounded-2xl flex flex-col items-center gap-4 animate-in zoom-in-95">
                                   <img src={pixData.qrCodeUrl} alt="QR Pix" className="w-40 h-40 rounded-xl shadow-sm border border-slate-200 p-2 bg-white" />
                                   <button
-                                    onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(pixData.payload); alert("Código copiado!"); }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigator.clipboard.writeText(pixData.payload);
+                                      setSuccessMessage("Código copiado!");
+                                      setTimeout(() => setSuccessMessage(null), 3000);
+                                    }}
                                     className="flex items-center gap-2 text-[10px] font-black text-[#002b5c] uppercase tracking-widest hover:brightness-125 transition-all"
                                   >
                                     <Copy size={14} /> Copiar Código Pix
                                   </button>
+                                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Este código expira em 60 minutos</p>
                                 </div>
                               )}
 
@@ -564,6 +679,30 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                         <label htmlFor="saveCardDash" className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Salvar cartão</label>
                                       </div>
                                     )}
+
+                                    {installmentOptions.length > 0 && (
+                                      <div className="space-y-1">
+                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Parcelas</label>
+                                        <select
+                                          value={installments}
+                                          onChange={(e) => setInstallments(Number(e.target.value))}
+                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs"
+                                        >
+                                          {installmentOptions.map((opt) => (
+                                            <option key={opt.installments} value={opt.installments}>
+                                              {opt.recommended_message}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    )}
+
+                                    {isFetchingInstallments && (
+                                      <div className="flex items-center gap-2 py-2">
+                                        <div className="w-3 h-3 border-2 border-[#002b5c] border-t-transparent rounded-full animate-spin"></div>
+                                        <span className="text-[8px] font-black uppercase text-slate-400">Buscando parcelas...</span>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               )}
@@ -574,6 +713,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                     e.stopPropagation();
                                     setShowPaymentSelector(order.id);
                                     setTempPaymentMethod(order.paymentMethod);
+                                    if (order.paymentMethod === PaymentMethod.PIX) {
+                                      handlePayOrder(order, PaymentMethod.PIX);
+                                    }
                                   }}
                                   className="w-full bg-[#009ee3] text-white py-4 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-100 hover:brightness-110 transition-all flex items-center justify-center gap-2"
                                 >
@@ -643,6 +785,91 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             })
           )}
         </div>
+      ) : activeTab === 'seguranca' ? (
+        <div className="animate-in slide-in-from-bottom-4 duration-500 space-y-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6">
+              <div className="w-16 h-16 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center shadow-inner mb-4">
+                <FileText size={32} />
+              </div>
+              <h3 className="text-xl font-black text-slate-900 uppercase italic tracking-tight">Privacidade e Dados</h3>
+              <p className="text-sm text-slate-500 font-medium leading-relaxed">
+                Em conformidade com a LGPD, você tem o direito de acessar e exportar todos os seus dados armazenados em nossa plataforma a qualquer momento.
+              </p>
+              <button
+                onClick={() => {
+                  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ user, orders: orders.filter(o => o.customerId === user.id) }, null, 2));
+                  const downloadAnchorNode = document.createElement('a');
+                  downloadAnchorNode.setAttribute("href", dataStr);
+                  downloadAnchorNode.setAttribute("download", `onbio_dados_${user.name.replace(/\s+/g, '_').toLowerCase()}.json`);
+                  document.body.appendChild(downloadAnchorNode);
+                  downloadAnchorNode.click();
+                  downloadAnchorNode.remove();
+                }}
+                className="flex items-center gap-3 px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl font-black uppercase text-[10px] tracking-widest text-slate-600 hover:bg-[#002b5c] hover:text-white hover:border-[#002b5c] transition-all group"
+              >
+                <ChevronRight size={16} className="group-hover:translate-x-1 transition-transform" /> Exportar Meus Dados (JSON)
+              </button>
+            </div>
+
+            <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6">
+              <div className="w-16 h-16 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center shadow-inner mb-4">
+                <ShieldAlert size={32} />
+              </div>
+              <h3 className="text-xl font-black text-slate-900 uppercase italic tracking-tight">Direito ao Esquecimento</h3>
+              <p className="text-sm text-slate-500 font-medium leading-relaxed">
+                Deseja excluir permanentemente sua conta e todos os seus dados? Esta ação é irreversível e removerá seu acesso ao portal.
+              </p>
+              <button
+                onClick={() => {
+                  if (confirm("TEM CERTEZA QUE DESEJA SOLICITAR A EXCLUSÃO PERMANENTE?\n\nEsta ação enviará uma requisição formal para nossos administradores processarem a deleção de sua conta em conformidade com a LGPD.")) {
+                    onUpdateProfile(user.id, { deletedAt: new Date().toISOString() });
+                    setSuccessMessage("Requisição de exclusão recebida. Sua conta será processada conforme os prazos legais.");
+                    setTimeout(() => window.location.reload(), 3000);
+                  }
+                }}
+                className="flex items-center gap-3 px-6 py-4 bg-red-50 border border-red-100 rounded-2xl font-black uppercase text-[10px] tracking-widest text-red-600 hover:bg-red-600 hover:text-white transition-all group"
+              >
+                <Trash2 size={16} /> Solicitar Exclusão de Conta
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6">
+            <div className="flex items-center gap-3 border-b border-slate-50 pb-6 mb-4 text-[#002b5c]">
+              <Mail size={22} />
+              <h4 className="text-sm font-black uppercase tracking-widest">Preferências de Comunicação</h4>
+            </div>
+            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+              <ConsentCheckbox
+                id="dashboard-marketing"
+                checked={marketingAccepted}
+                onChange={(checked) => {
+                  setMarketingAccepted(checked);
+                  onUpdateProfile(user.id, { marketing_opt_in: checked });
+                }}
+                label={
+                  <span className="text-slate-600">
+                    Desejo receber novidades, ofertas e promoções exclusivas da Onbio via e-mail.
+                  </span>
+                }
+              />
+            </div>
+            <p className="text-[10px] text-slate-400 font-medium italic">
+              Você pode alterar sua preferência a qualquer momento. Suas informações nunca serão compartilhadas com terceiros.
+            </p>
+          </div>
+
+          <div className="bg-[#050b1d] p-10 rounded-[2.5rem] text-white space-y-4">
+            <h4 className="text-sm font-black uppercase tracking-widest text-blue-400">Política de Privacidade Onbio</h4>
+            <p className="text-xs text-slate-400 leading-relaxed font-medium">
+              Sua segurança é nossa prioridade. Para entender melhor como protegemos seu CPF, endereço e transações financeiras, acesse nossa política completa.
+            </p>
+            <button className="text-[10px] font-black uppercase tracking-widest bg-white/10 hover:bg-white/20 px-6 py-3 rounded-xl transition-all flex items-center gap-2">
+              <Globe size={14} /> Ler Documentação Completa
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 animate-in slide-in-from-bottom-4 duration-500">
           <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm text-center">
@@ -688,79 +915,81 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       )}
 
       {/* Modal de Avaliação */}
-      {reviewOrder && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300">
-          <div className="bg-white w-full max-w-lg rounded-[2.5rem] overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300">
-            <div className="p-8 space-y-8">
-              <div className="flex justify-between items-start">
-                <div className="space-y-1">
-                  <h3 className="text-2xl font-black text-slate-900 tracking-tighter uppercase italic leading-none">Avaliar Produto</h3>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sua opinião é muito importante para nós!</p>
-                </div>
-                <button onClick={() => setReviewOrder(null)} className="p-2 hover:bg-slate-50 rounded-xl transition-colors"><X size={20} className="text-slate-400" /></button>
-              </div>
-
-              <form onSubmit={handleReviewSubmit} className="space-y-8 text-left">
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Selecione o Produto</label>
-                  <select
-                    value={selectedProductId}
-                    onChange={e => setSelectedProductId(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold outline-none appearance-none cursor-pointer"
-                  >
-                    {reviewOrder.items.map(item => {
-                      const p = products.find(prod => prod.id === item.productId);
-                      return <option key={item.productId} value={item.productId}>{p?.name}</option>;
-                    })}
-                  </select>
-                </div>
-
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Sua Nota</label>
-                  <div className="flex gap-4 items-center bg-slate-50 p-6 rounded-2xl border border-slate-100">
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <button
-                        type="button"
-                        key={s}
-                        onClick={() => setRating(s)}
-                        className="transition-transform active:scale-90"
-                      >
-                        <Star size={32} className={s <= rating ? 'text-amber-400' : 'text-slate-200'} fill={s <= rating ? 'currentColor' : 'none'} strokeWidth={1.5} />
-                      </button>
-                    ))}
-                    <span className="ml-auto text-sm font-black text-[#002b5c]">{rating}/5</span>
+      {
+        reviewOrder && (
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300">
+            <div className="bg-white w-full max-w-lg rounded-[2.5rem] overflow-hidden shadow-2xl animate-in zoom-in-95 duration-300">
+              <div className="p-8 space-y-8">
+                <div className="flex justify-between items-start">
+                  <div className="space-y-1">
+                    <h3 className="text-2xl font-black text-slate-900 tracking-tighter uppercase italic leading-none">Avaliar Produto</h3>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sua opinião é muito importante para nós!</p>
                   </div>
+                  <button onClick={() => setReviewOrder(null)} className="p-2 hover:bg-slate-50 rounded-xl transition-colors"><X size={20} className="text-slate-400" /></button>
                 </div>
 
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Seu Comentário</label>
-                  <textarea
-                    required
-                    value={content}
-                    onChange={e => setContent(e.target.value)}
-                    placeholder="O que você achou deste produto?"
-                    className="w-full bg-slate-50 border border-slate-100 p-6 rounded-2xl font-bold outline-none min-h-[120px] resize-none"
-                  />
-                </div>
+                <form onSubmit={handleReviewSubmit} className="space-y-8 text-left">
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Selecione o Produto</label>
+                    <select
+                      value={selectedProductId}
+                      onChange={e => setSelectedProductId(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold outline-none appearance-none cursor-pointer"
+                    >
+                      {reviewOrder.items.map(item => {
+                        const p = products.find(prod => prod.id === item.productId);
+                        return <option key={item.productId} value={item.productId}>{p?.name}</option>;
+                      })}
+                    </select>
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={isSubmittingReview}
-                  className="w-full bg-[#002b5c] text-white py-6 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-3 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50"
-                >
-                  {isSubmittingReview ? <Clock className="animate-spin" size={18} /> : (
-                    <>
-                      <CheckCircle size={18} />
-                      Enviar Avaliação
-                    </>
-                  )}
-                </button>
-              </form>
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Sua Nota</label>
+                    <div className="flex gap-4 items-center bg-slate-50 p-6 rounded-2xl border border-slate-100">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <button
+                          type="button"
+                          key={s}
+                          onClick={() => setRating(s)}
+                          className="transition-transform active:scale-90"
+                        >
+                          <Star size={32} className={s <= rating ? 'text-amber-400' : 'text-slate-200'} fill={s <= rating ? 'currentColor' : 'none'} strokeWidth={1.5} />
+                        </button>
+                      ))}
+                      <span className="ml-auto text-sm font-black text-[#002b5c]">{rating}/5</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Seu Comentário</label>
+                    <textarea
+                      required
+                      value={content}
+                      onChange={e => setContent(e.target.value)}
+                      placeholder="O que você achou deste produto?"
+                      className="w-full bg-slate-50 border border-slate-100 p-6 rounded-2xl font-bold outline-none min-h-[120px] resize-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmittingReview}
+                    className="w-full bg-[#002b5c] text-white py-6 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-3 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50"
+                  >
+                    {isSubmittingReview ? <Clock className="animate-spin" size={18} /> : (
+                      <>
+                        <CheckCircle size={18} />
+                        Enviar Avaliação
+                      </>
+                    )}
+                  </button>
+                </form>
+              </div>
             </div>
           </div>
-        </div>
-      )}
-    </div>
+        )
+      }
+    </div >
   );
 };
 

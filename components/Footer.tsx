@@ -16,23 +16,23 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16">
           {/* Coluna 1: Logo e Social */}
           <div className="space-y-6">
-            <button 
-              onClick={() => { window.scrollTo(0,0); onViewChange('store'); }}
+            <button
+              onClick={() => { window.scrollTo(0, 0); onViewChange('store'); }}
               className="flex items-center mb-4"
             >
               {logo && !logo.includes('placeholder') ? (
                 <img src={logo} alt="Onbio Logo" className="h-10 brightness-0 invert opacity-80" />
               ) : (
-                <span className="text-3xl font-black text-white italic tracking-tighter">Onbio</span>
+                <span className="text-3xl font-black text-white italic tracking-tighter">Onbio.eco.br</span>
               )}
             </button>
             <p className="text-sm text-slate-400 font-medium leading-relaxed">
               Transformando ambientes através de experiências sensoriais únicas e soluções tecnológicas de limpeza.
             </p>
             <div className="flex gap-4">
-              <a 
-                href="https://instagram.com" 
-                target="_blank" 
+              <a
+                href="https://instagram.com"
+                target="_blank"
                 rel="noopener noreferrer"
                 className="w-10 h-10 bg-slate-800 rounded-xl flex items-center justify-center hover:bg-[#002b5c] hover:text-white transition-all group"
               >
@@ -47,14 +47,19 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
             <ul className="space-y-3 text-sm font-medium">
               <li>
                 <button onClick={() => onViewChange('about')} className="hover:text-white transition-colors flex items-center gap-2">
-                   Conheça Onbio
+                  Conheça Onbio
                 </button>
               </li>
               <li>
-                <button className="hover:text-white transition-colors">Fale Conosco</button>
+                <button
+                  onClick={() => onViewChange('contact')}
+                  className="hover:text-white transition-colors"
+                >
+                  Fale Conosco
+                </button>
               </li>
               <li className="flex items-center gap-2 text-slate-500 mt-4">
-                <Mail size={14} /> atendimento@onbio.com.br
+                <Mail size={14} /> contato@onbio.eco.br
               </li>
             </ul>
           </div>
@@ -77,7 +82,7 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
                 <ShieldCheck size={14} className="text-emerald-500" />
                 <button onClick={() => onViewChange('security')} className="hover:text-white transition-colors">Segurança do Site</button>
               </li>
-              <li><button className="hover:text-white transition-colors">Política de Privacidade e Cookies</button></li>
+              <li><button onClick={() => onViewChange('security')} className="hover:text-white transition-colors">Política de Privacidade e Cookies</button></li>
               <li className="flex items-center gap-2">
                 <AlertTriangle size={14} className="text-amber-500" />
                 <button className="hover:text-white transition-colors">Aviso de Fraudes</button>
@@ -103,7 +108,7 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
               © {currentYear} Onbio Tecnologia em Limpeza. Todos os direitos reservados.
             </p>
             <p className="text-[9px] font-bold text-slate-600 uppercase tracking-tighter mt-1">
-              Desenvolvido pela Nexus Commerce Platform
+              Desenvolvido pela Onbio Platform
             </p>
           </div>
         </div>

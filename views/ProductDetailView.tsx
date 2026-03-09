@@ -6,6 +6,7 @@ import {
   Star, ChevronDown, ChevronUp, QrCode, CreditCard,
   MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send, Sparkles
 } from 'lucide-react';
+import { Alert } from '../components/Alert';
 
 interface ProductDetailViewProps {
   product: Product;
@@ -22,12 +23,15 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState(product.sizes?.[0] || '');
   const [mainImage, setMainImage] = useState(product.images[0]);
-  const [openSection, setOpenSection] = useState<'desc' | 'eval' | null>('desc');
+  const [openSection, setOpenSection] = useState<'eval' | null>(null);
+  const [activeInfoTab, setActiveInfoTab] = useState<'desc' | 'usage' | 'info' | 'items'>('desc');
 
   // Review form state
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const productReviews = testimonials.filter(t => t.productId === product.id && t.status === 'APPROVED');
 
@@ -50,11 +54,16 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           originalPrice = product.originalSizePrices[idx];
           // O sizePrice já é o valor com desconto
         }
-        // Caso 2: Desconto de AFILIADO (proporcional ao desconto do produto base)
-        else if (product.discountPrice && basePrice > 0) {
-          const discountRatio = product.discountPrice / basePrice;
+        // Caso 2: Desconto de AFILIADO (proporcional ou injetado via App.tsx)
+        else if (product.originalPrice && product.discountPrice && product.originalPrice > 0) {
+          const discountRatio = product.discountPrice / product.originalPrice;
           originalPrice = sizePrice;
           sizePrice = Number((sizePrice * discountRatio).toFixed(2));
+        }
+        // Caso 3: Fallback para quando o desconto de AFILIADO foi aplicado diretamente no sizePrices (nova lógica de App.tsx)
+        else if (product.originalSizePrices) {
+          originalPrice = product.originalSizePrices[idx];
+          // sizePrice já é o valor com desconto
         }
 
         return {
@@ -100,11 +109,13 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       };
 
       await onAddTestimonial(newReview);
-      alert('Avaliação enviada com sucesso! Ela será exibida após aprovação do administrador.');
+      setSuccessMessage('Avaliação enviada com sucesso! Ela será exibida após aprovação.');
       setComment('');
       setRating(5);
+      setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err) {
-      alert('Erro ao enviar avaliação.');
+      setErrorMessage('Erro ao enviar avaliação.');
+      setTimeout(() => setErrorMessage(null), 5000);
     } finally {
       setIsSubmitting(false);
     }
@@ -112,6 +123,14 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto pb-20 animate-in fade-in">
+      {(successMessage || errorMessage) && (
+        <div className="fixed top-8 left-1/2 -translate-x-1/2 z-[100] w-full max-w-md px-4 pointer-events-none">
+          <div className="pointer-events-auto">
+            {successMessage && <Alert type="success" message={successMessage} />}
+            {errorMessage && <Alert type="error" message={errorMessage} />}
+          </div>
+        </div>
+      )}
       {/* Breadcrumb simulado conforme imagem */}
       <nav className="flex items-center gap-2 text-[9px] text-slate-400 font-medium mb-6">
         <button onClick={onBack} className="hover:text-slate-900">Home</button>
@@ -270,7 +289,11 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
 
             <button
-              onClick={() => { onAddToCart(product, quantity, '', selectedSize); alert('Item adicionado!'); }}
+              onClick={() => {
+                onAddToCart(product, quantity, '', selectedSize);
+                setSuccessMessage('Item adicionado ao carrinho!');
+                setTimeout(() => setSuccessMessage(null), 3000);
+              }}
               className="flex-1 bg-[#00a859] hover:bg-[#008f4b] text-white h-14 rounded-lg font-black text-lg uppercase tracking-widest transition-all shadow-lg active:scale-[0.98] flex items-center justify-center gap-3"
             >
               Comprar
@@ -280,21 +303,70 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           {/* ACORDEÕES CONFORME IMAGEM */}
           <div className="pt-10 space-y-2">
 
-            {/* DESCRIÇÃO GERAL */}
-            <div className="border-b border-slate-100">
-              <button
-                onClick={() => setOpenSection(openSection === 'desc' ? null : 'desc')}
-                className="w-full flex items-center justify-between py-4 text-[11px] font-black uppercase text-slate-900 tracking-widest group"
-              >
-                Descrição Geral {openSection === 'desc' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </button>
-              {openSection === 'desc' && (
-                <div className="pb-6 animate-in slide-in-from-top-2 duration-300">
-                  <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                    {product.description}
-                  </p>
-                </div>
-              )}
+            {/* INFORMAÇÕES DO PRODUTO (ABAS HORIZONTAIS) */}
+            <div className="border border-slate-100 rounded-2xl overflow-hidden bg-white mb-6">
+              <div className="flex overflow-x-auto border-b border-slate-100 scrollbar-hide">
+                <button
+                  onClick={() => setActiveInfoTab('desc')}
+                  className={`px-6 py-4 text-[11px] font-black uppercase tracking-widest whitespace-nowrap transition-colors ${activeInfoTab === 'desc' ? 'text-[#002b5c] border-b-2 border-[#002b5c] bg-slate-50' : 'text-slate-400 hover:text-slate-900 hover:bg-slate-50'}`}
+                >
+                  Descrição Geral
+                </button>
+                {product.usageInstructions && (
+                  <button
+                    onClick={() => setActiveInfoTab('usage')}
+                    className={`px-6 py-4 text-[11px] font-black uppercase tracking-widest whitespace-nowrap transition-colors ${activeInfoTab === 'usage' ? 'text-[#002b5c] border-b-2 border-[#002b5c] bg-slate-50' : 'text-slate-400 hover:text-slate-900 hover:bg-slate-50'}`}
+                  >
+                    Modo de Uso
+                  </button>
+                )}
+                {product.importantInfo && (
+                  <button
+                    onClick={() => setActiveInfoTab('info')}
+                    className={`px-6 py-4 text-[11px] font-black uppercase tracking-widest whitespace-nowrap transition-colors ${activeInfoTab === 'info' ? 'text-[#002b5c] border-b-2 border-[#002b5c] bg-slate-50' : 'text-slate-400 hover:text-slate-900 hover:bg-slate-50'}`}
+                  >
+                    Info. Importantes
+                  </button>
+                )}
+                {product.includedItems && (
+                  <button
+                    onClick={() => setActiveInfoTab('items')}
+                    className={`px-6 py-4 text-[11px] font-black uppercase tracking-widest whitespace-nowrap transition-colors ${activeInfoTab === 'items' ? 'text-[#002b5c] border-b-2 border-[#002b5c] bg-slate-50' : 'text-slate-400 hover:text-slate-900 hover:bg-slate-50'}`}
+                  >
+                    Itens Inclusos
+                  </button>
+                )}
+              </div>
+              <div className="p-6">
+                {activeInfoTab === 'desc' && (
+                  <div className="animate-in fade-in duration-300">
+                    <p className="text-xs text-slate-500 font-medium leading-relaxed whitespace-pre-wrap">
+                      {product.description}
+                    </p>
+                  </div>
+                )}
+                {activeInfoTab === 'usage' && product.usageInstructions && (
+                  <div className="animate-in fade-in duration-300">
+                    <p className="text-xs text-slate-500 font-medium leading-relaxed whitespace-pre-wrap">
+                      {product.usageInstructions}
+                    </p>
+                  </div>
+                )}
+                {activeInfoTab === 'info' && product.importantInfo && (
+                  <div className="animate-in fade-in duration-300">
+                    <p className="text-xs text-slate-500 font-medium leading-relaxed whitespace-pre-wrap">
+                      {product.importantInfo}
+                    </p>
+                  </div>
+                )}
+                {activeInfoTab === 'items' && product.includedItems && (
+                  <div className="animate-in fade-in duration-300">
+                    <p className="text-xs text-slate-500 font-medium leading-relaxed whitespace-pre-wrap">
+                      {product.includedItems}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* AVALIAÇÕES */}

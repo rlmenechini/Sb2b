@@ -137,7 +137,8 @@ serve(async (req) => {
             const { status, status_detail, external_reference: orderId } = paymentData
 
             if (orderId) {
-                await supabaseClient
+                console.log(`[LOG] Attempting to update database for order ID: ${orderId} with status: ${status}`);
+                const { data: updateData, error: updateError } = await supabaseClient
                     .from('orders')
                     .update({
                         payment_id: resourceId.toString(),
@@ -146,7 +147,58 @@ serve(async (req) => {
                         status: status === 'approved' ? 'APPROVED' : (status === 'cancelled' || status === 'rejected' ? 'CANCELLED' : 'PENDING')
                     })
                     .eq('id', orderId)
-                console.log(`[LOG] Order ${orderId} updated to ${status}`);
+                    .select();
+
+                if (updateError) {
+                    console.error(`[ERROR] Supabase update failed for order ${orderId}:`, updateError);
+                    throw new Error(`Database update failed: ${updateError.message}`);
+                }
+
+                if (!updateData || updateData.length === 0) {
+                    console.error(`[ERROR] No order found in database with ID: ${orderId}. Update skipped.`);
+                    throw new Error(`Order not found for ID: ${orderId}`);
+                }
+
+                console.log(`[LOG] Order ${orderId} successfully updated to ${status} in database.`);
+
+                // 2.1. Notificar Admin se o pagamento foi aprovado
+                if (status === 'approved') {
+                    const { data: orderWithItems } = await supabaseClient.from('orders').select('*, order_items(*)').eq('id', orderId).single();
+                    const { data: customer } = await supabaseClient.from('users').select('*').eq('id', orderWithItems.customer_id).single();
+                    const { data: products } = await supabaseClient.from('products').select('*');
+
+                    if (orderWithItems && products) {
+                        const customerName = customer?.name || orderWithItems.customer_name || 'Cliente';
+                        const customerEmail = customer?.email || orderWithItems.customer_email;
+
+                        const items = orderWithItems.order_items.map((item: any) => {
+                            const product = products.find((p: any) => p.id === item.product_id);
+                            return {
+                                name: product?.name || 'Produto',
+                                quantity: item.quantity,
+                                price: item.price,
+                                selectedSize: item.selected_size
+                            };
+                        });
+
+                        const recipients = ['contato@onbio.eco.br'];
+                        if (customerEmail) recipients.push(customerEmail);
+
+                        await supabaseClient.functions.invoke('send-notification', {
+                            body: {
+                                type: 'order_approved',
+                                data: {
+                                    to: recipients,
+                                    orderId: orderWithItems.id,
+                                    customerName: customerName,
+                                    total: orderWithItems.total,
+                                    items,
+                                    shippingAddress: orderWithItems.shipping_address
+                                }
+                            }
+                        });
+                    }
+                }
             }
         }
         else if (topic === 'merchant_order') {
@@ -162,7 +214,9 @@ serve(async (req) => {
 
                 if (orderId && orderData.payments && orderData.payments.length > 0) {
                     const lastPayment = orderData.payments[orderData.payments.length - 1];
-                    await supabaseClient
+                    console.log(`[LOG] Attempting to update database for merchant_order ID: ${orderId} with payment status: ${lastPayment.status}`);
+
+                    const { data: updateData, error: updateError } = await supabaseClient
                         .from('orders')
                         .update({
                             payment_id: lastPayment.id?.toString(),
@@ -171,7 +225,19 @@ serve(async (req) => {
                             status: orderData.status === 'opened' ? 'PENDING' : (orderData.status === 'closed' ? 'APPROVED' : 'PENDING')
                         })
                         .eq('id', orderId)
-                    console.log(`[LOG] Order ${orderId} (merchant_order) updated`);
+                        .select();
+
+                    if (updateError) {
+                        console.error(`[ERROR] Supabase merchant_order update failed for order ${orderId}:`, updateError);
+                        throw new Error(`Database update failed: ${updateError.message}`);
+                    }
+
+                    if (!updateData || updateData.length === 0) {
+                        console.error(`[ERROR] No order found in database with ID: ${orderId}. Update skipped.`);
+                        throw new Error(`Order not found for ID: ${orderId}`);
+                    }
+
+                    console.log(`[LOG] Order ${orderId} (merchant_order) successfully updated`);
                 }
             }
         }

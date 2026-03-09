@@ -10,11 +10,12 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
 import { compressImage } from '../src/utils/imageUtils';
+import { Alert } from '../components/Alert';
 
 interface AdminViewProps {
   users: User[];
@@ -62,6 +63,7 @@ interface AdminViewProps {
   onRefreshBlingQueue: () => void;
   onReprocessBlingOrder: (id: string) => void;
   onForceSyncBling: () => void;
+  onMassPayWithdrawals?: (ids: string[]) => Promise<void>;
 }
 
 const AdminView: React.FC<AdminViewProps> = ({
@@ -73,7 +75,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder,
   paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers,
   blingConfig, onUpdateBlingConfig, blingQueue, onRefreshBlingQueue,
-  onReprocessBlingOrder, onForceSyncBling
+  onReprocessBlingOrder, onForceSyncBling, onMassPayWithdrawals
 }) => {
   const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling'>('orders');
 
@@ -91,7 +93,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userFormTab, setUserFormTab] = useState<'ident' | 'address' | 'bank'>('ident');
   const [userForm, setUserForm] = useState<Partial<User>>({
-    name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '',
+    name: '', email: '', role: UserRole.CUSTOMER, cpf: '', gender: '', birthDate: '', phone: '',
     affiliateCode: '', managerId: '',
     address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' },
     bankAccount: { bankName: '', agency: '', account: '', pixKey: '' }
@@ -134,15 +136,44 @@ const AdminView: React.FC<AdminViewProps> = ({
     name: '', minSales: '', managerBonusPercentage: ''
   });
 
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [selectedCommissionIds, setSelectedCommissionIds] = useState<Set<string>>(new Set());
+  const [selectedWithdrawalIds, setSelectedWithdrawalIds] = useState<Set<string>>(new Set());
+
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'BLOCKED'>('PENDING');
   const [dateFilterStart, setDateFilterStart] = useState<string>('');
   const [dateFilterEnd, setDateFilterEnd] = useState<string>('');
-  const [selectedCommissionIds, setSelectedCommissionIds] = useState<Set<string>>(new Set());
+  const [userRoleFilter, setUserRoleFilter] = useState<UserRole | 'ALL'>('ALL');
+
+  // Estados para Paginação
+  const ITEMS_PER_PAGE = 10;
+  const [usersPage, setUsersPage] = useState(1);
+  const [commissionsPage, setCommissionsPage] = useState(1);
+  const [withdrawalsPage, setWithdrawalsPage] = useState(1);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [productsPage, setProductsPage] = useState(1);
+
+  const maskValue = (val?: string) => {
+    if (!val) return '---';
+    const clean = val.replace(/\D/g, '');
+    if (clean.length < 4) return val;
+    return clean.slice(0, 3) + '.***.***-' + clean.slice(-2);
+  };
 
   // Estados para Config Logística
   const [showToken, setShowToken] = useState(false);
+  const [showCPF, setShowCPF] = useState(false);
+  const [showRG, setShowRG] = useState(false);
   const [tempLogistics, setTempLogistics] = useState<LogisticsConfig>(logisticsConfig);
+  // Reset de páginas ao filtrar
+  React.useEffect(() => { setUsersPage(1); }, [searchTerm]);
+  React.useEffect(() => { setCommissionsPage(1); }, [statusFilter, dateFilterStart, dateFilterEnd]);
+  React.useEffect(() => { setOrdersPage(1); }, [orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd]);
+  React.useEffect(() => { setProductsPage(1); }, [searchTerm]);
+
   React.useEffect(() => {
     setTempLogistics(logisticsConfig);
   }, [logisticsConfig]);
@@ -194,14 +225,6 @@ const AdminView: React.FC<AdminViewProps> = ({
     return v;
   };
 
-  const maskRG = (v: string) => {
-    v = v.replace(/\D/g, "");
-    if (v.length > 9) v = v.substring(0, 9);
-    v = v.replace(/(\d{2})(\d)/, "$1.$2");
-    v = v.replace(/(\d{3})(\d)/, "$1.$2");
-    v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
-    return v;
-  };
 
   const maskPhone = (v: string) => {
     v = v.replace(/\D/g, "");
@@ -537,7 +560,8 @@ const AdminView: React.FC<AdminViewProps> = ({
     const duplicate = users.find(u => u.id !== editingUser?.id && sanitize(u.cpf || '') === sanitizedCpf);
 
     if (sanitizedCpf && duplicate) {
-      alert(`Este CPF já está cadastrado para o usuário: ${duplicate.name} (${duplicate.email})`);
+      setErrorMessage(`Este CPF já está cadastrado para o usuário: ${duplicate.name} (${duplicate.email})`);
+      setTimeout(() => setErrorMessage(null), 5000);
       return;
     }
 
@@ -629,14 +653,14 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       try {
         // 1. Compress image
-        const compressedBlob = await compressImage(file) as Blob;
+        const compressedBlob = await compressImage(file, 1000, 0.6) as Blob;
 
         // 2. Upload to Storage
         const fileName = `${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
         const { data, error } = await supabase.storage
           .from('onbio-images')
           .upload(`products/${fileName}`, compressedBlob, {
-            contentType: 'image/jpeg'
+            contentType: 'image/webp'
           });
 
         if (error) throw error;
@@ -652,7 +676,8 @@ const AdminView: React.FC<AdminViewProps> = ({
         }));
       } catch (err) {
         console.error('Error uploading image:', err);
-        alert('Erro ao carregar imagem. Tente novamente.');
+        setErrorMessage('Erro ao carregar imagem. Tente novamente.');
+        setTimeout(() => setErrorMessage(null), 5000);
       }
     }
   };
@@ -739,11 +764,11 @@ const AdminView: React.FC<AdminViewProps> = ({
     const file = e.target.files?.[0];
     if (file) {
       try {
-        const compressedBlob = await compressImage(file, 400, 0.8) as Blob;
+        const compressedBlob = await compressImage(file, 400, 0.6) as Blob;
         const fileName = `avatar_${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
         const { data, error } = await supabase.storage
           .from('onbio-images')
-          .upload(`testimonials/${fileName}`, compressedBlob, { contentType: 'image/jpeg' });
+          .upload(`testimonials/${fileName}`, compressedBlob, { contentType: 'image/webp' });
 
         if (error) throw error;
 
@@ -754,7 +779,8 @@ const AdminView: React.FC<AdminViewProps> = ({
         setTestimonialForm(prev => ({ ...prev, avatar: publicUrl }));
       } catch (err) {
         console.error('Error uploading avatar:', err);
-        alert('Erro ao carregar avatar.');
+        setErrorMessage('Erro ao carregar avatar.');
+        setTimeout(() => setErrorMessage(null), 5000);
       }
     }
   };
@@ -764,24 +790,33 @@ const AdminView: React.FC<AdminViewProps> = ({
     return commissions.filter(c => {
       const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
       const releaseDate = new Date(c.releaseDate);
-      const matchesStart = !dateFilterStart || releaseDate >= new Date(dateFilterStart);
-      const matchesEnd = !dateFilterEnd || releaseDate <= new Date(dateFilterEnd);
+
+      const start = dateFilterStart ? new Date(dateFilterStart + 'T00:00:00') : null;
+      const end = dateFilterEnd ? new Date(dateFilterEnd + 'T23:59:59') : null;
+
+      const matchesStart = !start || releaseDate >= start;
+      const matchesEnd = !end || releaseDate <= end;
       return matchesStatus && matchesStart && matchesEnd;
     });
   }, [commissions, statusFilter, dateFilterStart, dateFilterEnd]);
 
   // Filtragem de Pedidos
   const filteredOrders = useMemo(() => {
+    const userMap = new Map<string, string>(users.map(u => [u.id, u.name]));
+    const searchStr = orderSearchTerm.toLowerCase();
+
     return orders.filter(o => {
-      const customer = users.find(u => u.id === o.customerId);
-      const searchStr = orderSearchTerm.toLowerCase();
-      const matchesSearch = o.id.toLowerCase().includes(searchStr) || customer?.name.toLowerCase().includes(searchStr);
+      const customerName = userMap.get(o.customerId) || '';
+      const matchesSearch = o.id.toLowerCase().includes(searchStr) || customerName.toLowerCase().includes(searchStr);
 
       const matchesStatus = orderStatusFilter === 'ALL' || o.status === orderStatusFilter;
 
       const orderDate = new Date(o.createdAt);
-      const matchesStart = !orderDateStart || orderDate >= new Date(orderDateStart);
-      const matchesEnd = !orderDateEnd || orderDate <= new Date(orderDateEnd);
+      const start = orderDateStart ? new Date(orderDateStart + 'T00:00:00') : null;
+      const end = orderDateEnd ? new Date(orderDateEnd + 'T23:59:59') : null;
+
+      const matchesStart = !start || orderDate >= start;
+      const matchesEnd = !end || orderDate <= end;
 
       return matchesSearch && matchesStatus && matchesStart && matchesEnd;
     }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -798,7 +833,8 @@ const AdminView: React.FC<AdminViewProps> = ({
     });
 
     if (invalidCommissions.length > 0) {
-      alert(`Erro: Você selecionou ${invalidCommissions.length} comissões com data de liberação diferente de hoje (${new Date().toLocaleDateString()}). A liquidação só é permitida na data exata de liberação.`);
+      setErrorMessage(`Erro: Você selecionou ${invalidCommissions.length} comissões fora da data de liberação (${new Date().toLocaleDateString()}).`);
+      setTimeout(() => setErrorMessage(null), 5000);
       return;
     }
 
@@ -810,7 +846,8 @@ const AdminView: React.FC<AdminViewProps> = ({
         }
       });
       setSelectedCommissionIds(new Set());
-      alert('Liquidação em lote processada com sucesso!');
+      setSuccessMessage('Liquidação em lote processada com sucesso!');
+      setTimeout(() => setSuccessMessage(null), 5000);
     }
   };
 
@@ -821,12 +858,14 @@ const AdminView: React.FC<AdminViewProps> = ({
       const releaseDateStr = commission.releaseDate.split('T')[0];
 
       if (releaseDateStr !== todayStr) {
-        alert(`Atenção: Esta comissão possui data de liberação (${new Date(commission.releaseDate).toLocaleDateString()}) diferente de hoje. O pagamento não pode ser confirmado.`);
+        setErrorMessage(`Atenção: Esta comissão possui data de liberação (${new Date(commission.releaseDate).toLocaleDateString()}) diferente de hoje.`);
+        setTimeout(() => setErrorMessage(null), 5000);
         return;
       }
 
       onUpdateCommission(id, { status: 'RELEASED' });
-      alert('Liquidação processada: Status alterado para PAGO.');
+      setSuccessMessage('Liquidação processada: Status alterado para PAGO.');
+      setTimeout(() => setSuccessMessage(null), 5000);
     }
   };
 
@@ -925,11 +964,13 @@ const AdminView: React.FC<AdminViewProps> = ({
         }
       }
 
-      alert(`Sucesso! ${migratedCount} produtos migrados. A página deve carregar muito mais rápido agora.`);
+      setSuccessMessage(`Sucesso! ${migratedCount} produtos migrados.`);
+      setTimeout(() => setSuccessMessage(null), 5000);
       if (onLoadUsers) onLoadUsers(); // Trigger refresh if available
     } catch (err) {
       console.error('[Migration] Erro:', err);
-      alert('Erro durante a migração. Verifique o console.');
+      setErrorMessage('Erro durante a migração. Verifique o console.');
+      setTimeout(() => setErrorMessage(null), 5000);
     }
   };
 
@@ -947,14 +988,14 @@ const AdminView: React.FC<AdminViewProps> = ({
     if (file) {
       try {
         // Compress differently based on use case
-        const compressedBlob = await compressImage(file, field === 'logo' ? 600 : 1920, 0.8) as Blob;
+        const compressedBlob = await compressImage(file, field === 'logo' ? 600 : 1600, 0.6) as Blob;
 
         const pathPrefix = field === 'logo' ? 'branding' : 'banners';
         const fileName = `${field}_${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
 
         const { data, error } = await supabase.storage
           .from('onbio-images')
-          .upload(`${pathPrefix}/${fileName}`, compressedBlob, { contentType: 'image/jpeg' });
+          .upload(`${pathPrefix}/${fileName}`, compressedBlob, { contentType: 'image/webp' });
 
         if (error) throw error;
 
@@ -971,12 +1012,14 @@ const AdminView: React.FC<AdminViewProps> = ({
               banners: [...customization.banners, publicUrl]
             });
           } else {
-            alert('Limite máximo de 3 banners atingido.');
+            setErrorMessage('Limite máximo de 3 banners atingido.');
+            setTimeout(() => setErrorMessage(null), 5000);
           }
         }
       } catch (err) {
         console.error('Error uploading file:', err);
-        alert('Erro ao carregar arquivo.');
+        setErrorMessage('Erro ao carregar arquivo.');
+        setTimeout(() => setErrorMessage(null), 5000);
       }
     }
   };
@@ -988,10 +1031,13 @@ const AdminView: React.FC<AdminViewProps> = ({
     });
   };
 
-  const totalSales = useMemo(() => orders.reduce((acc, o) => acc + o.total, 0), [orders]);
-  const totalPaidCommissions = useMemo(() =>
-    commissions.filter(c => c.status === 'RELEASED').reduce((acc, c) => acc + c.amount, 0)
-    , [commissions]);
+  const filteredTotalSales = useMemo(() => filteredOrders.reduce((acc, o) => acc + o.total, 0), [filteredOrders]);
+  const filteredTotalCommissions = useMemo(() => {
+    const orderIds = new Set(filteredOrders.map(o => o.id));
+    return commissions
+      .filter(c => orderIds.has(c.orderId))
+      .reduce((acc, c) => acc + c.amount, 0);
+  }, [filteredOrders, commissions]);
 
   const SidebarItem = ({ id, label, badge, icon }: { id: typeof activeTab, label: string, badge?: number, icon?: React.ReactNode }) => (
     <button
@@ -1043,31 +1089,22 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </aside>
 
-      <main className="flex-1 p-12 space-y-10">
+      <main className="flex-1 p-12 space-y-10 relative">
+        {(successMessage || errorMessage) && (
+          <div className="fixed top-8 right-8 z-[200] w-full max-w-sm pointer-events-none">
+            <div className="pointer-events-auto">
+              {successMessage && <Alert type="success" message={successMessage} />}
+              {errorMessage && <Alert type="error" message={errorMessage} />}
+            </div>
+          </div>
+        )}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <h1 className="text-4xl font-black text-[#002b5c] italic tracking-tighter uppercase">Onbio Central Admin</h1>
             <p className="text-slate-500 font-medium">Gestão centralizada de vendas, parceiros e logística.</p>
           </div>
           <div className="flex items-center gap-4">
-            <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
-              <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                <ShoppingBag size={24} />
-              </div>
-              <div>
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Faturamento Total</p>
-                <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(totalSales)}</p>
-              </div>
-            </div>
-            <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-green-100 transition-all">
-              <div className="w-12 h-12 bg-green-50 text-green-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                <Wallet size={24} />
-              </div>
-              <div>
-                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Comissões Pagas</p>
-                <p className="text-xl font-black text-green-600 tracking-tighter leading-none">R$ {formatCurrency(totalPaidCommissions)}</p>
-              </div>
-            </div>
+            {/* Cards removidos do header global */}
           </div>
         </header>
 
@@ -1095,42 +1132,65 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {withdrawalRequests.length === 0 ? (
                       <tr><td colSpan={5} className="py-20 text-center text-slate-400 font-bold italic uppercase tracking-widest opacity-50">Nenhuma solicitação de saque encontrada</td></tr>
                     ) : (
-                      withdrawalRequests.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map(req => {
-                        const usr = users.find(u => u.id === req.userId);
+                      (() => {
+                        const sorted = [...withdrawalRequests].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+                        const totalPages = Math.ceil(sorted.length / ITEMS_PER_PAGE);
+                        const paginated = sorted.slice((withdrawalsPage - 1) * ITEMS_PER_PAGE, withdrawalsPage * ITEMS_PER_PAGE);
+
                         return (
-                          <tr key={req.id} className="hover:bg-slate-50 transition-colors">
-                            <td className="px-8 py-5">
-                              <p className="font-black text-slate-900 leading-none mb-1">{usr?.name}</p>
-                              <p className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter">{usr?.role}</p>
-                            </td>
-                            <td className="px-8 py-5">
-                              <p className="text-xl font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(req.amount)}</p>
-                            </td>
-                            <td className="px-8 py-5">
-                              <p className="text-xs font-black text-slate-700 truncate max-w-[200px]">{req.pixKey}</p>
-                              <p className="text-[9px] font-bold text-slate-400 uppercase">{req.bankName}</p>
-                            </td>
-                            <td className="px-8 py-5">
-                              <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
-                                req.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
-                                  'bg-red-50 text-red-700'
-                                }`}>
-                                {req.status === 'APPROVED' ? 'PAGO' : req.status === 'PENDING' ? 'AGUARDANDO' : 'REJEITADO'}
-                              </span>
-                            </td>
-                            <td className="px-8 py-5 text-right">
-                              {req.status === 'PENDING' ? (
-                                <div className="flex justify-end gap-2">
-                                  <button onClick={() => onApproveWithdrawal(req.id)} className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm" title="Efetuar Pagamento"><Check size={18} strokeWidth={3} /></button>
-                                  <button onClick={() => onRejectWithdrawal(req.id)} className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition-all shadow-sm" title="Rejeitar Solicitação"><X size={18} strokeWidth={3} /></button>
-                                </div>
-                              ) : (
-                                <p className="text-[10px] font-bold text-slate-400 uppercase">{new Date(req.processedAt || '').toLocaleDateString()}</p>
-                              )}
-                            </td>
-                          </tr>
+                          <>
+                            {paginated.map(req => {
+                              const usr = users.find(u => u.id === req.userId);
+                              return (
+                                <tr key={req.id} className="hover:bg-slate-50 transition-colors">
+                                  <td className="px-8 py-5">
+                                    <p className="font-black text-slate-900 leading-none mb-1">{usr?.name}</p>
+                                    <p className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter">{usr?.role}</p>
+                                  </td>
+                                  <td className="px-8 py-5">
+                                    <p className="text-xl font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(req.amount)}</p>
+                                  </td>
+                                  <td className="px-8 py-5">
+                                    <p className="text-xs font-black text-slate-700 truncate max-w-[200px]">{req.pixKey}</p>
+                                    <p className="text-[9px] font-bold text-slate-400 uppercase">{req.bankName}</p>
+                                  </td>
+                                  <td className="px-8 py-5">
+                                    <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
+                                      req.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
+                                        'bg-red-50 text-red-700'
+                                      }`}>
+                                      {req.status === 'APPROVED' ? 'PAGO' : req.status === 'PENDING' ? 'AGUARDANDO' : 'REJEITADO'}
+                                    </span>
+                                  </td>
+                                  <td className="px-8 py-5 text-right">
+                                    {req.status === 'PENDING' ? (
+                                      <div className="flex justify-end gap-2">
+                                        <button onClick={() => onApproveWithdrawal(req.id)} className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm" title="Efetuar Pagamento"><Check size={18} strokeWidth={3} /></button>
+                                        <button onClick={() => onRejectWithdrawal(req.id)} className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition-all shadow-sm" title="Rejeitar Solicitação"><X size={18} strokeWidth={3} /></button>
+                                      </div>
+                                    ) : (
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase">{new Date(req.processedAt || '').toLocaleDateString()}</p>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                            {totalPages > 1 && (
+                              <tr>
+                                <td colSpan={5} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                                  <div className="flex items-center justify-between">
+                                    <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {withdrawalsPage} de {totalPages}</p>
+                                    <div className="flex gap-2">
+                                      <button disabled={withdrawalsPage === 1} onClick={() => { setWithdrawalsPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
+                                      <button disabled={withdrawalsPage === totalPages} onClick={() => { setWithdrawalsPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </>
                         );
-                      })
+                      })()
                     )}
                   </tbody>
                 </table>
@@ -1174,7 +1234,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.2em] flex items-center gap-2"><Fingerprint size={12} /> Dados Pessoais</p>
                                 <div className="space-y-1">
                                   <p className="text-sm font-bold text-slate-700">{req.data.email}</p>
-                                  <p className="text-xs text-slate-400 font-medium">CPF: {req.data.cpf}</p>
+                                  <p className="text-xs text-slate-400 font-medium">CPF: {maskValue(req.data.cpf)}</p>
                                   <p className="text-xs text-slate-400 font-medium">Fone: {req.data.phone}</p>
                                 </div>
                               </div>
@@ -1210,6 +1270,27 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'orders' && (
             <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+              {/* Cards de KPI Filtrados */}
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all flex-1 min-w-[240px]">
+                  <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <TrendingUp size={24} />
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Faturamento (Filtrado)</p>
+                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(filteredTotalSales)}</p>
+                  </div>
+                </div>
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-green-100 transition-all flex-1 min-w-[240px]">
+                  <div className="w-12 h-12 bg-green-50 text-green-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <DollarSign size={24} />
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Total Comissões (Filtrado)</p>
+                    <p className="text-xl font-black text-green-600 tracking-tighter leading-none">R$ {formatCurrency(filteredTotalCommissions)}</p>
+                  </div>
+                </div>
+              </div>
               <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col xl:flex-row gap-6 items-end">
                 <div className="flex-1 space-y-3 w-full">
                   <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Pesquisar Pedido</label>
@@ -1244,6 +1325,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Fim</label>
                     <input type="date" value={orderDateEnd} onChange={e => setOrderDateEnd(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-2xl font-bold text-sm outline-none" />
                   </div>
+                  {(orderSearchTerm || orderStatusFilter !== 'ALL' || orderDateStart || orderDateEnd) && (
+                    <button
+                      onClick={() => {
+                        setOrderSearchTerm('');
+                        setOrderStatusFilter('ALL');
+                        setOrderDateStart('');
+                        setOrderDateEnd('');
+                      }}
+                      className="p-3.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all border border-transparent hover:border-red-100 group mb-1"
+                      title="Limpar Filtros"
+                    >
+                      <X size={20} className="group-hover:rotate-90 transition-transform" />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1260,49 +1355,71 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredOrders.map(o => {
-                      const customer = users.find(u => u.id === o.customerId);
+                    {(() => {
+                      const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
+                      const paginated = filteredOrders.slice((ordersPage - 1) * ITEMS_PER_PAGE, ordersPage * ITEMS_PER_PAGE);
+
                       return (
-                        <tr key={o.id} onClick={() => setSelectedOrderForView(o)} className="hover:bg-slate-50 transition-colors cursor-pointer group">
-                          <td className="px-8 py-5">
-                            <p className="font-mono text-xs italic font-black text-slate-900 group-hover:text-[#002b5c]">#{o.id.slice(-8).toUpperCase()}</p>
-                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')}</p>
-                          </td>
-                          <td className="px-8 py-5">
-                            <p className="font-bold text-slate-900 group-hover:text-[#002b5c] transition-colors">{customer?.name || 'Visitante'}</p>
-                            <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email}</p>
-                          </td>
-                          <td className="px-8 py-5 font-black text-[#002b5c] text-base">R$ {formatCurrency(o.total)}</td>
-                          <td className="px-8 py-5 text-center">
-                            <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${o.status === OrderStatus.APPROVED ? 'bg-green-50 text-green-700' :
-                              o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                'bg-red-50 text-red-700'
-                              }`}>
-                              {o.status === OrderStatus.APPROVED ? 'Aprovado' :
-                                o.status === OrderStatus.PENDING ? 'Pendente' :
-                                  o.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
-                            </span>
-                          </td>
-                          <td className="px-8 py-5 text-right">
-                            {o.trackingCode ? (
-                              <div className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-600 px-3 py-1 rounded-lg">
-                                <Truck size={10} />
-                                <span className="text-[9px] font-black uppercase tracking-tighter">{o.trackingCode}</span>
-                              </div>
-                            ) : (
-                              <span className="text-[9px] font-bold text-slate-300 uppercase tracking-widest italic">Aguardando</span>
-                            )}
-                          </td>
-                          <td className="px-8 py-5 text-right">
-                            <div className="flex justify-end gap-2">
-                              <button className="p-2.5 text-slate-400 hover:text-[#002b5c] rounded-xl transition-all">
-                                <ArrowRight size={20} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
+                        <>
+                          {paginated.map(o => {
+                            const customer = users.find(u => u.id === o.customerId);
+                            return (
+                              <tr key={o.id} onClick={() => setSelectedOrderForView(o)} className="hover:bg-slate-50 transition-colors cursor-pointer group">
+                                <td className="px-8 py-5">
+                                  <p className="font-mono text-xs italic font-black text-slate-900 group-hover:text-[#002b5c]">#{o.id.slice(-8).toUpperCase()}</p>
+                                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')}</p>
+                                </td>
+                                <td className="px-8 py-5">
+                                  <p className="font-bold text-slate-900 group-hover:text-[#002b5c] transition-colors">{customer?.name || 'Visitante'}</p>
+                                  <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email}</p>
+                                </td>
+                                <td className="px-8 py-5 font-black text-[#002b5c] text-base">R$ {formatCurrency(o.total)}</td>
+                                <td className="px-8 py-5 text-center">
+                                  <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${o.status === OrderStatus.APPROVED ? 'bg-green-50 text-green-700' :
+                                    o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                      'bg-red-50 text-red-700'
+                                    }`}>
+                                    {o.status === OrderStatus.APPROVED ? 'Aprovado' :
+                                      o.status === OrderStatus.PENDING ? 'Pendente' :
+                                        o.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
+                                  </span>
+                                </td>
+                                <td className="px-8 py-5 text-right">
+                                  {o.trackingCode ? (
+                                    <div className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-600 px-3 py-1 rounded-lg">
+                                      <Truck size={10} />
+                                      <span className="text-[9px] font-black uppercase tracking-tighter">{o.trackingCode}</span>
+                                    </div>
+                                  ) : (
+                                    <span className="text-[9px] font-bold text-slate-300 uppercase tracking-widest italic">Aguardando</span>
+                                  )}
+                                </td>
+                                <td className="px-8 py-5 text-right">
+                                  <div className="flex justify-end gap-2">
+                                    <button className="p-2.5 text-slate-400 hover:text-[#002b5c] rounded-xl transition-all">
+                                      <ArrowRight size={20} />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {totalPages > 1 && (
+                            <tr>
+                              <td colSpan={6} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                                <div className="flex items-center justify-between">
+                                  <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {ordersPage} de {totalPages}</p>
+                                  <div className="flex gap-2">
+                                    <button disabled={ordersPage === 1} onClick={(e) => { e.stopPropagation(); setOrdersPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
+                                    <button disabled={ordersPage === totalPages} onClick={(e) => { e.stopPropagation(); setOrdersPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </>
                       );
-                    })}
+                    })()}
                   </tbody>
                 </table>
               </div>
@@ -1442,7 +1559,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                           onClick={() => {
                                             const text = `${addr.street}, ${addr.number}${addr.complement ? ' - ' + addr.complement : ''}\n${addr.neighborhood}\n${addr.city} - ${addr.state}\nCEP: ${addr.zipCode}`;
                                             navigator.clipboard.writeText(text);
-                                            alert('Endereço copiado!');
+                                            setSuccessMessage('Endereço copiado!');
+                                            setTimeout(() => setSuccessMessage(null), 3000);
                                           }}
                                           className="text-[8px] font-black text-slate-400 hover:text-indigo-600 uppercase tracking-widest flex items-center gap-1"
                                         >
@@ -1563,7 +1681,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     onClick={() => {
                                       if (confirm("Deseja processar as comissões deste pedido agora?")) {
                                         onUpdateOrderStatus(selectedOrderForView.id, OrderStatus.APPROVED);
-                                        alert("Processamento de comissões disparado!");
+                                        setSuccessMessage("Processamento de comissões disparado!");
+                                        setTimeout(() => setSuccessMessage(null), 5000);
                                       }
                                     }}
                                     className="w-full bg-blue-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-blue-700 transition-all shadow-lg"
@@ -1595,18 +1714,64 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'users' && (
             <div className="space-y-6">
-              <div className="flex justify-between items-center bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-                <div className="relative w-full max-w-md">
-                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                  <input
-                    type="text"
-                    placeholder="Buscar por nome, email ou CPF..."
-                    value={searchTerm}
-                    onChange={e => setSearchTerm(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-2xl outline-none focus:border-[#002b5c] transition-all"
-                  />
+              {/* User Role Stats Cards */}
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                {[
+                  { label: 'Total', count: users.length, icon: <Users size={20} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
+                  { label: 'Admins', count: users.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={20} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
+                  { label: 'Gestores', count: users.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={20} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+                  { label: 'Afiliados', count: users.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={20} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
+                  { label: 'Clientes', count: users.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={20} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
+                ].map((stat, i) => (
+                  <button
+                    key={i}
+                    onClick={() => setUserRoleFilter(stat.role as any)}
+                    className={`p-6 rounded-[2rem] border transition-all text-left flex flex-col gap-3 group relative overflow-hidden ${userRoleFilter === stat.role ? 'bg-white border-[#002b5c] shadow-md ring-2 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                  >
+                    <div className={`${stat.color} w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
+                      {stat.icon}
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">{stat.label}</p>
+                      <p className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">{stat.count}</p>
+                    </div>
+                    {userRoleFilter === stat.role && (
+                      <div className="absolute top-4 right-4 text-[#002b5c]">
+                        <CheckCircle size={16} />
+                      </div>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-col md:flex-row justify-between items-center gap-4 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
+                <div className="flex flex-col md:flex-row items-center gap-4 w-full md:max-w-2xl">
+                  <div className="relative w-full">
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                    <input
+                      type="text"
+                      placeholder="Buscar por nome, email ou CPF..."
+                      value={searchTerm}
+                      onChange={e => setSearchTerm(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-2xl outline-none focus:border-[#002b5c] transition-all font-bold"
+                    />
+                  </div>
+                  <div className="w-full md:w-64">
+                    <select
+                      value={userRoleFilter}
+                      onChange={(e) => setUserRoleFilter(e.target.value as any)}
+                      className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-2xl outline-none focus:border-[#002b5c] transition-all font-black uppercase text-[10px] tracking-widest appearance-none"
+                      style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
+                    >
+                      <option value="ALL">TODAS AS FUNÇÕES</option>
+                      <option value={UserRole.ADMIN}>ADMINISTRADORES</option>
+                      <option value={UserRole.MANAGER}>GESTORES</option>
+                      <option value={UserRole.AFFILIATE}>AFILIADOS</option>
+                      <option value={UserRole.CUSTOMER}>CLIENTES</option>
+                    </select>
+                  </div>
                 </div>
-                <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowUserForm(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 transition-all"><PlusCircle size={20} /> Novo Usuário</button>
+                <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }} className="w-full md:w-auto bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition-all active:scale-95"><PlusCircle size={20} /> Novo Usuário</button>
               </div>
 
               {showUserForm && (
@@ -1617,7 +1782,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">{editingUser ? 'Editar Perfil' : 'Cadastrar Usuário'}</h3>
                         <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Gerenciamento de acesso e dados do sistema</p>
                       </div>
-                      <button onClick={() => setShowUserForm(false)} className="p-3 bg-white border border-slate-200 rounded-2xl hover:rotate-90 transition-all shadow-sm"><X size={20} /></button>
+                      <button onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="p-3 bg-white border border-slate-200 rounded-2xl hover:rotate-90 transition-all shadow-sm"><X size={20} /></button>
                     </div>
 
                     <div className="px-8 py-4 bg-white border-b border-slate-50 flex gap-4 overflow-x-auto scrollbar-hide">
@@ -1649,21 +1814,36 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">E-MAIL *</label>
                               <input required type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
                             </div>
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-8">
                               <div className="space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF *</label>
-                                <input required value={userForm.cpf} onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })} placeholder="000.000.000-00" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
-                              </div>
-                              <div className="space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">RG</label>
-                                <input value={userForm.rg} onChange={e => setUserForm({ ...userForm, rg: maskRG(e.target.value) })} placeholder="00.000.000-0" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                                <div className="relative group">
+                                  <input
+                                    required
+                                    type={showCPF ? "text" : "password"}
+                                    value={userForm.cpf}
+                                    onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })}
+                                    placeholder="000.000.000-00"
+                                    className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowCPF(!showCPF)}
+                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#002b5c] transition-colors"
+                                  >
+                                    {showCPF ? <EyeOff size={18} /> : <Eye size={18} />}
+                                  </button>
+                                </div>
                               </div>
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                               <div className="space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
                                 <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none cursor-pointer">
-                                  {Object.values(UserRole).map(r => <option key={r} value={r}>{r}</option>)}
+                                  <option value={UserRole.ADMIN}>Administrador</option>
+                                  <option value={UserRole.MANAGER}>Gestor</option>
+                                  <option value={UserRole.AFFILIATE}>Afiliado</option>
+                                  <option value={UserRole.CUSTOMER}>Cliente</option>
                                 </select>
                               </div>
                               <div className="space-y-2">
@@ -1682,7 +1862,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         password: 'Onbio123',
                                         mustResetPassword: true
                                       });
-                                      alert('Senha resetada para: Onbio123. O usuário deverá trocá-la no próximo acesso.');
+                                      setSuccessMessage('Senha resetada para: Onbio123.');
+                                      setTimeout(() => setSuccessMessage(null), 5000);
                                     }
                                   }}
                                   className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-orange-50 text-orange-600 rounded-2xl font-black uppercase hover:bg-orange-600 hover:text-white transition-all group"
@@ -1766,19 +1947,6 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <p className="text-xs text-slate-500 font-medium">Informações obrigatórias para liquidação de comissões.</p>
                             </div>
                           </div>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">BANCO</label>
-                              <input value={userForm.bankAccount?.bankName} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, bankName: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" />
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">AGÊNCIA / CONTA</label>
-                              <div className="flex gap-2">
-                                <input placeholder="Ag." value={userForm.bankAccount?.agency} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, agency: e.target.value } })} className="w-24 bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold" />
-                                <input placeholder="Conta" value={userForm.bankAccount?.account} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, account: e.target.value } })} className="flex-1 bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold" />
-                              </div>
-                            </div>
-                          </div>
                           <div className="space-y-2">
                             <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CHAVE PIX PRINCIPAL *</label>
                             <input value={userForm.bankAccount?.pixKey} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none" />
@@ -1788,7 +1956,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </form>
 
                     <div className="p-8 border-t border-slate-100 bg-slate-50/50 flex gap-4 justify-between items-center">
-                      <button type="button" onClick={() => setShowUserForm(false)} className="px-6 py-3 text-slate-400 font-black uppercase text-[10px] tracking-widest hover:text-slate-600 transition-colors">DESCARTAR</button>
+                      <button type="button" onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="px-6 py-3 text-slate-400 font-black uppercase text-[10px] tracking-widest hover:text-slate-600 transition-colors">DESCARTAR</button>
                       <div className="flex gap-4">
                         {userFormTab !== 'ident' && (
                           <button type="button" onClick={() => setUserFormTab(userFormTab === 'bank' ? 'address' : 'ident')} className="px-10 py-4 bg-white border border-slate-200 rounded-2xl font-black uppercase text-[10px] hover:bg-slate-50 transition-all">VOLTAR</button>
@@ -1815,48 +1983,76 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {users.filter(u =>
-                      u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                      u.cpf?.includes(searchTerm)
-                    ).map(u => (
-                      <tr key={u.id} className="hover:bg-slate-50 transition-colors group">
-                        <td className="px-8 py-5">
-                          <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{u.name}</p>
-                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">CPF: {u.cpf || '---'}</p>
-                        </td>
-                        <td className="px-8 py-5 font-medium text-slate-600">{u.email}</td>
-                        <td className="px-8 py-5 text-center">
-                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
-                            u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
-                              u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
-                                'bg-slate-50 text-slate-500 border border-slate-200'
-                            }`}>
-                            {u.role}
-                          </span>
-                        </td>
-                        <td className="px-8 py-5 text-right">
-                          <div className="flex justify-end gap-2">
-                            <button
-                              onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowUserForm(true); }}
-                              className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
-                              title="Editar Usuário"
-                            >
-                              <Edit size={20} />
-                            </button>
-                            {onDeleteUser && (
-                              <button
-                                onClick={() => onDeleteUser(u.id)}
-                                className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
-                                title="Excluir do Sistema"
-                              >
-                                <Trash2 size={20} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                    {(() => {
+                      const filtered = users.filter(u => {
+                        const matchesSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          u.cpf?.includes(searchTerm);
+                        const matchesRole = userRoleFilter === 'ALL' || u.role === userRoleFilter;
+                        return matchesSearch && matchesRole;
+                      }).sort((a, b) => a.name.localeCompare(b.name));
+                      const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
+                      const paginated = filtered.slice((usersPage - 1) * ITEMS_PER_PAGE, usersPage * ITEMS_PER_PAGE);
+
+                      return (
+                        <>
+                          {paginated.map(u => (
+                            <tr key={u.id} className="hover:bg-slate-50 transition-colors group">
+                              <td className="px-8 py-5">
+                                <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{u.name}</p>
+                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Documento: {maskValue(u.cpf)}</p>
+                              </td>
+                              <td className="px-8 py-5 font-medium text-slate-600">{u.email}</td>
+                              <td className="px-8 py-5 text-center">
+                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
+                                  u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
+                                    u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
+                                      'bg-slate-50 text-slate-500 border border-slate-200'
+                                  }`}>
+                                  {u.role === UserRole.ADMIN ? 'Administrador' :
+                                    u.role === UserRole.MANAGER ? 'Gestor' :
+                                      u.role === UserRole.AFFILIATE ? 'Afiliado' :
+                                        'Cliente'}
+                                </span>
+                              </td>
+                              <td className="px-8 py-5 text-right">
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
+                                    className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
+                                    title="Editar Usuário"
+                                  >
+                                    <Edit size={20} />
+                                  </button>
+                                  {onDeleteUser && (
+                                    <button
+                                      onClick={() => onDeleteUser(u.id)}
+                                      className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                                      title="Excluir do Sistema"
+                                    >
+                                      <Trash2 size={20} />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {totalPages > 1 && (
+                            <tr>
+                              <td colSpan={4} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                                <div className="flex items-center justify-between">
+                                  <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {usersPage} de {totalPages}</p>
+                                  <div className="flex gap-2">
+                                    <button disabled={usersPage === 1} onClick={() => { setUsersPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
+                                    <button disabled={usersPage === totalPages} onClick={() => { setUsersPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </>
+                      );
+                    })()}
                   </tbody>
                 </table>
               </div>
@@ -1883,6 +2079,19 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Término (Liberação)</label>
                     <div className="relative group"><Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 transition-colors" size={18} /><input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div>
                   </div>
+                  {(statusFilter !== 'PENDING' || dateFilterStart || dateFilterEnd) && (
+                    <button
+                      onClick={() => {
+                        setStatusFilter('PENDING');
+                        setDateFilterStart('');
+                        setDateFilterEnd('');
+                      }}
+                      className="p-3.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all border border-transparent hover:border-red-100 group self-end"
+                      title="Limpar Filtros"
+                    >
+                      <X size={20} className="group-hover:rotate-90 transition-transform" />
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-end h-full">
                   {selectedCommissionIds.size > 0 && <button onClick={handleBulkPayment} className="bg-emerald-600 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center gap-3 hover:brightness-110 transition-all shadow-xl shadow-emerald-100"><Banknote size={20} /> Liquidar Selecionados ({selectedCommissionIds.size})</button>}
@@ -1894,19 +2103,41 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <tr><th className="px-8 py-6 w-10"></th><th className="px-8 py-6">Afiliado / Gestor</th><th className="px-8 py-6">Valor</th><th className="px-8 py-6">Data de Liberação</th><th className="px-8 py-6 text-right">Status / Ação</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredCommissions.map(comm => {
-                      const usr = users.find(u => u.id === comm.userId);
-                      const isPastDue = new Date(comm.releaseDate) <= new Date();
+                    {(() => {
+                      const totalPages = Math.ceil(filteredCommissions.length / ITEMS_PER_PAGE);
+                      const paginated = filteredCommissions.slice((commissionsPage - 1) * ITEMS_PER_PAGE, commissionsPage * ITEMS_PER_PAGE);
+
                       return (
-                        <tr key={comm.id} className="hover:bg-slate-50 transition-colors group">
-                          <td className="px-8 py-6">{comm.status === 'PENDING' && <input type="checkbox" checked={selectedCommissionIds.has(comm.id)} onChange={() => toggleSelection(comm.id)} className="w-6 h-6 rounded-lg border-slate-200 text-[#002b5c] focus:ring-[#002b5c] cursor-pointer" />}</td>
-                          <td className="px-8 py-6"><div className="flex items-center gap-4"><div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>{usr?.role === UserRole.MANAGER ? 'G' : 'A'}</div><div><p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{usr?.name || 'Parceiro'}</p><p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p></div></div></td>
-                          <td className="px-8 py-6"><p className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(comm.amount)}</p></td>
-                          <td className="px-8 py-6"><div className="flex items-center gap-2"><Calendar size={14} className={isPastDue ? 'text-emerald-500' : 'text-slate-300'} /><p className={`text-xs font-black tracking-tight ${isPastDue ? 'text-emerald-600' : 'text-slate-500'}`}>{new Date(comm.releaseDate).toLocaleDateString('pt-BR')}</p>{!isPastDue && comm.status === 'PENDING' && <span className="text-[8px] font-black bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full uppercase ml-2">Bloqueado</span>}</div></td>
-                          <td className="px-8 py-6 text-right"><div className="flex items-center justify-end gap-3">{comm.status === 'PENDING' ? <><button onClick={() => handleSinglePayment(comm.id)} className="p-3 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-all" title="Efetuar Pagamento"><Check size={20} strokeWidth={3} /></button><button onClick={() => onUpdateCommission(comm.id, { status: 'BLOCKED' })} className="p-3 text-red-400 bg-red-50 hover:bg-red-100 rounded-xl transition-all" title="Bloquear Pagamento"><Ban size={20} strokeWidth={3} /></button></> : <div className={`px-5 py-2 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${comm.status === 'RELEASED' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>{comm.status === 'RELEASED' ? <><Check size={14} strokeWidth={3} /> Liquidado</> : <><Ban size={14} strokeWidth={3} /> Bloqueado</>}</div>}</div></td>
-                        </tr>
+                        <>
+                          {paginated.map(comm => {
+                            const usr = users.find(u => u.id === comm.userId);
+                            const isPastDue = new Date(comm.releaseDate) <= new Date();
+                            return (
+                              <tr key={comm.id} className="hover:bg-slate-50 transition-colors group">
+                                <td className="px-8 py-6">{comm.status === 'PENDING' && <input type="checkbox" checked={selectedCommissionIds.has(comm.id)} onChange={() => toggleSelection(comm.id)} className="w-6 h-6 rounded-lg border-slate-200 text-[#002b5c] focus:ring-[#002b5c] cursor-pointer" />}</td>
+                                <td className="px-8 py-6"><div className="flex items-center gap-4"><div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>{usr?.role === UserRole.MANAGER ? 'G' : 'A'}</div><div><p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{usr?.name || 'Parceiro'}</p><p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p></div></div></td>
+                                <td className="px-8 py-6"><p className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(comm.amount)}</p></td>
+                                <td className="px-8 py-6"><div className="flex items-center gap-2"><Calendar size={14} className={isPastDue ? 'text-emerald-500' : 'text-slate-300'} /><p className={`text-xs font-black tracking-tight ${isPastDue ? 'text-emerald-600' : 'text-slate-500'}`}>{new Date(comm.releaseDate).toLocaleDateString('pt-BR')}</p>{!isPastDue && comm.status === 'PENDING' && <span className="text-[8px] font-black bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full uppercase ml-2">Bloqueado</span>}</div></td>
+                                <td className="px-8 py-6 text-right"><div className="flex items-center justify-end gap-3">{comm.status === 'PENDING' ? <><button onClick={() => handleSinglePayment(comm.id)} className="p-3 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-all" title="Efetuar Pagamento"><Check size={20} strokeWidth={3} /></button><button onClick={() => onUpdateCommission(comm.id, { status: 'BLOCKED' })} className="p-3 text-red-400 bg-red-50 hover:bg-red-100 rounded-xl transition-all" title="Bloquear Pagamento"><Ban size={20} strokeWidth={3} /></button></> : <div className={`px-5 py-2 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${comm.status === 'RELEASED' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>{comm.status === 'RELEASED' ? <><Check size={14} strokeWidth={3} /> Liquidado</> : <><Ban size={14} strokeWidth={3} /> Bloqueado</>}</div>}</div></td>
+                              </tr>
+                            );
+                          })}
+                          {totalPages > 1 && (
+                            <tr>
+                              <td colSpan={5} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                                <div className="flex items-center justify-between">
+                                  <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {commissionsPage} de {totalPages}</p>
+                                  <div className="flex gap-2">
+                                    <button disabled={commissionsPage === 1} onClick={() => { setCommissionsPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
+                                    <button disabled={commissionsPage === totalPages} onClick={() => { setCommissionsPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </>
                       );
-                    })}
+                    })()}
                   </tbody>
                 </table>
               </div>
@@ -2062,9 +2293,62 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <tr><th className="px-8 py-5">Produto</th><th className="px-8 py-5">Categoria</th><th className="px-8 py-5">Preço Base</th><th className="px-8 py-5">Estoque</th><th className="px-8 py-5 text-right">Ação</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase())).map(p => (
-                      <tr key={p.id} className="hover:bg-slate-50 group"><td className="px-8 py-5"><div className="flex items-center gap-4"><div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0"><img src={p.images[0]} className="w-full h-full object-contain" /></div><div className="max-w-xs"><p className="font-black text-slate-900 italic truncate">{p.name}</p><p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p></div></div></td><td className="px-8 py-5"><span className="px-3 py-1 rounded-full bg-blue-50 text-[#002b5c] text-[9px] font-black uppercase">{categories.find(c => c.id === p.categoryId)?.name || '---'}</span></td><td className="px-8 py-5"><p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(p.price)}</p></td><td className="px-8 py-5"><div className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span><p className="font-black">{p.stock} un</p></div></td><td className="px-8 py-5 text-right"><div className="flex justify-end gap-2"><button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button><button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button></div></td></tr>
-                    ))}
+                    {(() => {
+                      const filtered = products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase()));
+                      const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
+                      const paginated = filtered.slice((productsPage - 1) * ITEMS_PER_PAGE, productsPage * ITEMS_PER_PAGE);
+
+                      return (
+                        <>
+                          {paginated.map(p => (
+                            <tr key={p.id} className="hover:bg-slate-50 group">
+                              <td className="px-8 py-5">
+                                <div className="flex items-center gap-4">
+                                  <div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0">
+                                    <img src={p.images[0]} className="w-full h-full object-contain" />
+                                  </div>
+                                  <div className="max-w-xs">
+                                    <p className="font-black text-slate-900 italic truncate">{p.name}</p>
+                                    <p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-8 py-5">
+                                <span className="px-3 py-1 rounded-full bg-blue-50 text-[#002b5c] text-[9px] font-black uppercase">
+                                  {categories.find(c => c.id === p.categoryId)?.name || '---'}
+                                </span>
+                              </td>
+                              <td className="px-8 py-5"><p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(p.price)}</p></td>
+                              <td className="px-8 py-5">
+                                <div className="flex items-center gap-2">
+                                  <span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
+                                  <p className="font-black">{p.stock} un</p>
+                                </div>
+                              </td>
+                              <td className="px-8 py-5 text-right">
+                                <div className="flex justify-end gap-2">
+                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button>
+                                  <button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {totalPages > 1 && (
+                            <tr>
+                              <td colSpan={5} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                                <div className="flex items-center justify-between">
+                                  <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {productsPage} de {totalPages}</p>
+                                  <div className="flex gap-2">
+                                    <button disabled={productsPage === 1} onClick={() => { setProductsPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
+                                    <button disabled={productsPage === totalPages} onClick={() => { setProductsPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </>
+                      );
+                    })()}
                   </tbody>
                 </table>
               </div>
@@ -2279,9 +2563,45 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                  <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/30">
+                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">
+                      {selectedWithdrawalIds.size > 0 ? `${selectedWithdrawalIds.size} selecionados` : 'Selecione solicitações para pagar em massa'}
+                    </p>
+                    {selectedWithdrawalIds.size > 0 && (
+                      <button
+                        onClick={async () => {
+                          const selectedRequests = withdrawalRequests.filter(r => selectedWithdrawalIds.has(r.id));
+                          if (confirm(`Deseja processar o pagamento de ${selectedRequests.length} solicitações via Mercado Pago?`)) {
+                            if (onMassPayWithdrawals) {
+                              await onMassPayWithdrawals(Array.from(selectedWithdrawalIds));
+                              setSelectedWithdrawalIds(new Set());
+                            }
+                          }
+                        }}
+                        className="bg-emerald-600 text-white px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg shadow-emerald-200 hover:brightness-110 flex items-center gap-2"
+                      >
+                        <DollarSign size={16} /> Pagar em Massa via Mercado Pago
+                      </button>
+                    )}
+                  </div>
                   <table className="w-full text-left">
                     <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
                       <tr>
+                        <th className="px-6 py-5">
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                            checked={withdrawalRequests.filter(r => r.status === 'PENDING').length > 0 && selectedWithdrawalIds.size === withdrawalRequests.filter(r => r.status === 'PENDING').length}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                const pendingIds = withdrawalRequests.filter(r => r.status === 'PENDING').map(r => r.id);
+                                setSelectedWithdrawalIds(new Set(pendingIds));
+                              } else {
+                                setSelectedWithdrawalIds(new Set());
+                              }
+                            }}
+                          />
+                        </th>
                         <th className="px-8 py-5">Solicitante</th>
                         <th className="px-8 py-5">Valor</th>
                         <th className="px-8 py-5">Dados Bancários / PIX</th>
@@ -2293,7 +2613,22 @@ const AdminView: React.FC<AdminViewProps> = ({
                       {withdrawalRequests.map(req => {
                         const user = users.find(u => u.id === req.userId);
                         return (
-                          <tr key={req.id} className="hover:bg-slate-50 transition-colors">
+                          <tr key={req.id} className={`hover:bg-slate-50 transition-colors ${selectedWithdrawalIds.has(req.id) ? 'bg-indigo-50/30' : ''}`}>
+                            <td className="px-6 py-5">
+                              {req.status === 'PENDING' && (
+                                <input
+                                  type="checkbox"
+                                  className="w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                                  checked={selectedWithdrawalIds.has(req.id)}
+                                  onChange={() => {
+                                    const next = new Set(selectedWithdrawalIds);
+                                    if (next.has(req.id)) next.delete(req.id);
+                                    else next.add(req.id);
+                                    setSelectedWithdrawalIds(next);
+                                  }}
+                                />
+                              )}
+                            </td>
                             <td className="px-8 py-5">
                               <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center font-black text-slate-500 text-xs">
@@ -2310,8 +2645,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </td>
                             <td className="px-8 py-5">
                               <div className="text-xs text-slate-600 space-y-1">
-                                <p className="font-bold flex items-center gap-1"><img src="https://icongr.am/fontawesome/bank.svg?size=12&color=64748b" /> {req.bankInfo.bankName}</p>
-                                <p>PIX: <span className="font-mono bg-slate-100 px-1 rounded">{req.bankInfo.pixKey}</span></p>
+                                <p className="font-bold flex items-center gap-1"><Landmark size={12} className="text-slate-400" /> {req.bankName}</p>
+                                <p>PIX: <span className="font-mono bg-slate-100 px-1 rounded">{req.pixKey}</span></p>
                               </div>
                             </td>
                             <td className="px-8 py-5">
@@ -2347,7 +2682,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       })}
                       {withdrawalRequests.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="px-8 py-10 text-center text-slate-400 italic">Nenhuma solicitação de saque.</td>
+                          <td colSpan={6} className="px-8 py-10 text-center text-slate-400 italic">Nenhuma solicitação de saque.</td>
                         </tr>
                       )}
                     </tbody>
@@ -2554,7 +2889,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <button
                           onClick={() => {
                             onUpdateLogistics({ ...tempLogistics, enabled: true });
-                            alert('Configurações do Super Frete salvas e ativadas!');
+                            setSuccessMessage('Configurações do Super Frete salvas!');
+                            setTimeout(() => setSuccessMessage(null), 5000);
                           }}
                           className="bg-indigo-600 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg flex-1 flex items-center justify-center gap-2 hover:brightness-110 transition-all"
                         >
@@ -2565,7 +2901,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <button
                             onClick={() => {
                               onUpdateLogistics({ ...tempLogistics, enabled: false });
-                              alert('Integração desativada.');
+                              setSuccessMessage('Integração desativada.');
+                              setTimeout(() => setSuccessMessage(null), 5000);
                             }}
                             className="bg-red-50 text-red-500 border border-red-100 px-4 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"
                           >
@@ -2575,7 +2912,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <button
                             onClick={() => {
                               onUpdateLogistics({ ...tempLogistics, enabled: false });
-                              alert('Configurações salvas (Inativo).');
+                              setSuccessMessage('Configurações salvas (Inativo).');
+                              setTimeout(() => setSuccessMessage(null), 5000);
                             }}
                             className="px-4 py-3 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-indigo-600 transition-all"
                           >
@@ -2682,7 +3020,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <input
                           value={tempPayment.directPixKey || ''}
                           onChange={(e) => setTempPayment({ ...tempPayment, directPixKey: e.target.value })}
-                          className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-xl text-sm font-bold outline-none focus:white focus:border-[#009ee3] transition-all"
+                          className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-xl text-sm font-bold outline-none focus:bg-white focus:border-[#009ee3] transition-all"
                           placeholder="CPF, Email, ou Chave Aleatória"
                         />
                       </div>
@@ -2692,7 +3030,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <button
                             onClick={() => {
                               onUpdatePaymentConfig(tempPayment);
-                              alert('Configurações salvas e ativadas!');
+                              setSuccessMessage('Configurações salvas e ativadas!');
+                              setTimeout(() => setSuccessMessage(null), 5000);
                             }}
                             className="w-full bg-[#009ee3] text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-md hover:brightness-110 active:scale-[0.98] transition-all"
                           >
@@ -2703,7 +3042,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <button
                               onClick={() => {
                                 onUpdatePaymentConfig({ ...tempPayment, mercadopagoEnabled: true });
-                                alert('Configurações salvas e Mercado Pago ATIVADO!');
+                                setSuccessMessage('Mercado Pago ATIVADO!');
+                                setTimeout(() => setSuccessMessage(null), 5000);
                               }}
                               className="flex-1 bg-emerald-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-md hover:brightness-110 transition-all"
                             >
@@ -2712,7 +3052,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <button
                               onClick={() => {
                                 onUpdatePaymentConfig(tempPayment);
-                                alert('Configurações salvas (Inativo).');
+                                setSuccessMessage('Configurações salvas (Inativo).');
+                                setTimeout(() => setSuccessMessage(null), 5000);
                               }}
                               className="px-4 py-3 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-blue-600 transition-all border border-transparent hover:border-slate-200 rounded-xl"
                             >
@@ -2770,6 +3111,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">Client ID</label>
                       <input
                         type="text"
+                        name="bling-client-id"
+                        autoComplete="off"
                         value={tempBling.clientId}
                         onChange={(e) => setTempBling({ ...tempBling, clientId: e.target.value })}
                         placeholder="Insira o Client ID"
@@ -2780,6 +3123,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">Client Secret</label>
                       <input
                         type="password"
+                        name="bling-client-secret"
+                        autoComplete="new-password"
                         value={tempBling.clientSecret}
                         onChange={(e) => setTempBling({ ...tempBling, clientSecret: e.target.value })}
                         placeholder="Insira o Client Secret"
@@ -2805,7 +3150,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <button
                       onClick={() => {
                         onUpdateBlingConfig(tempBling);
-                        alert('Configurações do Bling salvas com sucesso!');
+                        setSuccessMessage('Configurações do Bling salvas!');
+                        setTimeout(() => setSuccessMessage(null), 5000);
                       }}
                       className="w-full bg-slate-900 text-white py-3 rounded-xl font-black uppercase text-[10px] hover:bg-black transition-all active:scale-95"
                     >
@@ -2940,8 +3286,8 @@ const AdminView: React.FC<AdminViewProps> = ({
             </div>
           )}
         </div>
-      </main >
-    </div >
+      </main>
+    </div>
   );
 };
 
