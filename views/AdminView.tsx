@@ -87,7 +87,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [selectedOrderForView, setSelectedOrderForView] = useState<Order | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [isBulkGeneratingLabels, setIsBulkGeneratingLabels] = useState(false);
-  const [isGeneratingLabel, setIsGeneratingLabel] = useState(false);
+  // Stores the orderId currently being generated to disable only that row's button
+  const [generatingLabelOrderId, setGeneratingLabelOrderId] = useState<string | null>(null);
+  // Keep legacy alias for backward compat with detail modal
+  const isGeneratingLabel = generatingLabelOrderId !== null;
 
   // Estados para Usuários
   const [showUserForm, setShowUserForm] = useState(false);
@@ -327,7 +330,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       return;
     }
 
-    setIsGeneratingLabel(true);
+    setGeneratingLabelOrderId(orderId);
 
     try {
       // Mapear serviço (Priorizar o ID exato salvo no checkout)
@@ -495,7 +498,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       console.error("Erro ao gerar etiqueta:", err);
       alert(`Erro na Super Frete: ${err.message}`);
     } finally {
-      setIsGeneratingLabel(false);
+      setGeneratingLabelOrderId(null);
     }
   };
 
@@ -1517,8 +1520,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <tbody className="divide-y divide-slate-100">
                         {paginated.map(o => {
                           const customer = users.find(u => u.id === o.customerId);
+                          const needsLabel = o.status === OrderStatus.APPROVED && !o.shippingLabelUrl && !o.labelId;
                           return (
-                            <tr key={o.id} onClick={() => setSelectedOrderForView(o)} className={`${selectedOrderIds.has(o.id) ? 'bg-indigo-50/30' : 'hover:bg-slate-50'} transition-colors cursor-pointer group`}>
+                            <tr key={o.id} onClick={() => setSelectedOrderForView(o)} className={`transition-colors cursor-pointer group border-l-4 ${selectedOrderIds.has(o.id) ? 'bg-indigo-50/30 border-l-indigo-300' : needsLabel ? 'bg-amber-50/50 hover:bg-amber-50 border-l-amber-400' : 'hover:bg-slate-50 border-l-transparent'}`}>
                               <td className="px-8 py-5" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex items-center justify-center">
                                   <input
@@ -1591,35 +1595,46 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </td>
                               <td className="px-8 py-5 text-right" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex justify-end gap-2">
-                                    {o.shippingLabelUrl && (
-                                      <a
-                                        href={o.shippingLabelUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
-                                        title="Imprimir Etiqueta"
-                                      >
-                                        <Printer size={18} />
-                                      </a>
-                                    )}
-                                    {!o.shippingLabelUrl && o.labelId && (
-                                      <button
-                                        onClick={() => handleSyncTracking(o)}
-                                        disabled={isSyncingTracking}
-                                        className="p-2.5 bg-amber-50 text-amber-600 rounded-xl hover:bg-amber-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
-                                        title="Sincronizar Etiqueta/Rastreio"
-                                      >
-                                        {isSyncingTracking ? <RefreshCw size={18} className="animate-spin" /> : <RefreshCw size={18} />}
-                                      </button>
-                                    )}
+                                  {/* Print button — always visible when label url exists */}
+                                  {o.shippingLabelUrl && (
+                                    <a
+                                      href={o.shippingLabelUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
+                                      title="Imprimir Etiqueta"
+                                    >
+                                      <Printer size={18} />
+                                    </a>
+                                  )}
+                                  {/* Sync button — when labelId exists but URL hasn't been saved yet */}
+                                  {!o.shippingLabelUrl && o.labelId && (
+                                    <button
+                                      onClick={() => handleSyncTracking(o)}
+                                      disabled={isSyncingTracking}
+                                      className="p-2.5 bg-amber-50 text-amber-600 rounded-xl hover:bg-amber-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
+                                      title="Recuperar URL da Etiqueta"
+                                    >
+                                      {isSyncingTracking ? <RefreshCw size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+                                    </button>
+                                  )}
+                                  {/* Generate button — per-order loading state prevents duplicate clicks */}
                                   {!o.shippingLabelUrl && !o.labelId && o.status === OrderStatus.APPROVED && (
                                     <button
                                       onClick={() => handleGenerateLabel(o.id)}
-                                      disabled={isGeneratingLabel}
-                                      className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
-                                      title="Gerar Etiqueta"
+                                      disabled={generatingLabelOrderId !== null}
+                                      className={`p-2.5 rounded-xl transition-all shadow-sm flex items-center justify-center ${
+                                        generatingLabelOrderId === o.id
+                                          ? 'bg-indigo-600 text-white cursor-not-allowed opacity-80'
+                                          : generatingLabelOrderId !== null
+                                          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                          : 'bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white'
+                                      }`}
+                                      title={generatingLabelOrderId === o.id ? 'Gerando etiqueta...' : 'Gerar Etiqueta'}
                                     >
-                                      <Receipt size={18} />
+                                      {generatingLabelOrderId === o.id
+                                        ? <RefreshCw size={18} className="animate-spin" />
+                                        : <Receipt size={18} />}
                                     </button>
                                   )}
                                   <button
