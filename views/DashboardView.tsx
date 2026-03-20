@@ -9,7 +9,7 @@ import {
   Calendar, Mail, Users, ChevronRight, Hash, ReceiptText,
   Search, Filter, ArrowDownRight, Tag, BarChart as BarChartIcon, Info, Save, X, Edit,
   TrendingDown, Check, UserPlus, Phone, Briefcase, Link2, Copy, AlertCircle, Banknote, Wallet,
-  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2, Truck, Box, Zap, QrCode, Receipt, Globe, ChevronDown, Lock
+  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2, Truck, Box, Zap, QrCode, Receipt, Globe, ChevronDown, Lock, ShieldCheck
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList
@@ -47,7 +47,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals'>('overview');
   const [searchTerm, setSearchTerm] = useState('');
   const [salesStatusFilter, setSalesStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'AVAILABLE'>('ALL');
-  const [salesDateFilter, setSalesDateFilter] = useState<string>('');
+  const [salesMonthFilter, setSalesMonthFilter] = useState<number>(new Date().getMonth());
+  const [salesYearFilter, setSalesYearFilter] = useState<number>(new Date().getFullYear());
 
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<User>(user);
@@ -57,6 +58,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   const [isEditingGoal, setIsEditingGoal] = useState(false);
   const [tempGoal, setTempGoal] = useState(user.teamGoal?.toString() || '0');
+  const [withdrawalAmount, setWithdrawalAmount] = useState<number>(0);
+  const [withdrawalAmountStr, setWithdrawalAmountStr] = useState<string>('');
+  const [withdrawalDeclarations, setWithdrawalDeclarations] = useState({
+    commissions: false,
+    taxes: false,
+    noEmployment: false
+  });
+  const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
+  const [isUploadingInvoice, setIsUploadingInvoice] = useState(false);
 
   // Filtros de Período (Mês e Ano)
   const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
@@ -98,6 +108,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [rating, setRating] = useState(5);
   const [reviewContent, setReviewContent] = useState('');
+
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -188,10 +199,26 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     setIsPaying(null);
   };
 
-  const MINIMUM_WITHDRAWAL = 100.00;
+  const MINIMUM_WITHDRAWAL = typeof rules?.MIN_WITHDRAWAL_AMOUNT === 'number' 
+    ? rules.MIN_WITHDRAWAL_AMOUNT 
+    : (typeof rules?.min_withdrawal === 'number' ? rules.min_withdrawal : 100.00);
 
   // --- MÁSCARAS ---
-  const maskCPF = (v: string) => v.replace(/\D/g, '').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 14);
+  const maskCPF = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length <= 11) {
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+      return v.slice(0, 14);
+    } else {
+      v = v.replace(/^(\d{2})(\d)/, "$1.$2");
+      v = v.replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3");
+      v = v.replace(/\.(\d{3})(\d)/, ".$1/$2");
+      v = v.replace(/(\d{4})(\d)/, "$1-$2");
+      return v.slice(0, 18);
+    }
+  };
   const maskPhone = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 15);
   const maskCEP = (v: string) => v.replace(/\D/g, '').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 9);
   const maskDate = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1/$2').replace(/(\d{2})(\d)/, '$1/$2').slice(0, 10);
@@ -301,8 +328,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     const availableCommissions = pendingCommissions.filter(c => new Date(c.releaseDate) <= today);
     const rawAvailableBalance = availableCommissions.reduce((acc, c) => acc + c.amount, 0);
 
-    // O saldo disponível para NOVOS saques deve subtrair o que já foi sacado ou está em processamento
-    const availableBalance = Math.max(0, rawAvailableBalance - totalWithdrawn - totalWithdrawalPending);
+    // O saldo disponível para NOVOS saques deve subtrair o que está em processamento
+    // totalWithdrawn (Saques APROVADOS) não deve ser subtraído aqui pois rawAvailableBalance 
+    // já é calculado apenas sobre comissões PENDING. Quando o saque é aprovado, as comissões passam para RELEASED
+    // e param de contar no rawAvailableBalance naturalmente.
+    const availableBalance = Math.max(0, rawAvailableBalance - totalWithdrawalPending);
 
     const actualPending = pendingCommissions.filter(c => new Date(c.releaseDate) > today).reduce((acc, c) => acc + c.amount, 0);
 
@@ -326,9 +356,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     const teamTotalVolume = orders
       .filter(o => {
         const orderDate = new Date(o.createdAt);
-        // Inclui as vendas do próprio gestor + as vendas dos afiliados do time
         return o.affiliateId &&
-          (o.affiliateId === user.id || teamMemberIds.has(o.affiliateId)) &&
+          teamMemberIds.has(o.affiliateId) &&
           o.status === OrderStatus.APPROVED &&
           orderDate.getMonth() === currentMonth &&
           orderDate.getFullYear() === currentYear;
@@ -378,14 +407,58 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       value: p.total
     }));
 
+    // Rank de Afiliados (Top 10)
+    const salesByAffiliate: Record<string, number> = {};
+    orders
+      .filter(o => {
+        const orderDate = new Date(o.createdAt);
+        return o.status === OrderStatus.APPROVED &&
+               o.affiliateId &&
+               orderDate.getMonth() === currentMonth &&
+               orderDate.getFullYear() === currentYear;
+      })
+      .forEach(o => {
+        salesByAffiliate[o.affiliateId!] = (salesByAffiliate[o.affiliateId!] || 0) + (o.total - (o.shippingCost || 0));
+      });
+
+    const affiliateSalesRank = Object.entries(salesByAffiliate)
+      .filter(([id]) => id !== user.id)
+      .map(([id, total]) => ({
+        name: allUsers.find(u => u.id === id)?.name.split(' ')[0] || 'Parceiro',
+        value: total
+      }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 10);
+
+    // Total de saques no mês atual (Aprovados + Pendentes) para controle de limite CPF
+    const withdrawalTotalThisMonth = myWithdrawals
+      .filter(w => {
+        const d = new Date(w.createdAt);
+        return d.getMonth() === new Date().getMonth() && 
+               d.getFullYear() === new Date().getFullYear() &&
+               (w.status === 'APPROVED' || w.status === 'PENDING');
+      })
+      .reduce((acc, w) => acc + w.amount, 0);
+
     return {
       totalEarned, pending: actualPending, availableBalance, totalSalesVolume,
+      totalEarnedRaw: totalEarned, // aliased
       salesCount: directOrderIds.size, currentTier, nextTier, tierProgress, teamTotalVolume,
       totalWithdrawn, totalWithdrawalPending, teamSize: team.length,
       goalProgress,
-      monthlySalesData
+      monthlySalesData,
+      affiliateSalesRank,
+      withdrawalTotalThisMonth
     };
   }, [commissions, orders, tiers, user.id, user.teamGoal, team, withdrawalRequests, filterMonth, filterYear]);
+
+  // Sincronizar valor do saque quando o modal abre
+  useEffect(() => {
+    if (showWithdrawalModal && stats.availableBalance >= MINIMUM_WITHDRAWAL) {
+      setWithdrawalAmount(stats.availableBalance);
+      setWithdrawalAmountStr(stats.availableBalance.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
+    }
+  }, [showWithdrawalModal, stats.availableBalance, MINIMUM_WITHDRAWAL]);
 
   const handleWithdrawalRequestInternal = () => {
     if (!user.bankAccount?.pixKey) {
@@ -400,24 +473,76 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       return;
     }
 
-    setIsProcessingWithdrawal(true);
-    const request: WithdrawalRequest = {
-      id: `wth_${Date.now()}`,
-      userId: user.id,
-      amount: stats.availableBalance,
-      status: 'PENDING',
-      pixKey: user.bankAccount.pixKey,
-      bankName: user.bankAccount.bankName,
-      createdAt: new Date().toISOString()
-    };
-    if (onWithdrawalRequest) onWithdrawalRequest(request);
+    const isCNPJ = user.cpf?.replace(/\D/g, '').length === 14;
+    const limitExceeded = withdrawalAmount > (rules?.WITHDRAWAL_LIMIT || 3000);
+    const needsInvoice = isCNPJ || limitExceeded;
 
-    setTimeout(() => {
-      setIsProcessingWithdrawal(false);
-      setShowWithdrawalModal(false);
-      setSuccessMessage('Solicitação de saque enviada com sucesso! Aguarde o processamento.');
-      setTimeout(() => setSuccessMessage(null), 5000);
-    }, 1200);
+    if (needsInvoice && !invoiceFile) {
+      setErrorMessage('A nota fiscal é obrigatória para este saque.');
+      setTimeout(() => setErrorMessage(null), 5000);
+      return;
+    }
+
+    setIsProcessingWithdrawal(true);
+
+    const submitRequest = async (invoiceUrl?: string) => {
+      const request: WithdrawalRequest = {
+        id: `wth_${Date.now()}`,
+        userId: user.id,
+        amount: withdrawalAmount,
+        status: 'PENDING',
+        pixKey: user.bankAccount!.pixKey,
+        bankName: user.bankAccount?.bankName,
+        createdAt: new Date().toISOString(),
+        declarationCommissions: withdrawalDeclarations.commissions,
+        declarationTaxes: withdrawalDeclarations.taxes,
+        declarationNoEmployment: withdrawalDeclarations.noEmployment,
+        invoiceUrl
+      };
+      if (onWithdrawalRequest) onWithdrawalRequest(request);
+
+      setTimeout(() => {
+        setIsProcessingWithdrawal(false);
+        setShowWithdrawalModal(false);
+        setInvoiceFile(null);
+        setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
+        setSuccessMessage('Solicitação de saque enviada com sucesso! Aguarde o processamento.');
+        setTimeout(() => setSuccessMessage(null), 5000);
+      }, 1200);
+    };
+
+    if (invoiceFile) {
+      setIsUploadingInvoice(true);
+      (async () => {
+        try {
+          const { supabase } = await import('../src/lib/supabase');
+          const fileExt = invoiceFile.name.split('.').pop();
+          const fileName = `${user.id}_${Date.now()}.${fileExt}`;
+          const filePath = `invoices/${fileName}`;
+
+          const { error: uploadError } = await supabase.storage
+            .from('withdrawals')
+            .upload(filePath, invoiceFile);
+
+          if (uploadError) throw uploadError;
+
+          const { data: { publicUrl } } = supabase.storage
+            .from('withdrawals')
+            .getPublicUrl(filePath);
+
+          await submitRequest(publicUrl);
+        } catch (err: any) {
+          console.error('[Withdrawal] Upload error:', err);
+          setErrorMessage('Erro ao enviar nota fiscal. Tente novamente.');
+          setIsProcessingWithdrawal(false);
+          setIsUploadingInvoice(false);
+        } finally {
+          setIsUploadingInvoice(false);
+        }
+      })();
+    } else {
+      submitRequest();
+    }
   };
 
   const referralLink = user.affiliateCode
@@ -431,16 +556,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const mySalesHistory = useMemo(() => {
-    const teamIds = new Set(team.map(m => m.id));
     return commissions
       .filter(c => c.userId === user.id)
-      .map(comm => ({
-        commission: comm,
-        order: orders.find(o => o.id === comm.orderId),
-        customer: allUsers.find(u => u.id === orders.find(o => o.id === comm.orderId)?.customerId)
-      }))
+      .map(comm => {
+        const order = orders.find(o => o.id === comm.orderId);
+        const customer = order ? allUsers.find(u => u.id === order.customerId) : null;
+        return { commission: comm, order, customer };
+      })
       .filter(item => {
-        const matchesClient = !searchTerm || item.customer?.name.toLowerCase().includes(searchTerm.toLowerCase());
+        const customerName = item.customer?.name || 'Venda Direta';
+        const matchesClient = !searchTerm || customerName.toLowerCase().includes(searchTerm.toLowerCase());
 
         const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
         const matchesStatus = salesStatusFilter === 'ALL' ||
@@ -448,11 +573,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           (salesStatusFilter === 'PENDING' && item.commission.status === 'PENDING' && !isAvailable) ||
           (salesStatusFilter === 'AVAILABLE' && isAvailable);
 
-        const matchesDate = !salesDateFilter || item.commission.releaseDate.split('T')[0] === salesDateFilter;
+        const commDate = new Date(item.commission.releaseDate);
+        const matchesDate = (salesMonthFilter === -1 || commDate.getMonth() === salesMonthFilter) && 
+                            (salesYearFilter === -1 || commDate.getFullYear() === salesYearFilter);
 
         return matchesClient && matchesStatus && matchesDate;
       });
-  }, [commissions, orders, allUsers, searchTerm, salesStatusFilter, salesDateFilter, user.id, user.role, team]);
+  }, [commissions, orders, allUsers, searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter, user.id]);
 
   const directSalesHistory = useMemo(() => {
     return mySalesHistory.filter(item => item.commission.type === 'DIRECT');
@@ -489,6 +616,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     }
 
     const finalMethod = newMethod || order.paymentMethod;
+    let isPixGenerated = false;
     processingRef.current = true;
     (window as any).__onbio_checkout_lock = true;
     setIsPaying(order.id);
@@ -505,7 +633,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           1, 'CPF', user.cpf || '', order.id, firstName, lastName
         );
 
-        let isPixGenerated = false;
         if (paymentResult?.point_of_interaction?.transaction_data) {
           const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
           setPixData({ payload: qr_code, qrCodeUrl: `data:image/png;base64,${qr_code_base64}` });
@@ -582,9 +709,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       sessionStorage.removeItem(`onbio_pay_lock_${order.id}`);
       releaseLock();
     } finally {
+      setIsPaying(null);
       // Se gerou um PIX, não fecha o seletor para que o QR apareça imediatamente
-      // Verificamos tanto o estado global quanto se acabamos de setar
-      const isPixSuccess = tempPaymentMethod === PaymentMethod.PIX && pixData;
+      // Usamos isPixGenerated pois pixData (estado) pode não ter atualizado ainda
+      const isPixSuccess = (tempPaymentMethod === PaymentMethod.PIX && isPixGenerated) || (tempPaymentMethod === PaymentMethod.PIX && pixData);
       if (!isPixSuccess) {
         setShowPaymentSelector(null);
       }
@@ -626,12 +754,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const getStatusInfoInternal = (status: OrderStatus) => {
+  const getStatusInfoInternal = (order: Order) => {
+    const { status, shippingLabelUrl } = order;
     switch (status) {
-      case OrderStatus.APPROVED: return { label: 'Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
-      case OrderStatus.PENDING: return { label: 'Pendente', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+      case OrderStatus.APPROVED: 
+        return shippingLabelUrl 
+          ? { label: 'Imprimir Etiqueta', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
+          : { label: 'Pendente (etiqueta)', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
+      case OrderStatus.PENDING: return { label: 'Pendente (Pagamento)', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+      case OrderStatus.LABEL_GENERATED: return { label: 'Imprimir Etiqueta', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
+      case OrderStatus.PRINT_LABEL: return { label: 'Imprimir Etiqueta', icon: <Truck className="text-indigo-500" size={18} />, color: 'text-indigo-600' };
       case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
-      default: return { label: 'Processando', icon: <Clock className="text-blue-500" size={18} />, color: 'text-blue-600' };
+      default: return { label: 'Estornado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
     }
   };
 
@@ -664,7 +798,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden p-10 space-y-8 animate-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-slate-50 pb-6">
               <h3 className="text-xl font-black text-[#002b5c] italic">Solicitar Saque</h3>
-              <button onClick={() => setShowWithdrawalModal(false)} className="text-slate-400 hover:text-red-500"><X size={24} /></button>
+              <button 
+                onClick={() => {
+                  setShowWithdrawalModal(false);
+                  setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
+                }} 
+                className="text-slate-400 hover:text-red-500"
+              >
+                <X size={24} />
+              </button>
             </div>
             <div className="text-center">
               <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Saldo Disponível para Saque</p>
@@ -673,16 +815,159 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <p className="text-[10px] font-black text-red-500 uppercase mt-4 flex items-center justify-center gap-1"><AlertCircle size={12} /> Mínimo p/ saque: R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
               )}
             </div>
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100 space-y-4">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Landmark size={14} /> Destino PIX</p>
-              <p className="text-lg font-black text-[#002b5c] truncate">{user.bankAccount?.pixKey || 'Chave PIX não cadastrada'}</p>
+            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100 space-y-6">
+              <div className="space-y-4">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><DollarSign size={14} /> Valor do Saque (R$)</p>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={withdrawalAmountStr}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '');
+                      if (!val) {
+                        setWithdrawalAmountStr('');
+                        setWithdrawalAmount(0);
+                        return;
+                      }
+                      const cents = parseInt(val);
+                      const amount = cents / 100;
+                      setWithdrawalAmount(amount);
+                      setWithdrawalAmountStr(amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
+                    }}
+                    className="w-full bg-white px-6 py-4 rounded-2xl font-black text-2xl text-[#002b5c] outline-none border-2 border-slate-100 focus:border-[#002b5c] transition-all"
+                    placeholder="0,00"
+                  />
+                  {withdrawalAmount > stats.availableBalance && (
+                    <p className="text-[10px] font-black text-red-500 uppercase mt-2">O valor excede seu saldo disponível</p>
+                  )}
+                  {withdrawalAmount > 0 && withdrawalAmount < MINIMUM_WITHDRAWAL && (
+                    <p className="text-[10px] font-black text-amber-500 uppercase mt-2">O valor mínimo é R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-slate-200/60">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Landmark size={14} /> Destino PIX</p>
+                <p className="text-lg font-black text-[#002b5c] truncate">{user.bankAccount?.pixKey || 'Chave PIX não cadastrada'}</p>
+              </div>
             </div>
+            <div className="space-y-4 pt-4 border-t border-slate-100">
+              {(() => {
+                const isCNPJ = user.cpf?.replace(/\D/g, '').length === 14;
+                const limitAmount = rules?.WITHDRAWAL_LIMIT || 3000;
+                const totalWithCurrent = stats.withdrawalTotalThisMonth + withdrawalAmount;
+                const limitExceeded = totalWithCurrent > limitAmount;
+                const needsInvoice = isCNPJ || limitExceeded;
+
+                return (
+                  <>
+                    {limitExceeded && !isCNPJ && (
+                      <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+                        <AlertCircle className="text-amber-500 shrink-0" size={20} />
+                        <div>
+                          <p className="text-[11px] font-black text-amber-700 uppercase leading-tight">Limite Mensal Excedido (R$ {formatCurrency(limitAmount)})</p>
+                          <p className="text-[10px] text-amber-600 font-medium leading-tight mt-1">O valor solicitado ultrapassa o limite mensal para saques sem nota fiscal. Para continuar, anexe a nota fiscal correspondente.</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {needsInvoice && (
+                      <div className="space-y-3">
+                        <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Anexar Nota Fiscal * (PDF, JPG)</p>
+                        <div className="relative group">
+                          <input
+                            type="file"
+                            accept="application/pdf,image/jpeg,image/jpg"
+                            onChange={e => setInvoiceFile(e.target.files?.[0] || null)}
+                            className="hidden"
+                            id="invoice_upload"
+                          />
+                          <label
+                            htmlFor="invoice_upload"
+                            className={`w-full flex items-center gap-4 p-5 rounded-2xl border-2 border-dashed transition-all cursor-pointer ${invoiceFile ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100 hover:border-slate-300'}`}
+                          >
+                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${invoiceFile ? 'bg-emerald-100' : 'bg-slate-200'}`}>
+                              <Upload size={20} />
+                            </div>
+                            <div className="flex-1 text-left">
+                              <p className="text-xs font-black uppercase truncate">{invoiceFile ? invoiceFile.name : 'Selecionar Arquivo'}</p>
+                              <p className="text-[9px] font-bold opacity-60 uppercase">{invoiceFile ? `${(invoiceFile.size / 1024 / 1024).toFixed(2)} MB` : 'Clique para buscar ou arraste aqui'}</p>
+                            </div>
+                            {invoiceFile && <CheckCircle size={20} />}
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {!isCNPJ && (
+                      <div className="space-y-4">
+                        <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mb-2 text-left">Declarações Obrigatórias</p>
+                        
+                        <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                          <input 
+                            type="checkbox" 
+                            checked={withdrawalDeclarations.commissions}
+                            onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, commissions: e.target.checked }))}
+                            className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                          />
+                          <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                            Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliada da ONBIO.
+                          </span>
+                        </label>
+
+                        <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                          <input 
+                            type="checkbox" 
+                            checked={withdrawalDeclarations.taxes}
+                            onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, taxes: e.target.checked }))}
+                            className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                          />
+                          <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                            Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a ONBIO de qualquer responsabilidade.
+                          </span>
+                        </label>
+
+                        <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                          <input 
+                            type="checkbox" 
+                            checked={withdrawalDeclarations.noEmployment}
+                            onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, noEmployment: e.target.checked }))}
+                            className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                          />
+                          <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                            Declaro que não possuo vínculo empregatício, societário ou de representação com a ONBIO, tratando-se de relação autônoma de afiliada.
+                          </span>
+                        </label>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+
             <div className="flex gap-4">
-              <button onClick={() => setShowWithdrawalModal(false)} className="flex-1 py-4 text-slate-400 font-black uppercase text-[10px]">Cancelar</button>
+              <button 
+                onClick={() => {
+                  setShowWithdrawalModal(false);
+                  setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
+                }} 
+                className="flex-1 py-4 text-slate-400 font-black uppercase text-[10px]"
+              >
+                Cancelar
+              </button>
               <button
-                disabled={stats.availableBalance < MINIMUM_WITHDRAWAL || !user.bankAccount?.pixKey || isProcessingWithdrawal}
+                disabled={
+                  stats.availableBalance < MINIMUM_WITHDRAWAL || 
+                  withdrawalAmount < MINIMUM_WITHDRAWAL || 
+                  withdrawalAmount > stats.availableBalance ||
+                  !user.bankAccount?.pixKey || 
+                  isProcessingWithdrawal ||
+                  (user.cpf?.replace(/\D/g, '').length === 11 && 
+                    !(withdrawalDeclarations.commissions && withdrawalDeclarations.taxes && withdrawalDeclarations.noEmployment)) ||
+                  ((user.cpf?.replace(/\D/g, '').length === 14 || (stats.withdrawalTotalThisMonth + withdrawalAmount > (rules?.WITHDRAWAL_LIMIT || 3000))) && !invoiceFile)
+                }
                 onClick={handleWithdrawalRequestInternal}
-                className="flex-[2] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-4 rounded-2xl font-black uppercase text-[10px] shadow-xl transition-all"
+                className="flex-[2] bg-[#002b5c] hover:brightness-110 disabled:opacity-50 text-white py-4 rounded-2xl font-black uppercase text-[10px] shadow-xl transition-all"
               >
                 {isProcessingWithdrawal ? 'Enviando Pedido...' : 'Confirmar Saque'}
               </button>
@@ -737,7 +1022,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF *</label>
-                      <input required value={affiliateForm.cpf} onChange={e => setAffiliateForm({ ...affiliateForm, cpf: maskCPF(e.target.value) })} maxLength={14} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                      <input required value={affiliateForm.cpf} onChange={e => setAffiliateForm({ ...affiliateForm, cpf: maskCPF(e.target.value) })} maxLength={18} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" placeholder="CPF ou CNPJ" />
                     </div>
                     <div className="space-y-2">
                       <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Data Nascimento</label>
@@ -926,19 +1211,19 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
             {/* Nível de Carreira (Apenas para Gestores) */}
             {user.role === UserRole.MANAGER && (
-              <div className="lg:col-span-1 bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col items-center justify-center text-center space-y-4">
-                <div className="w-16 h-16 bg-amber-50 text-amber-500 rounded-2xl flex items-center justify-center shadow-inner">
-                  <Trophy size={32} />
+              <div className="lg:col-span-1 bg-white p-6 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col items-center justify-center text-center space-y-3">
+                <div className="w-12 h-12 bg-amber-50 text-amber-500 rounded-2xl flex items-center justify-center shadow-inner">
+                  <Trophy size={28} />
                 </div>
                 <div>
-                  <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest mb-1">Status de Carreira</p>
-                  <h3 className="text-3xl font-black text-[#002b5c] tracking-tighter italic uppercase">{stats.currentTier?.name}</h3>
+                  <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest mb-1 leading-none">Status de Carreira</p>
+                  <h3 className="text-2xl font-black text-[#002b5c] tracking-tighter italic uppercase leading-none">{stats.currentTier?.name}</h3>
                 </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                   <div className="bg-amber-500 h-full transition-all duration-1000" style={{ width: `${stats.tierProgress}%` }}></div>
                 </div>
                 {stats.nextTier && (
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-tight">Faltam R$ {formatCurrency(stats.nextTier.minSales - stats.teamTotalVolume)} para o próximo nível</p>
+                  <p className="text-[8px] font-bold text-slate-400 uppercase tracking-tight">Faltam R$ {formatCurrency(stats.nextTier.minSales - stats.teamTotalVolume)} p/ o próximo nível</p>
                 )}
               </div>
             )}
@@ -1016,6 +1301,81 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Gráfico de Rank de Afiliados - Apenas para Gestores */}
+          {user.role === UserRole.MANAGER && stats.affiliateSalesRank.length > 0 && (
+            <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8 animate-in slide-in-from-bottom-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">Top 10 Afiliados (Vendas)</h4>
+                  <p className="text-[10px] font-medium text-slate-500">Ranking por volume de vendas em {months[filterMonth]} {filterYear}</p>
+                </div>
+                <div className="flex items-center gap-2 text-amber-500 bg-amber-50 px-4 py-2 rounded-full">
+                  <Trophy size={16} />
+                  <span className="text-[10px] font-black uppercase tracking-widest">Ranking Oficial</span>
+                </div>
+              </div>
+              <div className="h-[350px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart 
+                    data={stats.affiliateSalesRank} 
+                    margin={{ top: 20, right: 30, left: 30, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f1f5f9" />
+                    <XAxis 
+                      dataKey="name" 
+                      axisLine={false} 
+                      tickLine={false} 
+                      tick={{ fill: '#002b5c', fontSize: 10, fontWeight: 900 }}
+                    />
+                    <YAxis hide />
+                    <Tooltip
+                      cursor={{ fill: '#f8fafc' }}
+                      contentStyle={{ 
+                        borderRadius: '20px', 
+                        border: 'none', 
+                        boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)',
+                        padding: '15px'
+                      }}
+                      formatter={(value: any) => [`R$ ${formatCurrency(value)}`, 'Volume Vendido']}
+                      labelStyle={{ fontWeight: 900, marginBottom: '5px', fontSize: '12px', color: '#002b5c' }}
+                    />
+                    <Bar 
+                      dataKey="value" 
+                      fill="#002b5c" 
+                      radius={[12, 12, 0, 0]} 
+                      barSize={40}
+                    >
+                      {stats.affiliateSalesRank.map((_entry, index) => (
+                        <Cell key={`cell-${index}`} fill={index === 0 ? '#002b5c' : '#5c56e9'} fillOpacity={index === 0 ? 1 : 0.8 - (index * 0.05)} />
+                      ))}
+                      <LabelList 
+                        dataKey="value" 
+                        position="top" 
+                        content={({ x, y, width, value }: any) => {
+                          const formatted = Number(value) >= 1000 
+                            ? `R$${(Number(value) / 1000).toFixed(1)}k` 
+                            : `R$${formatCurrency(Number(value))}`;
+                          return (
+                            <text 
+                              x={Number(x) + Number(width) / 2} 
+                              y={Number(y) - 10} 
+                              fill="#64748b" 
+                              fontSize={9} 
+                              fontWeight={900}
+                              textAnchor="middle"
+                            >
+                              {formatted}
+                            </text>
+                          );
+                        }} 
+                      />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1052,18 +1412,28 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 </select>
               </div>
 
-              <div className="flex-1 lg:flex-none relative">
-                <input
-                  type="date"
-                  value={salesDateFilter}
-                  onChange={e => setSalesDateFilter(e.target.value)}
-                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c]"
-                />
+              <div className="flex-1 lg:flex-none flex gap-2">
+                <select
+                  value={salesMonthFilter}
+                  onChange={e => setSalesMonthFilter(parseInt(e.target.value))}
+                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer"
+                >
+                  <option value={-1}>TODOS OS MESES</option>
+                  {months.map((m, i) => <option key={i} value={i}>{m}</option>)}
+                </select>
+                <select
+                  value={salesYearFilter}
+                  onChange={e => setSalesYearFilter(parseInt(e.target.value))}
+                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer"
+                >
+                  <option value={-1}>TODOS OS ANOS</option>
+                  {years.map(y => <option key={y} value={y}>{y}</option>)}
+                </select>
               </div>
 
-              {(searchTerm || salesStatusFilter !== 'ALL' || salesDateFilter) && (
+              {(searchTerm || salesStatusFilter !== 'ALL' || salesMonthFilter !== -1 || salesYearFilter !== -1) && (
                 <button
-                  onClick={() => { setSearchTerm(''); setSalesStatusFilter('ALL'); setSalesDateFilter(''); }}
+                  onClick={() => { setSearchTerm(''); setSalesStatusFilter('ALL'); setSalesMonthFilter(-1); setSalesYearFilter(-1); }}
                   className="p-2.5 text-red-500 hover:bg-red-50 rounded-xl transition-all"
                   title="Limpar Filtros"
                 >
@@ -1148,18 +1518,28 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 </select>
               </div>
 
-              <div className="flex-1 lg:flex-none relative">
-                <input
-                  type="date"
-                  value={salesDateFilter}
-                  onChange={e => setSalesDateFilter(e.target.value)}
-                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c]"
-                />
+              <div className="flex-1 lg:flex-none flex gap-2">
+                <select
+                  value={salesMonthFilter}
+                  onChange={e => setSalesMonthFilter(parseInt(e.target.value))}
+                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer"
+                >
+                  <option value={-1}>TODOS OS MESES</option>
+                  {months.map((m, i) => <option key={i} value={i}>{m}</option>)}
+                </select>
+                <select
+                  value={salesYearFilter}
+                  onChange={e => setSalesYearFilter(parseInt(e.target.value))}
+                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer"
+                >
+                  <option value={-1}>TODOS OS ANOS</option>
+                  {years.map(y => <option key={y} value={y}>{y}</option>)}
+                </select>
               </div>
 
-              {(searchTerm || salesStatusFilter !== 'ALL' || salesDateFilter) && (
+              {(searchTerm || salesStatusFilter !== 'ALL' || salesMonthFilter !== -1 || salesYearFilter !== -1) && (
                 <button
-                  onClick={() => { setSearchTerm(''); setSalesStatusFilter('ALL'); setSalesDateFilter(''); }}
+                  onClick={() => { setSearchTerm(''); setSalesStatusFilter('ALL'); setSalesMonthFilter(-1); setSalesYearFilter(-1); }}
                   className="p-2.5 text-red-500 hover:bg-red-50 rounded-xl transition-all"
                   title="Limpar Filtros"
                 >
@@ -1227,41 +1607,41 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
             {/* Card de Progressão de Carreira Dinâmico */}
-            <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-between">
+            <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-between">
               <div>
-                <div className="flex items-center gap-2 mb-4">
-                  <Sparkles className="text-amber-500" size={20} />
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{filterMonth === new Date().getMonth() && filterYear === new Date().getFullYear() ? 'Nível de Carreira Atual' : `Nível Alcançado (${months[filterMonth].slice(0, 3)})`}</p>
+                <div className="flex items-center gap-2 mb-3">
+                  <Sparkles className="text-amber-500" size={18} />
+                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{filterMonth === new Date().getMonth() && filterYear === new Date().getFullYear() ? 'Carreira Atual' : months[filterMonth].slice(0, 3)}</p>
                 </div>
-                <h3 className="text-3xl font-black text-[#002b5c] tracking-tighter italic uppercase">{stats.currentTier?.name}</h3>
-                <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">
-                  {stats.nextTier ? `Próximo Nível: ${stats.nextTier.name}` : 'Nível Máximo Alcançado!'}
+                <h3 className="text-2xl font-black text-[#002b5c] tracking-tighter italic uppercase leading-none">{stats.currentTier?.name}</h3>
+                <p className="text-[9px] font-bold text-slate-400 uppercase mt-1">
+                  {stats.nextTier ? `Próximo: ${stats.nextTier.name}` : 'Nível Máximo'}
                 </p>
               </div>
 
               {stats.nextTier && (
-                <div className="mt-6 space-y-2">
+                <div className="mt-5 space-y-1.5">
                   <div className="flex justify-between items-end">
-                    <span className="text-[10px] font-black text-slate-400 uppercase">Progresso p/ {stats.nextTier.name}</span>
-                    <span className="text-sm font-black text-[#002b5c] italic">{stats.tierProgress.toFixed(0)}%</span>
+                    <span className="text-[8px] font-black text-slate-400 uppercase">Progresso</span>
+                    <span className="text-xs font-black text-[#002b5c] italic">{stats.tierProgress.toFixed(0)}%</span>
                   </div>
-                  <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-[#002b5c] to-blue-500 transition-all duration-1000 ease-out rounded-full"
                       style={{ width: `${stats.tierProgress}%` }}
                     />
                   </div>
-                  <p className="text-[9px] font-bold text-slate-400 text-right uppercase">Faltam R$ {formatCurrency(Math.max(0, stats.nextTier.minSales - stats.teamTotalVolume))} em vendas aprovadas</p>
+                  <p className="text-[8px] font-bold text-slate-400 text-right uppercase">Faltam R$ {formatCurrency(Math.max(0, stats.nextTier.minSales - stats.teamTotalVolume))}</p>
                 </div>
               )}
             </div>
 
             {/* Card de Meta Dinâmico */}
-            <div className="lg:col-span-2 bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-center space-y-4">
+            <div className="lg:col-span-2 bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-center space-y-3">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
-                  <Target className="text-[#002b5c]" size={20} />
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Meta de Vendas da Equipe ({months[filterMonth]} {filterYear})</p>
+                  <Target className="text-[#002b5c]" size={18} />
+                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Meta Equipe ({months[filterMonth].slice(0, 3)})</p>
                 </div>
                 {isEditingGoal ? (
                   <div className="flex items-center gap-2">
@@ -1269,22 +1649,22 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       type="number"
                       value={tempGoal}
                       onChange={e => setTempGoal(e.target.value)}
-                      className="w-32 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl font-black text-sm outline-none focus:border-[#002b5c]"
+                      className="w-24 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg font-black text-xs outline-none focus:border-[#002b5c]"
                     />
-                    <button onClick={handleSaveGoal} className="p-2 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all"><Check size={16} /></button>
-                    <button onClick={() => setIsEditingGoal(false)} className="p-2 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition-all"><X size={16} /></button>
+                    <button onClick={handleSaveGoal} className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-600 hover:text-white transition-all"><Check size={14} /></button>
+                    <button onClick={() => setIsEditingGoal(false)} className="p-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-600 hover:text-white transition-all"><X size={14} /></button>
                   </div>
                 ) : (
-                  <button onClick={() => { setTempGoal(user.teamGoal?.toString() || '0'); setIsEditingGoal(true); }} className="text-blue-600 hover:underline text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Edit size={12} /> Definir Meta</button>
+                  <button onClick={() => { setTempGoal(user.teamGoal?.toString() || '0'); setIsEditingGoal(true); }} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1"><Edit size={10} /> Definir Meta</button>
                 )}
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="flex justify-between items-end">
-                  <h3 className="text-3xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.teamTotalVolume)} <span className="text-xs text-slate-400 font-bold not-italic">/ R$ {formatCurrency(user.teamGoal || 0)}</span></h3>
-                  <span className="text-sm font-black text-[#002b5c]">{stats.goalProgress.toFixed(0)}%</span>
+                  <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">R$ {formatCurrency(stats.teamTotalVolume)} <span className="text-[10px] text-slate-400 font-bold not-italic">/ R$ {formatCurrency(user.teamGoal || 0)}</span></h3>
+                  <span className="text-xs font-black text-[#002b5c]">{stats.goalProgress.toFixed(0)}%</span>
                 </div>
-                <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
                   <div
                     className="h-full bg-[#002b5c] transition-all duration-1000 ease-out shadow-[0_0_15px_rgba(0,43,92,0.3)]"
                     style={{ width: `${stats.goalProgress}%` }}
@@ -1318,42 +1698,60 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   <th className="px-8 py-5">Afiliado</th>
                   <th className="px-8 py-5">Código</th>
                   <th className="px-8 py-5">Ingresso</th>
-                  <th className="px-8 py-5 text-right">Volume Aprovado ({months[filterMonth].slice(0, 3)})</th>
+                  <th className="px-8 py-5 text-right">Volume Vendas ({months[filterMonth].slice(0, 3)})</th>
+                  <th className="px-8 py-5 text-right">Sua Comissão (Gerada)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {team.length === 0 ? (
-                  <tr><td colSpan={4} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhum afiliado vinculado à sua rede.</td></tr>
+                  <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhum afiliado vinculado à sua rede.</td></tr>
                 ) : (
-                  team.map(member => (
-                    <tr key={member.id} className="hover:bg-slate-50 transition-colors group">
-                      <td className="px-8 py-5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center font-black text-xs uppercase shadow-sm group-hover:scale-110 transition-transform">{member.name.charAt(0)}</div>
-                          <div>
-                            <p className="font-black text-slate-900 text-sm group-hover:text-[#002b5c] transition-colors">{member.name}</p>
-                            <p className="text-[10px] font-bold text-slate-400 truncate max-w-[150px]">{member.email}</p>
+                  team.map(member => {
+                    const memberVolume = getMemberVolume(member.id);
+                    const managerCommission = commissions
+                      .filter(c => c.type === 'INDIRECT' && c.userId === user.id)
+                      .filter(c => {
+                        const order = orders.find(o => o.id === c.orderId);
+                        const orderDate = order ? new Date(order.createdAt) : null;
+                        return order?.affiliateId === member.id &&
+                               orderDate?.getMonth() === filterMonth &&
+                               orderDate?.getFullYear() === filterYear;
+                      })
+                      .reduce((acc, c) => acc + c.amount, 0);
+
+                    return (
+                      <tr key={member.id} className="hover:bg-slate-50 transition-colors group">
+                        <td className="px-8 py-5">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center font-black text-xs uppercase shadow-sm group-hover:scale-110 transition-transform">{member.name.charAt(0)}</div>
+                            <div>
+                              <p className="font-black text-slate-900 text-sm group-hover:text-[#002b5c] transition-colors">{member.name}</p>
+                              <p className="text-[10px] font-bold text-slate-400 truncate max-w-[150px]">{member.email}</p>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="px-8 py-5">
-                        <div className="bg-slate-100 px-3 py-1 rounded-lg w-fit text-[10px] font-mono font-black text-slate-600 uppercase tracking-widest">#{member.affiliateCode}</div>
-                      </td>
-                      <td className="px-8 py-5 text-xs font-bold text-slate-500">{new Date(member.joinedAt).toLocaleDateString('pt-BR')}</td>
-                      <td className="px-8 py-5 text-right flex items-center justify-end gap-4">
-                        <p className="text-base font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(getMemberVolume(member.id))}</p>
-                        {onDeleteUser && (user.role === UserRole.MANAGER || user.role === UserRole.ADMIN) && (
-                          <button
-                            onClick={() => onDeleteUser(member.id)}
-                            className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm"
-                            title="Excluir Usuário"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td className="px-8 py-5">
+                          <div className="bg-slate-100 px-3 py-1 rounded-lg w-fit text-[10px] font-mono font-black text-slate-600 uppercase tracking-widest">#{member.affiliateCode}</div>
+                        </td>
+                        <td className="px-8 py-5 text-xs font-bold text-slate-500">{new Date(member.joinedAt).toLocaleDateString('pt-BR')}</td>
+                        <td className="px-8 py-5 text-right">
+                          <p className="text-base font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(memberVolume)}</p>
+                        </td>
+                        <td className="px-8 py-5 text-right flex items-center justify-end gap-4">
+                          <p className="text-base font-black text-indigo-600 tracking-tighter italic">R$ {formatCurrency(managerCommission)}</p>
+                          {onDeleteUser && (user.role === UserRole.MANAGER || user.role === UserRole.ADMIN) && (
+                            <button
+                              onClick={() => onDeleteUser(member.id)}
+                              className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm"
+                              title="Excluir Usuário"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1412,7 +1810,25 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
                     .map(w => (
                       <tr key={w.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-8 py-5 font-mono text-[10px] font-black text-slate-400 uppercase">#{w.id.slice(-8)}</td>
+                        <td className="px-8 py-5 font-mono text-[10px] font-black text-slate-400 uppercase flex items-center gap-2">
+                          #{w.id.slice(-8)}
+                          {w.declarationCommissions && w.declarationTaxes && w.declarationNoEmployment && (
+                            <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5" title="Declarações Legais Aceitas">
+                              <ShieldCheck size={10} /> Legal
+                            </span>
+                          )}
+                          {w.invoiceUrl && (
+                            <a 
+                              href={w.invoiceUrl} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5 hover:bg-blue-200 transition-colors"
+                              title="Ver Nota Fiscal"
+                            >
+                              <ReceiptText size={10} /> NF
+                            </a>
+                          )}
+                        </td>
                         <td className="px-8 py-5">
                           <p className="text-xs font-black text-slate-800">{new Date(w.createdAt).toLocaleDateString('pt-BR')}</p>
                           <p className="text-[9px] font-bold text-slate-400">{new Date(w.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
@@ -1447,7 +1863,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           ) : (
             myPurchases.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((order) => {
-              const statusInfo = getStatusInfoInternal(order.status);
+              const statusInfo = getStatusInfoInternal(order);
               return (
                 <div key={order.id} className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-all group">
                   <div className="p-8 md:p-10">

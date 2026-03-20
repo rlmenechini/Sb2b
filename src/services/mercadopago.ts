@@ -60,12 +60,16 @@ export async function processDirectPayment(
     lastName?: string,
     attemptId?: string,
     deviceId?: string,
-    items?: any[]
+    items?: any[],
+    address?: any,
+    phone?: string
 ): Promise<any> {
     const numericAmount = Number(amount);
     const numericInstallments = Number(installments);
 
     if (isNaN(numericAmount)) throw new Error("Valor inválido");
+
+    const cleanPhone = phone ? phone.replace(/\D/g, '') : '';
 
     const { data, error } = await supabase.functions.invoke('process-payment', {
         body: {
@@ -81,7 +85,19 @@ export async function processDirectPayment(
                 identification: {
                     type: identificationType,
                     number: identificationNumber
-                }
+                },
+                phone: cleanPhone.length >= 10 ? {
+                    area_code: cleanPhone.substring(0, 2),
+                    number: cleanPhone.substring(2)
+                } : undefined,
+                address: address ? {
+                    zip_code: address.zipCode?.replace(/\D/g, ''),
+                    street_name: address.street,
+                    street_number: address.number,
+                    neighborhood: address.neighborhood,
+                    city: address.city,
+                    federal_unit: address.state
+                } : undefined
             },
             orderId,
             attemptId,

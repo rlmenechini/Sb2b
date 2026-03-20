@@ -52,20 +52,31 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
       </section>
 
       {/* Grid Institucional */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-        <div className="rounded-[3rem] overflow-hidden shadow-2xl">
-          <img
-            src="https://images.unsplash.com/photo-1528740561666-dc2479dc08ab?auto=format&fit=crop&q=80&w=1200"
-            alt="Nossa Fábrica"
-            className="w-full h-full object-cover"
-          />
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-12">
+        <div className="h-full relative">
+          <div className="rounded-[3rem] overflow-hidden shadow-2xl sticky top-32">
+            <img
+              src="/sobre-onbio.jpg"
+              alt="História da Onbio"
+              className="w-full object-cover max-h-[85vh]"
+            />
+          </div>
         </div>
         <div className="space-y-8">
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Quem Somos</h2>
-            <p className="text-slate-600 font-medium leading-relaxed">
-              Fundada em 2020, a Onbio consolidou-se como referência no mercado de limpeza profissional e perfumação de ambientes. Com as nossas marcas, entregamos não apenas produtos, mas o cuidado que sua família merece.
-            </p>
+            <div className="text-slate-600 font-medium leading-relaxed space-y-4 text-justify">
+              <p>A história da Onbio começou muito antes da marca existir.</p>
+              <p>Em 2006, nossa mãe iniciou nossa trajetória no mercado de produtos de limpeza. Ela sempre teve um espírito empreendedor e uma grande determinação para construir algo próprio. Apaixonada por fragrâncias e pelo cuidado com os ambientes, foi através dela que demos os primeiros passos nesse setor.</p>
+              <p>Durante muitos anos trabalhamos com distribuição, adquirindo experiência, conhecimento e construindo relacionamentos importantes no mercado.</p>
+              <p>Alguns anos depois, uma oportunidade especial mudou o rumo da nossa história. Recebemos o apoio de alguém que acreditou no nosso potencial e nos ajudou a dar um novo passo dentro do mercado.</p>
+              <p>Esse momento marcou o início de uma nova fase para a empresa e despertou em nós o desejo de desenvolver e fabricar nossos próprios produtos.</p>
+              <p>Em 2021, durante a pandemia, enfrentamos um dos momentos mais difíceis da nossa história com a perda da nossa mãe, fundadora e grande inspiração da empresa.</p>
+              <p>Foi então que tomamos uma decisão: seguir em frente e honrar tudo o que ela construiu.</p>
+              <p>Em 2022, iniciamos oficialmente nossa jornada como indústria, passando a fabricar nossos próprios produtos e dando origem a uma nova fase da nossa história.</p>
+              <p>Hoje, a Onbio continua crescendo com o mesmo propósito que deu início a tudo: levar qualidade, eficiência e confiança para dentro dos lares e empresas.</p>
+              <p className="italic font-bold text-slate-800 text-center mt-6">“Essa história começou com uma mãe empreendedora e continua hoje com a força de seus filhos, que decidiram seguir em frente.”</p>
+            </div>
           </div>
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Nossa Missão</h2>

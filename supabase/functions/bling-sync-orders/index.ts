@@ -21,17 +21,61 @@ serve(async (req) => {
             .from('bling_config').select('*').eq('id', 'default').single();
 
         if (configError || !config || !config.enabled) throw new Error('Bling integration disabled or not configured.');
-        const BLING_API_KEY = config.access_token;
-        if (!BLING_API_KEY) throw new Error('Bling access token missing.');
+        console.log('[Sync V27] Início do processamento...');
 
-        console.log('[Sync V26] Início do processamento...');
+        const refreshBlingToken = async (id: string, clientId: string, clientSecret: string, refreshToken: string) => {
+            console.log('[Sync V27] Refreshing token...');
+            const credentials = btoa(`${clientId}:${clientSecret}`);
+            const tokenResponse = await fetch('https://www.bling.com.br/Api/v3/oauth/token', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Basic ${credentials}`,
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'Accept': '1.0'
+                },
+                body: `grant_type=refresh_token&refresh_token=${refreshToken}`
+            });
+
+            if (!tokenResponse.ok) {
+                const errorText = await tokenResponse.text();
+                throw new Error(`Bling Refresh Error: ${errorText}`);
+            }
+
+            const tokenData = await tokenResponse.json();
+            const { error: updateError } = await supabase.from('bling_config').update({
+                access_token: tokenData.access_token,
+                refresh_token: tokenData.refresh_token,
+                expires_in: tokenData.expires_in,
+                token_updated_at: new Date().toISOString(),
+            }).eq('id', id);
+
+            if (updateError) throw updateError;
+            return tokenData.access_token;
+        };
+
+        let BLING_API_KEY = config.access_token;
+
+        // Proactive check: if token is old (more than 5h, to be safe), refresh it
+        const tokenDate = config.token_updated_at ? new Date(config.token_updated_at).getTime() : 0;
+        const now = Date.now();
+        const buffer = 5 * 60 * 1000; // 5 mins buffer
+        const isExpired = !BLING_API_KEY || (tokenDate + (config.expires_in * 1000) - buffer) < now;
+
+        if (isExpired && config.refresh_token) {
+            try {
+                BLING_API_KEY = await refreshBlingToken('default', config.client_id, config.client_secret, config.refresh_token);
+            } catch (err: any) {
+                console.error('[Sync V27] Erro no refresh proativo:', err.message);
+                // Continue with current key (might fail later with 401)
+            }
+        }
 
         const { data: queueItems, error: queryError } = await supabase
             .from('bling_order_queue')
             .select(`
         id, order_id, attempts, status,
         orders!bling_order_queue_order_id_fkey (
-          id, total, shipping_cost, discount_applied, created_at,
+          id, total, shipping_cost, discount_applied, created_at, payment_method,
           customer:users!orders_customer_id_fkey (id, name, cpf, rg, email, phone, address),
           order_items (
             quantity, price, selected_variation, selected_size,
@@ -153,21 +197,68 @@ serve(async (req) => {
                     saleItems.push(saleItem);
                 }
 
+                // Resolve Payment Method ID from mapping
+                let blingPaymentMethodId = null;
+                const mapping = config.payment_mapping; // Fixed: use snake_case from DB
+                if (mapping && order.payment_method) {
+                    const method = order.payment_method.toUpperCase();
+                    if (method === 'PIX') blingPaymentMethodId = mapping.pixId;
+                    else if (method === 'CARD' || method === 'CREDIT_CARD' || method === 'MERCADO_PAGO') blingPaymentMethodId = mapping.cardId;
+                    else if (method === 'BOLETO') blingPaymentMethodId = mapping.boletoId;
+                }
+
                 const sumItems = orderItems.reduce((sum: number, it: any) => sum + (Number(it.price) * Number(it.quantity)), 0);
                 const shipping = Number(order.shipping_cost || 0);
                 const discountValue = Math.max(0, (sumItems + shipping) - Number(order.total));
+
+                const orderInstallments = Number(order.installments || 1);
+                const isPix = order.payment_method?.toUpperCase() === 'PIX';
+                const parcelas: any[] = [];
+
+                if (isPix) {
+                    parcelas.push({
+                        dataVencimento: new Date().toISOString().split('T')[0],
+                        valor: Number(Number(order.total).toFixed(2)),
+                        formaPagamento: blingPaymentMethodId ? { id: Number(blingPaymentMethodId) } : undefined
+                    });
+                } else {
+                    const totalOrder = Number(order.total);
+                    const baseInstallmentValue = Number((totalOrder / orderInstallments).toFixed(2));
+                    let remainingValue = totalOrder;
+
+                    for (let i = 0; i < orderInstallments; i++) {
+                        const dueDate = new Date();
+                        // Se for cartão, respeita parcelas. Dias do cliente costuma ser mensal (30 dias)
+                        dueDate.setDate(dueDate.getDate() + (i * 30)); 
+
+                        const currentInstallmentValue = (i === orderInstallments - 1)
+                            ? Number(remainingValue.toFixed(2))
+                            : baseInstallmentValue;
+
+                        remainingValue -= currentInstallmentValue;
+
+                        parcelas.push({
+                            dataVencimento: dueDate.toISOString().split('T')[0],
+                            valor: currentInstallmentValue,
+                            formaPagamento: blingPaymentMethodId ? { id: Number(blingPaymentMethodId) } : undefined
+                        });
+                    }
+                }
 
                 const salePayload: any = {
                     data: new Date(order.created_at).toISOString().split('T')[0],
                     contato: { id: Number(contactId) },
                     itens: saleItems,
-                    parcelas: [{
-                        dataVencimento: new Date().toISOString().split('T')[0],
-                        valor: Number(Number(order.total).toFixed(2))
-                    }],
+                    parcelas: parcelas,
                     transporte: { frete: Number(shipping.toFixed(2)) },
                     observacoes: `Onbio: ${order.id}`
                 };
+
+                // Requisito: quando for pix a condição deve ser 0
+                if (isPix) {
+                    salePayload.condicaoPagamento = { id: 0 };
+                }
+
 
                 if (discountValue > 0.01) {
                     salePayload.desconto = { valor: Number(discountValue.toFixed(2)), unidade: 'REAL' };

@@ -21,7 +21,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   product, onAddToCart, onBack, currentUser, testimonials, onAddTestimonial
 }) => {
   const [quantity, setQuantity] = useState(1);
-  const [selectedSize, setSelectedSize] = useState(product.sizes?.[0] || '');
+  const [selectedSize, setSelectedSize] = useState('');
   const [mainImage, setMainImage] = useState(product.images[0]);
   const [openSection, setOpenSection] = useState<'eval' | null>(null);
   const [activeInfoTab, setActiveInfoTab] = useState<'desc' | 'usage' | 'info' | 'items'>('desc');
@@ -232,15 +232,27 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               <Plus size={12} className="text-blue-500" /> Escolha o tamanho
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {product.sizes?.map((size) => (
+              {product.sizes?.map((size, idx) => {
+                // Se há mais imagens do que tamanhos, a diferença é um offset
+                // (ex: 4 imgs e 3 tamanhos → imagem composta em [0], tamanhos em [1],[2],[3])
+                const imgOffset = product.images.length > (product.sizes?.length ?? 0)
+                  ? product.images.length - (product.sizes?.length ?? 0)
+                  : 0;
+                const targetImg = product.images[idx + imgOffset] || product.images[idx];
+                return (
                 <button
                   key={size}
-                  onClick={() => { setSelectedSize(size); setQuantity(1); }}
+                  onClick={() => { 
+                    setSelectedSize(size); 
+                    setQuantity(1); 
+                    if (targetImg) setMainImage(targetImg);
+                  }}
                   className={`px-4 py-2 rounded-lg text-[10px] font-black transition-all border ${selectedSize === size ? 'bg-[#002b5c] text-white border-[#002b5c]' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}
                 >
                   {size}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 

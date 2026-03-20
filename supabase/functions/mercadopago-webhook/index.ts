@@ -161,42 +161,70 @@ serve(async (req) => {
 
                 console.log(`[LOG] Order ${orderId} successfully updated to ${status} in database.`);
 
-                // 2.1. Notificar Admin se o pagamento foi aprovado
+                // 2.1. Notificar se o pagamento foi aprovado
                 if (status === 'approved') {
-                    const { data: orderWithItems } = await supabaseClient.from('orders').select('*, order_items(*)').eq('id', orderId).single();
-                    const { data: customer } = await supabaseClient.from('users').select('*').eq('id', orderWithItems.customer_id).single();
-                    const { data: products } = await supabaseClient.from('products').select('*');
+                    try {
+                        const { data: orderWithItems, error: orderError } = await supabaseClient
+                            .from('orders')
+                            .select('*, order_items(*)')
+                            .eq('id', orderId)
+                            .single();
 
-                    if (orderWithItems && products) {
-                        const customerName = customer?.name || orderWithItems.customer_name || 'Cliente';
-                        const customerEmail = customer?.email || orderWithItems.customer_email;
+                        if (orderError || !orderWithItems) {
+                            console.error(`[ERROR] Notification skipped: Order ${orderId} not found or error:`, orderError);
+                        } else {
+                            const { data: customer } = await supabaseClient
+                                .from('users')
+                                .select('*')
+                                .eq('id', orderWithItems.customer_id)
+                                .single();
 
-                        const items = orderWithItems.order_items.map((item: any) => {
-                            const product = products.find((p: any) => p.id === item.product_id);
-                            return {
-                                name: product?.name || 'Produto',
-                                quantity: item.quantity,
-                                price: item.price,
-                                selectedSize: item.selected_size
-                            };
-                        });
+                            // Fetch only required products
+                            const productIds = orderWithItems.order_items.map((item: any) => item.product_id);
+                            const { data: products } = await supabaseClient
+                                .from('products')
+                                .select('*')
+                                .in('id', productIds);
 
-                        const recipients = ['contato@onbio.eco.br'];
-                        if (customerEmail) recipients.push(customerEmail);
+                            if (products) {
+                                const customerName = customer?.name || orderWithItems.customer_name || 'Cliente';
+                                const customerEmail = customer?.email || orderWithItems.customer_email;
 
-                        supabaseClient.functions.invoke('send-notification', {
-                            body: {
-                                type: 'order_approved',
-                                data: {
-                                    to: recipients,
-                                    orderId: orderWithItems.id,
-                                    customerName: customerName,
-                                    total: orderWithItems.total,
-                                    items,
-                                    shippingAddress: orderWithItems.shipping_address
-                                }
+                                const items = orderWithItems.order_items.map((item: any) => {
+                                    const product = products.find((p: any) => p.id === item.product_id);
+                                    return {
+                                        name: product?.name || 'Produto',
+                                        quantity: item.quantity,
+                                        price: item.price,
+                                        selectedSize: item.selected_size
+                                    };
+                                });
+
+                                const recipients = ['contato@onbio.eco.br'];
+                                if (customerEmail) recipients.push(customerEmail);
+
+                                // Responst faster to MP by returning the 200 after sending the signal,
+                                // but for debugging 502s, we will await this time to see if Proxy handles it better.
+                                console.log(`[LOG] Email notifications disabled temporarily.`);
+                                /*
+                                await supabaseClient.functions.invoke('send-notification', {
+                                    body: {
+                                        type: 'order_approved',
+                                        data: {
+                                            to: recipients,
+                                            orderId: orderWithItems.id,
+                                            customerName: customerName,
+                                            total: orderWithItems.total,
+                                            items,
+                                            shippingAddress: orderWithItems.shipping_address
+                                        }
+                                    }
+                                }).catch(e => console.error('[ERROR] Background notification failed:', e));
+                                */
                             }
-                        }).catch(e => console.error('[ERROR] Background notification failed:', e));
+                        }
+                    } catch (innerError) {
+                        console.error('[ERROR] Metadata preparation failed:', innerError);
                     }
                 }
             }

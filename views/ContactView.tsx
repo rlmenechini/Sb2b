@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { Mail, Phone, MapPin, Send, MessageSquare, User, CheckCircle2 } from 'lucide-react';
+import { Mail, Phone, MapPin, Send, MessageSquare, User, CheckCircle2, Clock } from 'lucide-react';
 import { sendContactEmail } from '../src/services/email';
 import { Alert } from '../components/Alert';
 
@@ -100,7 +100,17 @@ const ContactView: React.FC<ContactViewProps> = ({ onBack }) => {
                             </div>
                             <div>
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">WhatsApp</p>
-                                <p className="text-lg font-black text-slate-900">(11) 99999-9999</p>
+                                <p className="text-lg font-black text-slate-900">(11) 95680-4080</p>
+                            </div>
+                        </div>
+
+                        <div className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-6 group hover:border-blue-100 transition-all">
+                            <div className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                                <Clock size={24} />
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Horário de Atendimento</p>
+                                <p className="text-lg font-black text-slate-900">Segunda a Sexta das 09:00 às 17:00</p>
                             </div>
                         </div>
 

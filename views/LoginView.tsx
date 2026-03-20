@@ -58,7 +58,23 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
   const [cepError, setCepError] = useState(false);
 
   // --- MÁSCARAS ---
-  const maskCPF = (v: string) => v.replace(/\D/g, '').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 14);
+  const maskCPF = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length <= 11) {
+      // CPF
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+      return v.slice(0, 14);
+    } else {
+      // CNPJ
+      v = v.replace(/^(\d{2})(\d)/, "$1.$2");
+      v = v.replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3");
+      v = v.replace(/\.(\d{3})(\d)/, ".$1/$2");
+      v = v.replace(/(\d{4})(\d)/, "$1-$2");
+      return v.slice(0, 18);
+    }
+  };
   const maskRG = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 12);
   const maskPhone = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 15);
   const maskCEP = (v: string) => v.replace(/\D/g, '').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 9);
@@ -484,7 +500,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                     <input
                       required
                       type="text"
-                      placeholder="CPF"
+                      placeholder="CPF ou CNPJ"
                       value={cpf}
                       onChange={(e) => setCpf(maskCPF(e.target.value))}
                       className={`w-full border-2 rounded-2xl pl-12 pr-4 py-4 font-bold outline-none transition-all focus:ring-2 focus:ring-blue-500 focus:bg-white bg-slate-50 border-slate-50`}

@@ -9,6 +9,8 @@ export enum UserRole {
 export enum OrderStatus {
   PENDING = 'PENDING',
   APPROVED = 'APPROVED',
+  LABEL_GENERATED = 'LABEL_GENERATED',
+  PRINT_LABEL = 'PRINT_LABEL',
   CANCELLED = 'CANCELLED',
   REFUNDED = 'REFUNDED'
 }
@@ -42,6 +44,11 @@ export interface BlingConfig {
   expiresIn?: number;
   tokenUpdatedAt?: string;
   enabled: boolean;
+  paymentMapping?: {
+    pixId?: number;
+    cardId?: number;
+    boletoId?: number;
+  };
 }
 
 export interface BlingOrderQueue {
@@ -182,6 +189,10 @@ export interface WithdrawalRequest {
   createdAt: string;
   processedAt?: string;
   paymentId?: string;
+  declarationCommissions: boolean;
+  declarationTaxes: boolean;
+  declarationNoEmployment: boolean;
+  invoiceUrl?: string;
 }
 
 export interface Order {
@@ -210,12 +221,15 @@ export interface Order {
   shippingAddress?: UserAddress;
   shippingLabelUrl?: string;
   labelId?: string; // ID da etiqueta no Super Frete
+  shippingServiceId?: number; // ID do serviço de frete no Super Frete
   trackingHistory?: TrackingEvent[];
   paymentId?: string;
   paymentStatus?: string;
   paymentStatusDetail?: string;
   customerEmail?: string;
   customerName?: string;
+  invoiceUrl?: string;
+  installments?: number;
 }
 
 export interface Coupon {

@@ -35,6 +35,7 @@ export const sendOrderConfirmationEmail = async (order: Order, customer: User, p
     return result;
   } catch (error) {
     console.error('[Email Service] Erro ao enviar confirmação para o cliente:', error);
+    return null;
   }
 };
 
@@ -92,6 +93,7 @@ export const sendOrderNotification = async (order: Order, customer: User, produc
     return result;
   } catch (error) {
     console.error('[Email Service] Erro ao enviar notificações de pedido:', error);
+    return null;
   }
 };
 
@@ -121,5 +123,6 @@ export const sendCommissionNotification = async (user: User, commission: any, or
     return result;
   } catch (error) {
     console.error('[Email Service] Erro ao enviar notificação de comissão:', error);
+    return null;
   }
 };

@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
         'Authorization': `Bearer ${RESEND_API_KEY}`,
       },
       body: JSON.stringify({
-        from: 'Onbio Contato <onboarding@resend.dev>', // Use o domínio verificado depois
+        from: 'Onbio <contato@onbio.eco.br>',
         to: ['contato@onbio.eco.br'],
         subject: `Dúvida Fale conosco: ${name}`,
         html: emailHtml,
@@ -71,6 +71,7 @@ Deno.serve(async (req) => {
     const data = await res.json()
 
     if (!res.ok) {
+      console.error('[Resend] Erro detalhado:', JSON.stringify(data));
       throw new Error(`Erro no Resend: ${JSON.stringify(data)}`)
     }
 
@@ -81,7 +82,10 @@ Deno.serve(async (req) => {
 
   } catch (error: any) {
     console.error('Erro ao enviar e-mail:', error)
-    return new Response(JSON.stringify({ error: error.message }), {
+    return new Response(JSON.stringify({ 
+      error: error.message,
+      details: error.stack
+    }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       status: 400,
     })

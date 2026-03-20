@@ -81,122 +81,62 @@ export const calculateFreight = async (
     }
 };
 
+const findLabelUrl = (obj: any): string => {
+    if (!obj) return '';
+    if (typeof obj === 'string') {
+        const lower = obj.toLowerCase();
+        if (lower.startsWith('http') && (lower.includes('pdf') || lower.includes('print') || lower.includes('etiqueta') || lower.includes('tagview') || lower.includes('receipt'))) {
+            return obj;
+        }
+        return '';
+    }
+    if (Array.isArray(obj)) {
+        for (const item of obj) {
+            const url = findLabelUrl(item);
+            if (url) return url;
+        }
+    } else if (typeof obj === 'object') {
+        for (const key of Object.keys(obj)) {
+            const url = findLabelUrl(obj[key]);
+            if (url) return url;
+        }
+    }
+    return '';
+};
+
 export const emitShippingLabel = async (
     orderData: any,
     token: string
 ): Promise<{ tracking: string; labelUrl: string; labelId: string }> => {
     try {
-        console.log("=== [SuperFrete] Iniciando geração de etiqueta ===");
+        console.log("=== [SuperFrete] Iniciando geração de etiqueta otimizada ===");
 
-        // 1. Add to cart
-        console.log("[SuperFrete] Step 1: Add to cart...");
-        const { data: cartData, error: cartError } = await supabase.functions.invoke('calculate-shipping', {
+        const { data, error } = await supabase.functions.invoke('calculate-shipping', {
             body: {
-                action: 'add-to-cart',
+                action: 'emit-label',
                 orderData,
                 token
             }
         });
 
-        console.log("[SuperFrete] Add-to-cart response:", JSON.stringify(cartData, null, 2));
-        if (cartError) console.error("[SuperFrete] Add-to-cart error:", cartError);
-
-        if (cartError || cartData.error) {
-            throw new Error(cartError?.message || cartData.error || 'Erro ao adicionar ao carrinho');
+        if (error || data?.error) {
+            const errorMsg = error?.message || data?.error || 'Erro desconhecido na geração da etiqueta';
+            const details = data?.details ? JSON.stringify(data.details) : '';
+            throw new Error(`${errorMsg} ${details}`);
         }
 
-        const labelId = cartData.id;
-        console.log(`[SuperFrete] Label ID obtido: ${labelId}`);
+        console.log("[SuperFrete] Resposta da geração otimizada:", JSON.stringify(data, null, 2));
 
-        // 2. Checkout (Payment)
-        console.log("[SuperFrete] Step 2: Checkout...");
-        const { data: checkoutData, error: checkoutError } = await supabase.functions.invoke('calculate-shipping', {
-            body: {
-                action: 'checkout',
-                labelId,
-                token
-            }
-        });
+        const labelId = String(data.id || '');
+        const tracking = data.tracking || data.tracking_code || data.protocol || '';
+        const labelUrl = findLabelUrl(data) || data.print?.url || data.receipt?.url || data.receipt || '';
 
-        console.log("[SuperFrete] Checkout response:", JSON.stringify(checkoutData, null, 2));
-        if (checkoutError) console.error("[SuperFrete] Checkout error:", checkoutError);
-
-        if (checkoutError || checkoutData.error) {
-            throw new Error(checkoutError?.message || checkoutData.error || 'Erro ao processar pagamento');
-        }
-
-        // Aguarda um pequeno tempo para o Super Frete processar o pagamento e gerar o PDF
-        console.log("[SuperFrete] Aguardando processamento (2s)...");
-        await new Promise(resolve => setTimeout(resolve, 2000));
-
-        // 3. Tentar extrair URL e Tracking da resposta do Checkout (para evitar chamada extra que falha no Sandbox)
-        let checkoutLabelUrl = '';
-        let checkoutTracking = '';
-
-        if (checkoutData?.purchase?.orders?.[0]) {
-            const orderInfo = checkoutData.purchase.orders[0];
-            checkoutLabelUrl = orderInfo.print?.url || '';
-            checkoutTracking = orderInfo.tracking || orderInfo.self_tracking || '';
-            console.log(`[SuperFrete] Checkout Info - URL: ${checkoutLabelUrl}, Tracking: ${checkoutTracking}`);
-        }
-
-        // Se já temos a URL e o rastreio, retornamos direto
-        if (checkoutLabelUrl && checkoutTracking) {
-            console.log("[SuperFrete] URL e rastreio obtidos no checkout. Retornando...");
-            return {
-                tracking: checkoutTracking,
-                labelUrl: checkoutLabelUrl,
-                labelId: String(labelId)
-            };
-        }
-
-        // 3b. Se não veio no checkout, tentamos o get-info (fallback)
-        console.log("[SuperFrete] URL não veio no checkout. Tentando get-info...");
-
-        let infoData: any;
-        let attempts = 0;
-        const maxAttempts = 5;
-
-        while (attempts < maxAttempts) {
-            console.log(`[SuperFrete] Tentativa ${attempts + 1} de obter info final...`);
-            const { data, error } = await supabase.functions.invoke('calculate-shipping', {
-                body: { action: 'get-info', labelId, token }
-            });
-
-            console.log(`[SuperFrete] Response - Error:`, error);
-            if (data?.rawResponse) {
-                console.log(`[SuperFrete] RAW HTML Response:`, data.rawResponse.substring(0, 500)); // Logar os primeiros 500 chars
-            }
-            console.log(`[SuperFrete] Response - Data:`, JSON.stringify(data, null, 2));
-
-            if (!error && data && !data.error) {
-                // Tentamos extrair o código de rastreio de múltiplos campos possíveis na v0/sandbox
-                const tracking = data.tracking || data.tracking_code || data.protocol || '';
-                const labelUrl = data.print?.url || '';
-
-                console.log(`[SuperFrete] Extracted - Tracking: "${tracking}", LabelUrl: "${labelUrl}"`);
-
-                if (labelUrl) {
-                    infoData = { ...data, tracking };
-                    break;
-                }
-            } else {
-                console.warn(`[SuperFrete] API Error or no data:`, data?.error || error);
-            }
-
-            attempts++;
-            if (attempts < maxAttempts) await new Promise(resolve => setTimeout(resolve, 3000)); // Espera 3s entre tentativas
-        }
-
-        if (!infoData) {
-            console.warn("Could not get final info after retries. Label might still be processing.");
-            return { tracking: '', labelUrl: '', labelId: String(labelId) };
-        }
+        console.log(`[SuperFrete] Geração concluída - ID: ${labelId}, Tracking: ${tracking}, URL: ${labelUrl}`);
 
         return {
-            tracking: infoData.tracking || '',
-            labelUrl: infoData.labelUrl || infoData.print?.url || '',
-            labelId: String(labelId)
+            tracking,
+            labelUrl,
+            labelId
         };
 
     } catch (err: any) {
@@ -208,7 +148,7 @@ export const emitShippingLabel = async (
 export const syncTrackingInfo = async (
     labelId: string,
     token: string
-): Promise<{ tracking: string; status: string; history: any[] }> => {
+): Promise<{ tracking: string; status: string; history: any[]; labelUrl?: string }> => {
     try {
         const { data, error } = await supabase.functions.invoke('calculate-shipping', {
             body: {
@@ -231,10 +171,13 @@ export const syncTrackingInfo = async (
             description: ev.description || ev.message || 'Objeto em movimentação.'
         }));
 
+        const labelUrl = findLabelUrl(data) || data.print?.url || data.receipt?.url || data.receipt || '';
+        
         return {
             tracking: data.tracking || data.tracking_code || data.protocol || '',
             status: data.status || 'PENDENTE',
-            history: formattedHistory
+            history: formattedHistory,
+            labelUrl
         };
     } catch (err) {
         console.error("Erro ao sincronizar rastreio:", err);

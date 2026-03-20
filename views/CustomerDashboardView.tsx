@@ -49,6 +49,22 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [marketingAccepted, setMarketingAccepted] = useState(user.marketing_opt_in || false);
   const processingRef = React.useRef(false);
+  
+  const maskCPF = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length <= 11) {
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+      return v.slice(0, 14);
+    } else {
+      v = v.replace(/^(\d{2})(\d)/, "$1.$2");
+      v = v.replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3");
+      v = v.replace(/\.(\d{3})(\d)/, ".$1/$2");
+      v = v.replace(/(\d{4})(\d)/, "$1-$2");
+      return v.slice(0, 18);
+    }
+  };
 
   React.useEffect(() => {
     setMarketingAccepted(user.marketing_opt_in || false);
@@ -187,7 +203,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           order.total,
           `Pagamento Pedido #${order.id}`,
           1,
-          'CPF',
+          (user.cpf?.replace(/\D/g, '').length || 0) > 11 ? 'CNPJ' : 'CPF',
           user.cpf || '',
           order.id,
           firstName,
@@ -252,7 +268,10 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           cardExpirationMonth: expMonth,
           cardExpirationYear: expYear,
           securityCode: cardData.cvv,
-          identification: { type: 'CPF', number: user.cpf || '' }
+          identification: { 
+            type: (user.cpf?.replace(/\D/g, '').length || 0) > 11 ? 'CNPJ' : 'CPF', 
+            number: user.cpf || '' 
+          }
         };
 
         if (!user.cpf) {
@@ -289,7 +308,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             order.total,
             `Pagamento Pedido #${order.id}`,
             installments,
-            'CPF',
+            (user.cpf?.replace(/\D/g, '').length || 0) > 11 ? 'CNPJ' : 'CPF',
             user.cpf || '',
             order.id,
             firstName,
@@ -437,10 +456,16 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     }
   };
 
-  const getStatusInfo = (status: OrderStatus) => {
+  const getStatusInfo = (order: Order) => {
+    const { status, shippingLabelUrl } = order;
     switch (status) {
-      case OrderStatus.APPROVED: return { label: 'Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
+      case OrderStatus.APPROVED: 
+        return shippingLabelUrl 
+          ? { label: 'Etiqueta Gerada', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
+          : { label: 'Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
       case OrderStatus.PENDING: return { label: 'Pendente', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+      case OrderStatus.LABEL_GENERATED: return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
+      case OrderStatus.PRINT_LABEL: return { label: 'Pronto p/ Envio', icon: <Truck className="text-indigo-500" size={18} />, color: 'text-indigo-600' };
       case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <ShoppingBag className="text-red-500" size={18} />, color: 'text-red-600' };
       default: return { label: 'Processando', icon: <Clock className="text-blue-500" size={18} />, color: 'text-blue-600' };
     }
@@ -476,7 +501,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             </div>
           ) : (
             orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((order) => {
-              const statusInfo = getStatusInfo(order.status);
+              const statusInfo = getStatusInfo(order);
               return (
                 <div key={order.id} className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md hover:border-slate-300 transition-all group">
                   <div className="p-6 md:p-8">
@@ -572,6 +597,21 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                 <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Aguardando postagem</p>
                               </div>
                             )}
+                          </div>
+                        )}
+
+                        {order.invoiceUrl && (
+                          <div className="flex items-center gap-3">
+                            <a
+                              href={order.invoiceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all shadow-sm group/nfe"
+                            >
+                              <Receipt size={14} className="group-hover/nfe:scale-110 transition-transform" />
+                              Baixar Nota Fiscal
+                            </a>
+                            <p className="text-[9px] font-bold text-slate-400 italic">Disponível para download</p>
                           </div>
                         )}
                       </div>
@@ -877,12 +917,12 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             {isEditing ? (
               <div className="space-y-3 mb-4">
                 <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} placeholder="Seu Nome" className="w-full bg-slate-50 border border-slate-200 p-4 rounded-2xl font-bold" />
-                <input value={editForm.cpf || ''} onChange={e => setEditForm({ ...editForm, cpf: e.target.value })} placeholder="CPF" className="w-full bg-slate-50 border border-slate-200 p-4 rounded-2xl font-bold" />
+                <input value={editForm.cpf || ''} onChange={e => setEditForm({ ...editForm, cpf: maskCPF(e.target.value) })} placeholder="CPF ou CNPJ" className="w-full bg-slate-50 border border-slate-200 p-4 rounded-2xl font-bold" />
               </div>
             ) : (
               <>
                 <h3 className="text-2xl font-black text-slate-900 leading-tight uppercase italic">{user.name}</h3>
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-2">CPF: {user.cpf || 'Não informado'}</p>
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-2">Documento: {user.cpf || 'Não informado'}</p>
               </>
             )}
             <div className="mt-8 pt-8 border-t border-slate-100 text-left space-y-4 font-bold text-slate-500 text-sm">

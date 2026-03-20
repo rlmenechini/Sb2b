@@ -20,10 +20,10 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
               onClick={() => { window.scrollTo(0, 0); onViewChange('store'); }}
               className="flex items-center mb-4"
             >
-              {logo && !logo.includes('placeholder') ? (
+              {logo && !logo.includes('placeholder') && !logo.includes('logotipo_onbio') && !logo.toLowerCase().endsWith('.jpg') ? (
                 <img src={logo} alt="Onbio Logo" className="h-10 brightness-0 invert opacity-80" />
               ) : (
-                <span className="text-3xl font-black text-white italic tracking-tighter">Onbio.eco.br</span>
+                <img src="/onbio-logo-white.png" alt="Onbio Logo" className="h-10 opacity-90 hover:opacity-100 transition-opacity" />
               )}
             </button>
             <p className="text-sm text-slate-400 font-medium leading-relaxed">
@@ -68,9 +68,9 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
           <div className="space-y-6">
             <h4 className="text-white font-black uppercase text-xs tracking-widest">Ajuda e Suporte</h4>
             <ul className="space-y-3 text-sm font-medium">
-              <li><button className="hover:text-white transition-colors">Formas de Pagamento</button></li>
-              <li><button className="hover:text-white transition-colors">Política de Envio e Entregas</button></li>
-              <li><button className="hover:text-white transition-colors">Trocas, Devoluções e Cancelamentos</button></li>
+              <li><button onClick={() => onViewChange('payment')} className="hover:text-white transition-colors">Formas de Pagamento</button></li>
+              <li><button onClick={() => onViewChange('shipping')} className="hover:text-white transition-colors">Política de Envio e Entregas</button></li>
+              <li><button onClick={() => onViewChange('returns')} className="hover:text-white transition-colors">Trocas, Devoluções e Cancelamentos</button></li>
             </ul>
           </div>
 
@@ -103,13 +103,17 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
               <span className="text-[10px] font-black uppercase tracking-widest">SSL Protegido</span>
             </div>
           </div>
-          <div className="text-center md:text-right">
+          <div className="text-center md:text-right flex flex-col md:flex-row items-center md:justify-end gap-3 md:gap-5">
             <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">
               © {currentYear} Onbio Tecnologia em Limpeza. Todos os direitos reservados.
             </p>
-            <p className="text-[9px] font-bold text-slate-600 uppercase tracking-tighter mt-1">
-              Desenvolvido pela Onbio Platform
-            </p>
+            <div className="hidden md:block w-px h-6 bg-slate-700"></div>
+            <div className="flex items-center gap-3 opacity-90 hover:opacity-100 transition-opacity">
+              <span className="text-[10px] font-bold text-slate-100 uppercase tracking-widest hidden lg:inline">
+                Desenvolvido por MeneTech Solutions
+              </span>
+              <img src="/menetech-logo.png" alt="MeneTech Smart Software Solutions" className="h-16 md:h-20 object-contain" />
+            </div>
           </div>
         </div>
       </div>

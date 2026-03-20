@@ -10,7 +10,7 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -63,7 +63,6 @@ interface AdminViewProps {
   onRefreshBlingQueue: () => void;
   onReprocessBlingOrder: (id: string) => void;
   onForceSyncBling: () => void;
-  onMassPayWithdrawals?: (ids: string[]) => Promise<void>;
 }
 
 const AdminView: React.FC<AdminViewProps> = ({
@@ -75,7 +74,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder,
   paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers,
   blingConfig, onUpdateBlingConfig, blingQueue, onRefreshBlingQueue,
-  onReprocessBlingOrder, onForceSyncBling, onMassPayWithdrawals
+  onReprocessBlingOrder, onForceSyncBling
 }) => {
   const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling'>('orders');
 
@@ -84,8 +83,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
   const [orderDateStart, setOrderDateStart] = useState('');
   const [orderDateEnd, setOrderDateEnd] = useState('');
+  const [orderMonthFilter, setOrderMonthFilter] = useState('');
   const [selectedOrderForView, setSelectedOrderForView] = useState<Order | null>(null);
-
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
+  const [isBulkGeneratingLabels, setIsBulkGeneratingLabels] = useState(false);
   const [isGeneratingLabel, setIsGeneratingLabel] = useState(false);
 
   // Estados para Usuários
@@ -118,8 +119,12 @@ const AdminView: React.FC<AdminViewProps> = ({
   });
 
   // Estados para Cupons
+  const [showCouponForm, setShowCouponForm] = useState(false);
+  const [editingCoupon, setEditingCoupon] = useState<Coupon | null>(null);
+  const [couponSearchTerm, setCouponSearchTerm] = useState('');
+  const [couponsPage, setCouponsPage] = useState(1);
   const [couponForm, setCouponForm] = useState({
-    code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: '', minOrderValue: ''
+    code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: '', minOrderValue: '', expiryDate: ''
   });
 
   // Estados para Depoimentos
@@ -140,13 +145,21 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [selectedCommissionIds, setSelectedCommissionIds] = useState<Set<string>>(new Set());
-  const [selectedWithdrawalIds, setSelectedWithdrawalIds] = useState<Set<string>>(new Set());
 
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'BLOCKED'>('PENDING');
   const [dateFilterStart, setDateFilterStart] = useState<string>('');
   const [dateFilterEnd, setDateFilterEnd] = useState<string>('');
+  // Estados para Usuários
   const [userRoleFilter, setUserRoleFilter] = useState<UserRole | 'ALL'>('ALL');
+  const [userManagerFilter, setUserManagerFilter] = useState('ALL');
+  const [userCityFilter, setUserCityFilter] = useState('');
+  const [userStateFilter, setUserStateFilter] = useState('');
+
+  // Novos filtros para Comissões
+  const [commissionAffiliateSearch, setCommissionAffiliateSearch] = useState('');
+  const [commissionManagerFilter, setCommissionManagerFilter] = useState('ALL');
+  const [commissionMonthFilter, setCommissionMonthFilter] = useState('');
 
   // Estados para Paginação
   const ITEMS_PER_PAGE = 10;
@@ -169,10 +182,11 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [showRG, setShowRG] = useState(false);
   const [tempLogistics, setTempLogistics] = useState<LogisticsConfig>(logisticsConfig);
   // Reset de páginas ao filtrar
-  React.useEffect(() => { setUsersPage(1); }, [searchTerm]);
-  React.useEffect(() => { setCommissionsPage(1); }, [statusFilter, dateFilterStart, dateFilterEnd]);
-  React.useEffect(() => { setOrdersPage(1); }, [orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd]);
+  React.useEffect(() => { setUsersPage(1); }, [searchTerm, userRoleFilter, userManagerFilter, userCityFilter, userStateFilter]);
+  React.useEffect(() => { setCommissionsPage(1); }, [statusFilter, dateFilterStart, dateFilterEnd, commissionAffiliateSearch, commissionManagerFilter, commissionMonthFilter]);
+  React.useEffect(() => { setOrdersPage(1); }, [orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd, orderMonthFilter]);
   React.useEffect(() => { setProductsPage(1); }, [searchTerm]);
+  React.useEffect(() => { setCouponsPage(1); }, [couponSearchTerm]);
 
   React.useEffect(() => {
     setTempLogistics(logisticsConfig);
@@ -182,12 +196,24 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [tempRules, setTempRules] = useState(rules);
   const [affiliateRateStr, setAffiliateRateStr] = useState((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
   const [managerRateStr, setManagerRateStr] = useState((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+  const [minWithdrawalStr, setMinWithdrawalStr] = useState(
+    (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
+  );
+  const [withdrawalLimitStr, setWithdrawalLimitStr] = useState(
+    (rules.WITHDRAWAL_LIMIT)?.toString().replace('.', ',') || '3000,00'
+  );
 
   // Sincronizar tempRules se as props mudarem
   React.useEffect(() => {
     setTempRules(rules);
     setAffiliateRateStr((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
     setManagerRateStr((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+    setMinWithdrawalStr(
+      (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
+    );
+    setWithdrawalLimitStr(
+      (rules.WITHDRAWAL_LIMIT)?.toString().replace('.', ',') || '3000,00'
+    );
   }, [rules]);
 
   // Estados para Config Mercado Pago
@@ -199,6 +225,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   }, [paymentConfig]);
 
   // Estados para Config Bling (Uso de temp state para evitar salvar a cada tecla)
+  const [showBlingSecret, setShowBlingSecret] = useState(false);
   const [tempBling, setTempBling] = useState<BlingConfig>(blingConfig);
   React.useEffect(() => {
     setTempBling(blingConfig);
@@ -218,10 +245,20 @@ const AdminView: React.FC<AdminViewProps> = ({
   // --- MÁSCARAS E UTILITÁRIOS ---
   const maskCPF = (v: string) => {
     v = v.replace(/\D/g, "");
-    if (v.length > 11) v = v.substring(0, 11);
-    v = v.replace(/(\d{3})(\d)/, "$1.$2");
-    v = v.replace(/(\d{3})(\d)/, "$1.$2");
-    v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+    if (v.length <= 11) {
+      // CPF
+      if (v.length > 11) v = v.substring(0, 11);
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+    } else {
+      // CNPJ
+      if (v.length > 14) v = v.substring(0, 14);
+      v = v.replace(/^(\d{2})(\d)/, "$1.$2");
+      v = v.replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3");
+      v = v.replace(/\.(\d{3})(\d)/, ".$1/$2");
+      v = v.replace(/(\d{4})(\d)/, "$1-$2");
+    }
     return v;
   };
 
@@ -293,19 +330,33 @@ const AdminView: React.FC<AdminViewProps> = ({
     setIsGeneratingLabel(true);
 
     try {
-      // Mapear serviço
-      let serviceId = 1; // PAC default
-      if (order.carrier?.toUpperCase().includes('SEDEX') || order.carrier?.toUpperCase().includes('EXPRESSO')) {
-        serviceId = 2;
-      } else if (order.carrier?.toUpperCase().includes('MINI')) {
-        serviceId = 17;
+      // Mapear serviço (Priorizar o ID exato salvo no checkout)
+      let serviceId = order.shippingServiceId;
+
+      // Fallback para pedidos antigos sem o ID salvo
+      if (!serviceId) {
+        serviceId = 1; // PAC default
+        if (order.carrier?.toUpperCase().includes('SEDEX') || order.carrier?.toUpperCase().includes('EXPRESSO')) {
+          serviceId = 2;
+        } else if (order.carrier?.toUpperCase().includes('MINI')) {
+          serviceId = 17;
+        }
       }
 
       // Preparar produtos e volume
       const mappedProducts = order.items.map(item => {
         const product = products.find(p => p.id === item.productId);
         if (product) {
-          const vDim = item.selectedSize && product.variationDimensions ? product.variationDimensions[item.selectedSize] : null;
+          // BUGFIX: Case-insensitive size matching for variation dimensions
+          const searchSize = (item.selectedSize || '').toLowerCase();
+          let vDim = null;
+          
+          if (product.variationDimensions) {
+            const foundKey = Object.keys(product.variationDimensions).find(k => k.toLowerCase() === searchSize);
+            if (foundKey) {
+              vDim = product.variationDimensions[foundKey];
+            }
+          }
 
           // BUGFIX: Use catalog price (not order-time discounted price) for declared value
           // Case-insensitive size matching to avoid "2 Litros" vs "2 litros" mismatch
@@ -327,7 +378,7 @@ const AdminView: React.FC<AdminViewProps> = ({
           return {
             name: product.name,
             quantity: Number(item.quantity) || 1,
-            unitary_value: catalogUnitPrice,
+            unitary_value: Number(catalogUnitPrice.toFixed(2)),
             weight: Math.max(0.1, Number(vDim?.weight || product.weight || 0.1)),
             height: Math.ceil(Math.max(2, Number(vDim?.height || product.height || 2))),
             width: Math.ceil(Math.max(11, Number(vDim?.width || product.width || 11))),
@@ -339,24 +390,8 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       const customer = users.find(u => u.id === order.customerId);
 
-      // BUGFIX: Use catalog prices for insurance (declared value), not discounted order-time prices
-      const itemsSubtotal = order.items.reduce((acc, item) => {
-        const product = products.find(p => p.id === item.productId);
-        let unitPrice = 0;
-        if (product) {
-          if (item.selectedSize && product.sizes && product.sizePrices) {
-            const sizeIdx = product.sizes.findIndex(s => s.toLowerCase() === (item.selectedSize || '').toLowerCase());
-            if (sizeIdx !== -1 && Number(product.sizePrices![sizeIdx]) > 0) {
-              unitPrice = Number(product.sizePrices![sizeIdx]);
-            }
-          }
-          if (unitPrice === 0 && Number(product.price) > 0) {
-            unitPrice = Number(product.price);
-          }
-        }
-        if (unitPrice === 0) unitPrice = Number(item.price) || 0;
-        return acc + (unitPrice * Number(item.quantity));
-      }, 0);
+      // USE EXACT SUM OF MAPPED PRODUCTS TO PREVENT API VALIDATION ERROR
+      const exactProductsSubtotal = Number(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0).toFixed(2));
 
       let totalWeight = 0;
       let maxLen = 16;
@@ -374,7 +409,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         from: {
           name: customization.logo ? "Onbio Oficial" : (admin.name.trim().includes(' ') ? admin.name : `Loja ${admin.name}`),
           document: admin.cpf || '00000000000',
-          email: admin.email || 'contato@onbio.com',
+          email: admin.email || 'contato@onbio.eco.br',
           phone: admin.phone || '11999999999',
           address: admin.address.street,
           number: admin.address.number || '0',
@@ -409,8 +444,8 @@ const AdminView: React.FC<AdminViewProps> = ({
         // BUGFIX: SuperFrete v0 API requires products at the root to properly display the content declaration names and values
         products: mappedProducts,
         options: {
-          use_insurance_value: itemsSubtotal > 0,
-          insurance_value: itemsSubtotal,
+          use_insurance_value: true,
+          insurance_value: Math.max(0.1, exactProductsSubtotal), // Must exactly match the sum of products
           receipt: false,
           own_hand: false,
           non_commercial: true
@@ -426,6 +461,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       const result = await emitShippingLabel(orderData, logisticsConfig.superFreteToken);
 
       const updates: Partial<Order> = {
+        status: OrderStatus.LABEL_GENERATED,
         shippingLabelUrl: result.labelUrl,
         trackingCode: result.tracking,
         labelId: result.labelId,
@@ -445,7 +481,16 @@ const AdminView: React.FC<AdminViewProps> = ({
         setSelectedOrderForView({ ...selectedOrderForView, ...updates });
       }
 
-      alert(result.tracking ? `Etiqueta gerada! Código: ${result.tracking}` : "Etiqueta gerada com sucesso!");
+      setSuccessMessage("Etiqueta gerada com sucesso!");
+      setTimeout(() => setSuccessMessage(null), 3000);
+
+      if (result.labelUrl) {
+        window.open(result.labelUrl, '_blank');
+      }
+
+      if (result.tracking) {
+        console.log(`[AdminView] Etiqueta gerada: ${result.tracking}`);
+      }
     } catch (err: any) {
       console.error("Erro ao gerar etiqueta:", err);
       alert(`Erro na Super Frete: ${err.message}`);
@@ -467,7 +512,8 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       const updates: Partial<Order> = {
         trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
-        trackingCode: result.tracking || order.trackingCode
+        trackingCode: result.tracking || order.trackingCode,
+        ...(result.labelUrl ? { shippingLabelUrl: result.labelUrl } : {})
       };
 
       onUpdateOrder(order.id, updates);
@@ -482,6 +528,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       setIsSyncingTracking(false);
     }
   };
+
+
 
   // Funções de Tier
   const handleTierSubmit = (e: React.FormEvent) => {
@@ -726,16 +774,25 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Funções de Cupom
   const handleCouponSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const newCoupon: Coupon = {
-      id: `cpn_${Date.now()}`,
+    const data: Coupon = {
+      id: editingCoupon ? editingCoupon.id : `cpn_${Date.now()}`,
       code: couponForm.code.toUpperCase(),
       type: couponForm.type,
       value: couponForm.type === 'PERCENT' ? parseFloat(couponForm.value) / 100 : parseFloat(couponForm.value),
       minOrderValue: parseFloat(couponForm.minOrderValue) || 0,
-      usageCount: 0
+      usageCount: editingCoupon ? editingCoupon.usageCount : 0,
+      expiryDate: couponForm.expiryDate || undefined
     };
-    onUpdateCoupons([...coupons, newCoupon]);
-    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '' });
+
+    if (editingCoupon) {
+      onUpdateCoupons(coupons.map(c => c.id === editingCoupon.id ? data : c));
+    } else {
+      onUpdateCoupons([...coupons, data]);
+    }
+
+    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '', expiryDate: '' });
+    setShowCouponForm(false);
+    setEditingCoupon(null);
   };
 
   // Funções de Depoimento
@@ -787,7 +844,15 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   // Filtragem de Comissões
   const filteredCommissions = useMemo(() => {
+    const userMap = new Map<string, User>(users.map(u => [u.id, u] as [string, User]));
+    const orderAffiliateMap = new Map<string, string>(orders.map(o => [o.id, o.affiliateId || ''] as [string, string]));
+    const affiliateSearch = commissionAffiliateSearch.toLowerCase();
+
     return commissions.filter(c => {
+      const recipient = userMap.get(c.userId);
+      const originatingAffiliateId = orderAffiliateMap.get(c.orderId);
+      const originatingAffiliate = originatingAffiliateId ? userMap.get(originatingAffiliateId) : null;
+      
       const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
       const releaseDate = new Date(c.releaseDate);
 
@@ -796,9 +861,41 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       const matchesStart = !start || releaseDate >= start;
       const matchesEnd = !end || releaseDate <= end;
-      return matchesStatus && matchesStart && matchesEnd;
+
+      // Filtro por Afiliado/Gestor (Busca pelo nome do destinatário da comissão)
+      const matchesAffiliate = !commissionAffiliateSearch || 
+        (recipient?.name || '').toLowerCase().includes(affiliateSearch);
+
+      // Filtro por Gestor (Comissões do próprio gestor + de todos os afiliados dele)
+      const matchesManager = commissionManagerFilter === 'ALL' || 
+        recipient?.id === commissionManagerFilter || 
+        recipient?.managerId === commissionManagerFilter;
+
+      // Filtro por Mês (Release Date)
+      let matchesMonth = true;
+      if (commissionMonthFilter) {
+        const releaseMonthStr = c.releaseDate.substring(0, 7); // YYYY-MM
+        matchesMonth = releaseMonthStr === commissionMonthFilter;
+      }
+
+      return matchesStatus && matchesStart && matchesEnd && matchesAffiliate && matchesManager && matchesMonth;
     });
-  }, [commissions, statusFilter, dateFilterStart, dateFilterEnd]);
+  }, [commissions, users, orders, statusFilter, dateFilterStart, dateFilterEnd, commissionAffiliateSearch, commissionManagerFilter, commissionMonthFilter]);
+
+  // Totais das Comissões Filtradas
+  const commissionTotals = useMemo(() => {
+    const userMap = new Map<string, User>(users.map(u => [u.id, u] as [string, User]));
+    return filteredCommissions.reduce((acc, c) => {
+      const recipient = userMap.get(c.userId);
+      if (recipient?.role === UserRole.MANAGER) {
+        acc.managerTotal += c.amount;
+      } else if (recipient?.role === UserRole.AFFILIATE) {
+        acc.affiliateTotal += c.amount;
+      }
+      acc.grandTotal += c.amount;
+      return acc;
+    }, { affiliateTotal: 0, managerTotal: 0, grandTotal: 0 });
+  }, [filteredCommissions, users]);
 
   // Filtragem de Pedidos
   const filteredOrders = useMemo(() => {
@@ -809,7 +906,12 @@ const AdminView: React.FC<AdminViewProps> = ({
       const customerName = userMap.get(o.customerId) || '';
       const matchesSearch = o.id.toLowerCase().includes(searchStr) || customerName.toLowerCase().includes(searchStr);
 
-      const matchesStatus = orderStatusFilter === 'ALL' || o.status === orderStatusFilter;
+      const matchesStatus = orderStatusFilter === 'ALL' || 
+        (orderStatusFilter === OrderStatus.PENDING && o.status === OrderStatus.PENDING) ||
+        (orderStatusFilter === OrderStatus.APPROVED && o.status === OrderStatus.APPROVED && (!o.shippingLabelUrl || o.shippingLabelUrl === '')) ||
+        (orderStatusFilter === OrderStatus.PRINT_LABEL && (o.status === OrderStatus.PRINT_LABEL || o.status === OrderStatus.LABEL_GENERATED || (o.status === OrderStatus.APPROVED && o.shippingLabelUrl && o.shippingLabelUrl !== ''))) ||
+        (orderStatusFilter === OrderStatus.CANCELLED && o.status === OrderStatus.CANCELLED) ||
+        (orderStatusFilter === OrderStatus.REFUNDED && o.status === OrderStatus.REFUNDED);
 
       const orderDate = new Date(o.createdAt);
       const start = orderDateStart ? new Date(orderDateStart + 'T00:00:00') : null;
@@ -818,9 +920,16 @@ const AdminView: React.FC<AdminViewProps> = ({
       const matchesStart = !start || orderDate >= start;
       const matchesEnd = !end || orderDate <= end;
 
-      return matchesSearch && matchesStatus && matchesStart && matchesEnd;
+      // Filtro por Mês (YYYY-MM)
+      let matchesMonth = true;
+      if (orderMonthFilter) {
+        const orderMonthStr = o.createdAt.substring(0, 7); // YYYY-MM
+        matchesMonth = orderMonthStr === orderMonthFilter;
+      }
+
+      return matchesSearch && matchesStatus && matchesStart && matchesEnd && matchesMonth;
     }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [orders, users, orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd]);
+  }, [orders, users, orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd, orderMonthFilter]);
 
   const handleBulkPayment = () => {
     const ids = Array.from(selectedCommissionIds);
@@ -1031,6 +1140,51 @@ const AdminView: React.FC<AdminViewProps> = ({
     });
   };
 
+  const toggleOrderSelection = (id: string) => {
+    setSelectedOrderIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBulkGenerateLabels = async () => {
+    const ids = Array.from(selectedOrderIds);
+    if (ids.length === 0) return;
+
+    if (!window.confirm(`Deseja gerar etiquetas para ${ids.length} pedidos selecionados?`)) return;
+
+    setIsBulkGeneratingLabels(true);
+    let successCount = 0;
+    let errorCount = 0;
+
+    for (const id of ids) {
+      try {
+        const order = orders.find(o => o.id === id);
+        if (order && !order.shippingLabelUrl && !order.labelId && order.status === OrderStatus.APPROVED) {
+          await handleGenerateLabel(id as string);
+          successCount++;
+        }
+      } catch (err) {
+        console.error(`Erro ao gerar etiqueta para pedido ${id}:`, err);
+        errorCount++;
+      }
+    }
+
+    setIsBulkGeneratingLabels(false);
+    setSelectedOrderIds(new Set());
+    
+    if (successCount > 0) {
+      setSuccessMessage(`${successCount} etiquetas geradas com sucesso!`);
+      setTimeout(() => setSuccessMessage(null), 5000);
+    }
+    if (errorCount > 0) {
+      setErrorMessage(`Erro ao gerar ${errorCount} etiquetas. Verifique o console.`);
+      setTimeout(() => setErrorMessage(null), 5000);
+    }
+  };
+
   const filteredTotalSales = useMemo(() => filteredOrders.reduce((acc, o) => acc + o.total, 0), [filteredOrders]);
   const filteredTotalCommissions = useMemo(() => {
     const orderIds = new Set(filteredOrders.map(o => o.id));
@@ -1052,7 +1206,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         {label}
       </span>
       {badge && badge > 0 && (
-        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${activeTab === id ? 'bg-white text-indigo-600' : 'bg-red-50 text-white'}`}>
+        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${activeTab === id ? 'bg-white text-indigo-600' : 'bg-red-600 text-white animate-pulse'}`}>
           {badge}
         </span>
       )}
@@ -1065,7 +1219,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         <div>
           <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-8 ml-2">GESTÃO DE OPERAÇÕES</p>
           <nav className="space-y-2">
-            <SidebarItem id="orders" label="Pedidos" icon={<ShoppingBag size={18} />} />
+            <SidebarItem id="orders" label="Pedidos" badge={orders.filter(o => o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)).length} icon={<ShoppingBag size={18} />} />
             <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />
             <SidebarItem id="withdrawals" label="Saques" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
             <SidebarItem id="users" label="Usuários" icon={<Users size={18} />} />
@@ -1110,93 +1264,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
         <div className="animate-in slide-in-from-bottom-4 duration-500">
 
-          {activeTab === 'withdrawals' && (
-            <div className="space-y-6">
-              <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
-                <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight mb-2">Solicitações de Saque</h3>
-                <p className="text-sm text-slate-500 font-medium">Processamento de resgate de ganhos de Afiliados e Gestores.</p>
-              </div>
 
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                    <tr>
-                      <th className="px-8 py-5">Solicitante</th>
-                      <th className="px-8 py-5">Valor</th>
-                      <th className="px-8 py-5">Chave PIX / Banco</th>
-                      <th className="px-8 py-5">Status</th>
-                      <th className="px-8 py-5 text-right">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {withdrawalRequests.length === 0 ? (
-                      <tr><td colSpan={5} className="py-20 text-center text-slate-400 font-bold italic uppercase tracking-widest opacity-50">Nenhuma solicitação de saque encontrada</td></tr>
-                    ) : (
-                      (() => {
-                        const sorted = [...withdrawalRequests].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-                        const totalPages = Math.ceil(sorted.length / ITEMS_PER_PAGE);
-                        const paginated = sorted.slice((withdrawalsPage - 1) * ITEMS_PER_PAGE, withdrawalsPage * ITEMS_PER_PAGE);
-
-                        return (
-                          <>
-                            {paginated.map(req => {
-                              const usr = users.find(u => u.id === req.userId);
-                              return (
-                                <tr key={req.id} className="hover:bg-slate-50 transition-colors">
-                                  <td className="px-8 py-5">
-                                    <p className="font-black text-slate-900 leading-none mb-1">{usr?.name}</p>
-                                    <p className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter">{usr?.role}</p>
-                                  </td>
-                                  <td className="px-8 py-5">
-                                    <p className="text-xl font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(req.amount)}</p>
-                                  </td>
-                                  <td className="px-8 py-5">
-                                    <p className="text-xs font-black text-slate-700 truncate max-w-[200px]">{req.pixKey}</p>
-                                    <p className="text-[9px] font-bold text-slate-400 uppercase">{req.bankName}</p>
-                                  </td>
-                                  <td className="px-8 py-5">
-                                    <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
-                                      req.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
-                                        'bg-red-50 text-red-700'
-                                      }`}>
-                                      {req.status === 'APPROVED' ? 'PAGO' : req.status === 'PENDING' ? 'AGUARDANDO' : 'REJEITADO'}
-                                    </span>
-                                  </td>
-                                  <td className="px-8 py-5 text-right">
-                                    {req.status === 'PENDING' ? (
-                                      <div className="flex justify-end gap-2">
-                                        <button onClick={() => onApproveWithdrawal(req.id)} className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm" title="Efetuar Pagamento"><Check size={18} strokeWidth={3} /></button>
-                                        <button onClick={() => onRejectWithdrawal(req.id)} className="p-2.5 bg-red-50 text-red-600 rounded-xl hover:bg-red-600 hover:text-white transition-all shadow-sm" title="Rejeitar Solicitação"><X size={18} strokeWidth={3} /></button>
-                                      </div>
-                                    ) : (
-                                      <p className="text-[10px] font-bold text-slate-400 uppercase">{new Date(req.processedAt || '').toLocaleDateString()}</p>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                            {totalPages > 1 && (
-                              <tr>
-                                <td colSpan={5} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
-                                  <div className="flex items-center justify-between">
-                                    <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {withdrawalsPage} de {totalPages}</p>
-                                    <div className="flex gap-2">
-                                      <button disabled={withdrawalsPage === 1} onClick={() => { setWithdrawalsPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
-                                      <button disabled={withdrawalsPage === totalPages} onClick={() => { setWithdrawalsPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
-                                    </div>
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </>
-                        );
-                      })()
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
 
           {activeTab === 'affiliations' && (
             <div className="space-y-6">
@@ -1291,49 +1359,77 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col xl:flex-row gap-6 items-end">
-                <div className="flex-1 space-y-3 w-full">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Pesquisar Pedido</label>
-                  <div className="relative">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                    <input
-                      type="text"
-                      placeholder="Busque por ID ou nome do cliente..."
-                      value={orderSearchTerm}
-                      onChange={e => setOrderSearchTerm(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3.5 rounded-2xl font-medium outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                    />
+              <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Pesquisar Pedido</label>
+                    <div className="relative">
+                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                      <input
+                        type="text"
+                        placeholder="Busque por ID ou nome do cliente..."
+                        value={orderSearchTerm}
+                        onChange={e => setOrderSearchTerm(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Status do Pedido</label>
+                    <div className="relative">
+                      <select
+                        value={orderStatusFilter}
+                        onChange={e => setOrderStatusFilter(e.target.value as any)}
+                        className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                      >
+                        <option value="ALL">Todos os Status</option>
+                        {Object.values(OrderStatus)
+                          .filter(s => s !== OrderStatus.LABEL_GENERATED) // Remove LABEL_GENERATED from options
+                          .map(s => (
+                            <option key={s} value={s}>
+                              {s === OrderStatus.PENDING ? 'Pendente (Pagamento)' :
+                               s === OrderStatus.APPROVED ? 'Pendente (etiqueta)' :
+                               s === OrderStatus.PRINT_LABEL ? 'Imprimir Etiqueta' :
+                               s === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
+                            </option>
+                          ))}
+                      </select>
+                      <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Mês</label>
+                    <div className="relative">
+                       <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                       <input type="month" value={orderMonthFilter} onChange={e => setOrderMonthFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                    </div>
                   </div>
                 </div>
-                <div className="space-y-3 w-full sm:w-auto">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Status</label>
-                  <select
-                    value={orderStatusFilter}
-                    onChange={e => setOrderStatusFilter(e.target.value as any)}
-                    className="w-full bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
-                  >
-                    <option value="ALL">Todos os Status</option>
-                    {Object.values(OrderStatus).map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Início</label>
-                    <input type="date" value={orderDateStart} onChange={e => setOrderDateStart(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-2xl font-bold text-sm outline-none" />
+
+                <div className="flex flex-col md:flex-row gap-6 items-end pt-4 border-t border-slate-50">
+                  <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-3">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Início</label>
+                      <input type="date" value={orderDateStart} onChange={e => setOrderDateStart(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                    </div>
+                    <div className="space-y-3">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Fim</label>
+                      <input type="date" value={orderDateEnd} onChange={e => setOrderDateEnd(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                    </div>
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Fim</label>
-                    <input type="date" value={orderDateEnd} onChange={e => setOrderDateEnd(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-2xl font-bold text-sm outline-none" />
-                  </div>
-                  {(orderSearchTerm || orderStatusFilter !== 'ALL' || orderDateStart || orderDateEnd) && (
+
+                  {(orderSearchTerm || orderStatusFilter !== 'ALL' || orderDateStart || orderDateEnd || orderMonthFilter) && (
                     <button
                       onClick={() => {
                         setOrderSearchTerm('');
                         setOrderStatusFilter('ALL');
                         setOrderDateStart('');
                         setOrderDateEnd('');
+                        setOrderMonthFilter('');
                       }}
-                      className="p-3.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all border border-transparent hover:border-red-100 group mb-1"
+                      className="p-4 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all border border-transparent hover:border-red-100 group mb-0.5"
                       title="Limpar Filtros"
                     >
                       <X size={20} className="group-hover:rotate-90 transition-transform" />
@@ -1342,86 +1438,219 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               </div>
 
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                    <tr>
-                      <th className="px-8 py-5">Código / Data</th>
-                      <th className="px-8 py-5">Cliente</th>
-                      <th className="px-8 py-5">Valor Total</th>
-                      <th className="px-8 py-5 text-center">Status</th>
-                      <th className="px-8 py-5 text-right">Logística</th>
-                      <th className="px-8 py-5 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(() => {
-                      const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
-                      const paginated = filteredOrders.slice((ordersPage - 1) * ITEMS_PER_PAGE, ordersPage * ITEMS_PER_PAGE);
+              {/* Barra de Ações em Massa */}
+              {selectedOrderIds.size > 0 && (
+                <div className="bg-[#002b5c] text-white p-6 rounded-[2rem] shadow-xl flex items-center justify-between sticky top-6 z-50 animate-in slide-in-from-top-4 duration-300">
+                  <div className="flex items-center gap-6">
+                    <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center">
+                      <Layers size={20} className="text-white" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-black tracking-tight">{selectedOrderIds.size} {selectedOrderIds.size === 1 ? 'pedido selecionado' : 'pedidos selecionados'}</p>
+                      <button onClick={() => setSelectedOrderIds(new Set())} className="text-[10px] font-bold text-slate-300 hover:text-white uppercase tracking-widest transition-colors">Desmarcar todos</button>
+                    </div>
+                  </div>
+                  <div className="flex gap-4">
+                    <button
+                      onClick={() => {
+                        orders
+                          .filter(o => selectedOrderIds.has(o.id) && o.shippingLabelUrl)
+                          .forEach(o => window.open(o.shippingLabelUrl, '_blank'));
+                      }}
+                      disabled={!Array.from(selectedOrderIds).some(id => orders.find(o => o.id === id)?.shippingLabelUrl)}
+                      className="px-6 py-3 bg-indigo-500 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-indigo-600 transition-all flex items-center gap-2 disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      <Printer size={14} />
+                      Imprimir Selecionados
+                    </button>
+                    <button
+                      onClick={handleBulkGenerateLabels}
+                      disabled={isBulkGeneratingLabels}
+                      className="px-6 py-3 bg-white text-[#002b5c] rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-100 transition-all flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {isBulkGeneratingLabels ? (
+                        <RefreshCw size={14} className="animate-spin" />
+                      ) : (
+                        <Receipt size={14} />
+                      )}
+                      Gerar Etiquetas em Massa
+                    </button>
+                  </div>
+                </div>
+              )}
 
-                      return (
-                        <>
-                          {paginated.map(o => {
-                            const customer = users.find(u => u.id === o.customerId);
-                            return (
-                              <tr key={o.id} onClick={() => setSelectedOrderForView(o)} className="hover:bg-slate-50 transition-colors cursor-pointer group">
-                                <td className="px-8 py-5">
-                                  <p className="font-mono text-xs italic font-black text-slate-900 group-hover:text-[#002b5c]">#{o.id.slice(-8).toUpperCase()}</p>
-                                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')}</p>
-                                </td>
-                                <td className="px-8 py-5">
-                                  <p className="font-bold text-slate-900 group-hover:text-[#002b5c] transition-colors">{customer?.name || 'Visitante'}</p>
-                                  <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email}</p>
-                                </td>
-                                <td className="px-8 py-5 font-black text-[#002b5c] text-base">R$ {formatCurrency(o.total)}</td>
-                                <td className="px-8 py-5 text-center">
-                                  <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${o.status === OrderStatus.APPROVED ? 'bg-green-50 text-green-700' :
-                                    o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                      'bg-red-50 text-red-700'
-                                    }`}>
-                                    {o.status === OrderStatus.APPROVED ? 'Aprovado' :
-                                      o.status === OrderStatus.PENDING ? 'Pendente' :
-                                        o.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
-                                  </span>
-                                </td>
-                                <td className="px-8 py-5 text-right">
-                                  {o.trackingCode ? (
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                {(() => {
+                  const paginated = filteredOrders.slice((ordersPage - 1) * ITEMS_PER_PAGE, ordersPage * ITEMS_PER_PAGE);
+                  const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
+
+                  return (
+                    <table className="w-full text-left">
+                      <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                        <tr>
+                          <th className="px-8 py-5 w-10">
+                            <div className="flex items-center justify-center">
+                              <input
+                                type="checkbox"
+                                className="w-4 h-4 rounded border-slate-200 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                checked={paginated.length > 0 && paginated.every(o => selectedOrderIds.has(o.id))}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  const next = new Set(selectedOrderIds);
+                                  paginated.forEach(o => {
+                                    if (checked) next.add(o.id);
+                                    else next.delete(o.id);
+                                  });
+                                  setSelectedOrderIds(next);
+                                }}
+                              />
+                            </div>
+                          </th>
+                          <th className="px-8 py-5">Código / Data</th>
+                          <th className="px-8 py-5">Cliente</th>
+                          <th className="px-8 py-5 text-right">Preço</th>
+                          <th className="px-8 py-5 text-center">Status</th>
+                          <th className="px-8 py-5 text-right">Logística</th>
+                          <th className="px-8 py-5 text-right">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {paginated.map(o => {
+                          const customer = users.find(u => u.id === o.customerId);
+                          return (
+                            <tr key={o.id} onClick={() => setSelectedOrderForView(o)} className={`${selectedOrderIds.has(o.id) ? 'bg-indigo-50/30' : 'hover:bg-slate-50'} transition-colors cursor-pointer group`}>
+                              <td className="px-8 py-5" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-center">
+                                  <input
+                                    type="checkbox"
+                                    className="w-4 h-4 rounded border-slate-200 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                    checked={selectedOrderIds.has(o.id)}
+                                    onChange={() => toggleOrderSelection(o.id)}
+                                  />
+                                </div>
+                              </td>
+                              <td className="px-8 py-5">
+                                <p className={`font-mono text-xs italic ${(o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)) ? 'font-black text-[#002b5c]' : 'font-medium text-slate-900'} group-hover:text-[#002b5c]`}>#{o.id.slice(-8).toUpperCase()}</p>
+                                <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')}</p>
+                              </td>
+                              <td className="px-8 py-5">
+                                <p className={`${(o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)) ? 'font-black text-[#002b5c]' : 'font-bold text-slate-900'} group-hover:text-[#002b5c] transition-colors`}>{customer?.name || 'Visitante'}</p>
+                                <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email}</p>
+                              </td>
+                               <td className="px-8 py-5 text-right whitespace-nowrap">
+                                <div className="space-y-0.5">
+                                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Sub: R$ {formatCurrency(o.total - (o.shippingCost || 0))}</p>
+                                  <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter">Frete: R$ {formatCurrency(o.shippingCost || 0)}</p>
+                                  <p className="font-black text-[#002b5c] text-base">R$ {formatCurrency(o.total)}</p>
+                                </div>
+                                {o.invoiceUrl && (
+                                  <div className="mt-1">
+                                    <a
+                                      href={o.invoiceUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[9px] font-black text-emerald-600 hover:text-emerald-700 uppercase tracking-widest flex items-center gap-1 justify-end"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <Receipt size={10} />
+                                      NF-e Disponível
+                                    </a>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-8 py-5 text-center">
+                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                                  (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
+                                  (o.status === OrderStatus.APPROVED || o.status === OrderStatus.LABEL_GENERATED || o.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
+                                  o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                  'bg-red-50 text-red-700'
+                                }`}>
+                                  {o.status === OrderStatus.APPROVED ? (o.shippingLabelUrl && o.shippingLabelUrl !== '' ? 'Imprimir Etiqueta' : 'Pendente (etiqueta)') :
+                                    o.status === OrderStatus.PENDING ? 'Pendente (Pagamento)' :
+                                    o.status === OrderStatus.LABEL_GENERATED ? 'Imprimir Etiqueta' :
+                                    o.status === OrderStatus.PRINT_LABEL ? 'Imprimir Etiqueta' :
+                                    o.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
+                                </span>
+                              </td>
+                              <td className="px-8 py-5 text-right">
+                                {o.trackingCode ? (
+                                  <div className="inline-flex flex-col items-end gap-1">
                                     <div className="inline-flex items-center gap-1.5 bg-indigo-50 text-indigo-600 px-3 py-1 rounded-lg">
                                       <Truck size={10} />
                                       <span className="text-[9px] font-black uppercase tracking-tighter">{o.trackingCode}</span>
                                     </div>
-                                  ) : (
-                                    <span className="text-[9px] font-bold text-slate-300 uppercase tracking-widest italic">Aguardando</span>
-                                  )}
-                                </td>
-                                <td className="px-8 py-5 text-right">
-                                  <div className="flex justify-end gap-2">
-                                    <button className="p-2.5 text-slate-400 hover:text-[#002b5c] rounded-xl transition-all">
-                                      <ArrowRight size={20} />
+                                    {o.shippingLabelUrl && (
+                                      <a href={o.shippingLabelUrl} target="_blank" rel="noopener noreferrer" className="text-[8px] font-black text-indigo-400 hover:text-indigo-600 uppercase tracking-widest flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                                        <Printer size={10} /> Imprimir
+                                      </a>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-[9px] font-bold text-slate-300 uppercase tracking-widest italic">Aguardando</span>
+                                )}
+                              </td>
+                              <td className="px-8 py-5 text-right" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex justify-end gap-2">
+                                    {o.shippingLabelUrl && (
+                                      <a
+                                        href={o.shippingLabelUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
+                                        title="Imprimir Etiqueta"
+                                      >
+                                        <Printer size={18} />
+                                      </a>
+                                    )}
+                                    {!o.shippingLabelUrl && o.labelId && (
+                                      <button
+                                        onClick={() => handleSyncTracking(o)}
+                                        disabled={isSyncingTracking}
+                                        className="p-2.5 bg-amber-50 text-amber-600 rounded-xl hover:bg-amber-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
+                                        title="Sincronizar Etiqueta/Rastreio"
+                                      >
+                                        {isSyncingTracking ? <RefreshCw size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+                                      </button>
+                                    )}
+                                  {!o.shippingLabelUrl && !o.labelId && o.status === OrderStatus.APPROVED && (
+                                    <button
+                                      onClick={() => handleGenerateLabel(o.id)}
+                                      disabled={isGeneratingLabel}
+                                      className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
+                                      title="Gerar Etiqueta"
+                                    >
+                                      <Receipt size={18} />
                                     </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                          {totalPages > 1 && (
-                            <tr>
-                              <td colSpan={6} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
-                                <div className="flex items-center justify-between">
-                                  <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {ordersPage} de {totalPages}</p>
-                                  <div className="flex gap-2">
-                                    <button disabled={ordersPage === 1} onClick={(e) => { e.stopPropagation(); setOrdersPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
-                                    <button disabled={ordersPage === totalPages} onClick={(e) => { e.stopPropagation(); setOrdersPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
-                                  </div>
+                                  )}
+                                  <button
+                                    onClick={() => setSelectedOrderForView(o)}
+                                    className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-slate-100 rounded-xl transition-all"
+                                    title="Ver Detalhes"
+                                  >
+                                    <ArrowRight size={20} />
+                                  </button>
                                 </div>
                               </td>
                             </tr>
-                          )}
-                        </>
-                      );
-                    })()}
-                  </tbody>
-                </table>
+                          );
+                        })}
+                        {totalPages > 1 && (
+                          <tr>
+                            <td colSpan={7} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                              <div className="flex items-center justify-between">
+                                <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {ordersPage} de {totalPages}</p>
+                                <div className="flex gap-2">
+                                  <button disabled={ordersPage === 1} onClick={(e) => { e.stopPropagation(); setOrdersPage(p => p - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
+                                  <button disabled={ordersPage === totalPages} onClick={(e) => { e.stopPropagation(); setOrdersPage(p => p + 1); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  );
+                })()}
               </div>
 
               {selectedOrderForView && (
@@ -1448,47 +1677,69 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 <Globe className="text-indigo-600" size={24} />
                                 <h3 className="text-xl font-black text-[#002b5c] italic">Ações Super Frete</h3>
                               </div>
-                              {selectedOrderForView.shippingLabelUrl && (
-                                <a
-                                  href={selectedOrderForView.shippingLabelUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="bg-[#5c56e9] text-white px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:brightness-110 shadow-lg shadow-indigo-200"
-                                >
-                                  <Printer size={16} /> Imprimir Etiqueta
-                                </a>
+                              {(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) && (
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] font-black text-green-600 bg-green-50 px-3 py-1 rounded-lg uppercase tracking-widest border border-green-100">
+                                    {selectedOrderForView.shippingLabelUrl ? 'Etiqueta Pronta' : 'Etiqueta Emitida'}
+                                  </span>
+                                  {selectedOrderForView.shippingLabelUrl ? (
+                                    <a
+                                      href={selectedOrderForView.shippingLabelUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="bg-[#5c56e9] text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:brightness-110 shadow-xl shadow-indigo-200"
+                                    >
+                                      <Printer size={18} /> Imprimir Agora
+                                    </a>
+                                  ) : selectedOrderForView.labelId ? (
+                                    <button
+                                      onClick={() => handleSyncTracking(selectedOrderForView)}
+                                      disabled={isSyncingTracking}
+                                      className="bg-amber-500 text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:brightness-110 shadow-xl shadow-amber-200"
+                                    >
+                                      {isSyncingTracking ? <RefreshCw size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+                                      Recuperar Etiqueta
+                                    </button>
+                                  ) : null}
+                                </div>
                               )}
                             </div>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                               <div className="space-y-4">
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Emissão de Etiqueta</p>
-                                {!selectedOrderForView.shippingLabelUrl ? (
+                                <div className="space-y-3">
                                   <button
-                                    disabled={isGeneratingLabel || selectedOrderForView.status !== OrderStatus.APPROVED}
+                                    disabled={isGeneratingLabel || !!(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) || selectedOrderForView.status !== OrderStatus.APPROVED}
                                     onClick={() => handleGenerateLabel(selectedOrderForView.id)}
-                                    className="w-full bg-white border-2 border-indigo-100 text-indigo-600 py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest hover:bg-indigo-50 transition-all flex items-center justify-center gap-3 disabled:opacity-50"
+                                    className={`w-full py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center justify-center gap-3 shadow-sm ${
+                                      (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) 
+                                        ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed" 
+                                        : "bg-white border-2 border-indigo-100 text-indigo-600 hover:bg-indigo-50"
+                                    }`}
                                   >
                                     {isGeneratingLabel ? <Clock className="animate-spin" size={16} /> : <Receipt size={16} />}
-                                    {isGeneratingLabel ? "Processando API..." : "Gerar Etiqueta Super Frete"}
+                                    {isGeneratingLabel ? "Processando API..." : (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) ? "Etiqueta já Emitida" : "Gerar Etiqueta Super Frete"}
                                   </button>
-                                ) : (
-                                  <div className="bg-white p-6 rounded-2xl border border-indigo-100 shadow-sm flex items-center gap-4">
-                                    <div className="w-10 h-10 bg-green-50 text-green-600 rounded-lg flex items-center justify-center"><Check size={20} strokeWidth={3} /></div>
-                                    <div className="flex-1">
-                                      <p className="text-[10px] font-black text-slate-400 uppercase">Rastreio Disponível</p>
-                                      <p className="text-lg font-black text-slate-900 tracking-widest">{selectedOrderForView.trackingCode}</p>
+
+                                  {(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) && (
+                                    <div className="bg-white p-6 rounded-2xl border border-indigo-100 shadow-sm flex items-center gap-4">
+                                      <div className="w-10 h-10 bg-green-50 text-green-600 rounded-lg flex items-center justify-center"><Check size={20} strokeWidth={3} /></div>
+                                      <div className="flex-1">
+                                        <p className="text-[10px] font-black text-slate-400 uppercase leading-none mb-1">Rastreio</p>
+                                        <p className="text-base font-black text-slate-900 tracking-widest">{selectedOrderForView.trackingCode}</p>
+                                      </div>
+                                      <button
+                                        onClick={() => handleSyncTracking(selectedOrderForView)}
+                                        disabled={isSyncingTracking}
+                                        className="p-3 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-100 transition-all shadow-sm"
+                                        title="Sincronizar Rastreio"
+                                      >
+                                        {isSyncingTracking ? <Clock className="animate-spin" size={16} /> : <Globe size={16} />}
+                                      </button>
                                     </div>
-                                    <button
-                                      onClick={() => handleSyncTracking(selectedOrderForView)}
-                                      disabled={isSyncingTracking}
-                                      className="p-3 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-100 transition-all shadow-sm"
-                                      title="Sincronizar Rastreio"
-                                    >
-                                      {isSyncingTracking ? <Clock className="animate-spin" size={16} /> : <Globe size={16} />}
-                                    </button>
-                                  </div>
-                                )}
+                                  )}
+                                </div>
                               </div>
 
                               <div className="space-y-4">
@@ -1577,30 +1828,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     </div>
                                   )}
 
-                                  <div className="pt-4 mt-4 border-t border-slate-100 space-y-3">
-                                    <p className="text-[9px] font-black text-blue-500 uppercase flex items-center gap-2 mb-1"><Users size={10} /> Indicação (Afiliado)</p>
-                                    <select
-                                      value={selectedOrderForView.affiliateId || ''}
-                                      onChange={(e) => {
-                                        const newAffId = e.target.value || undefined;
-                                        onUpdateOrder(selectedOrderForView.id, { affiliateId: newAffId });
-                                        setSelectedOrderForView({ ...selectedOrderForView, affiliateId: newAffId });
-                                      }}
-                                      className="w-full bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-xs outline-none focus:border-blue-500"
-                                    >
-                                      <option value="">Sem Afiliado / Venda Direta</option>
-                                      {users.filter(u => u.role === UserRole.AFFILIATE || u.role === UserRole.MANAGER).map(u => (
-                                        <option key={u.id} value={u.id}>
-                                          {u.name} ({u.role})
-                                        </option>
-                                      ))}
-                                    </select>
-                                    {selectedOrderForView.affiliateId && !selectedOrderForView.commissionCalculated && (
-                                      <p className="text-[9px] text-amber-600 font-bold bg-amber-50 p-2 rounded-lg border border-amber-100">
-                                        Comissão pendente de processamento.
-                                      </p>
-                                    )}
-                                  </div>
+
                                 </div>
                               );
                             })()}
@@ -1631,11 +1859,17 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <div className="flex flex-col gap-3">
                               <div className="flex items-center justify-between mb-2">
                                 <span className="text-[10px] font-bold text-slate-400 uppercase">Status Atual:</span>
-                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${selectedOrderForView.status === OrderStatus.APPROVED ? 'bg-green-50 text-green-700' :
+                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                                  (selectedOrderForView.status === OrderStatus.APPROVED && !selectedOrderForView.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
+                                  (selectedOrderForView.status === OrderStatus.APPROVED || selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
                                   selectedOrderForView.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                    'bg-red-50 text-red-700'
-                                  }`}>
-                                  {selectedOrderForView.status}
+                                  'bg-red-50 text-red-700'
+                                }`}>
+                                  {selectedOrderForView.status === OrderStatus.APPROVED ? (selectedOrderForView.shippingLabelUrl ? 'Imprimir Etiqueta' : 'Pendente Etiqueta') :
+                                   selectedOrderForView.status === OrderStatus.PENDING ? 'Pendente' :
+                                   selectedOrderForView.status === OrderStatus.LABEL_GENERATED ? 'Etiqueta Gerada' :
+                                   selectedOrderForView.status === OrderStatus.PRINT_LABEL ? 'Imprimir Etiqueta' :
+                                   selectedOrderForView.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
                                 </span>
                               </div>
                               <div className="grid grid-cols-1 gap-2">
@@ -1744,23 +1978,27 @@ const AdminView: React.FC<AdminViewProps> = ({
                 ))}
               </div>
 
-              <div className="flex flex-col md:flex-row justify-between items-center gap-4 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-                <div className="flex flex-col md:flex-row items-center gap-4 w-full md:max-w-2xl">
-                  <div className="relative w-full">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                    <input
-                      type="text"
-                      placeholder="Buscar por nome, email ou CPF..."
-                      value={searchTerm}
-                      onChange={e => setSearchTerm(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-2xl outline-none focus:border-[#002b5c] transition-all font-bold"
-                    />
+              <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+                  <div className="space-y-2 lg:col-span-2">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Buscar por nome, email ou CPF/CNPJ</label>
+                    <div className="relative">
+                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                      <input
+                        type="text"
+                        placeholder="Nome, e-mail, documento..."
+                        value={searchTerm}
+                        onChange={e => setSearchTerm(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                      />
+                    </div>
                   </div>
-                  <div className="w-full md:w-64">
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Função</label>
                     <select
                       value={userRoleFilter}
-                      onChange={(e) => setUserRoleFilter(e.target.value as any)}
-                      className="w-full bg-slate-50 border border-slate-100 px-4 py-3 rounded-2xl outline-none focus:border-[#002b5c] transition-all font-black uppercase text-[10px] tracking-widest appearance-none"
+                      onChange={e => setUserRoleFilter(e.target.value as any)}
+                      className="w-full bg-slate-50 border border-slate-100 px-4 py-3.5 rounded-2xl outline-none focus:border-[#002b5c] transition-all font-black uppercase text-[10px] tracking-widest appearance-none cursor-pointer"
                       style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
                     >
                       <option value="ALL">TODAS AS FUNÇÕES</option>
@@ -1770,8 +2008,62 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <option value={UserRole.CUSTOMER}>CLIENTES</option>
                     </select>
                   </div>
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Filtrar por Gestor</label>
+                    <select
+                      value={userManagerFilter}
+                      onChange={e => setUserManagerFilter(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-100 px-4 py-3.5 rounded-2xl outline-none focus:border-[#002b5c] font-black uppercase text-[10px] tracking-widest appearance-none cursor-pointer"
+                      style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
+                    >
+                      <option value="ALL">TODOS OS GESTORES</option>
+                      {users.filter(u => u.role === UserRole.MANAGER).map(m => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Cidade</label>
+                      <input
+                        placeholder="Ex: São Paulo"
+                        value={userCityFilter}
+                        onChange={e => setUserCityFilter(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 px-4 py-3.5 rounded-2xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c]"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estado</label>
+                      <input
+                        placeholder="UF"
+                        maxLength={2}
+                        value={userStateFilter}
+                        onChange={e => setUserStateFilter(e.target.value.toUpperCase())}
+                        className="w-full bg-slate-50 border border-slate-100 px-4 py-3.5 rounded-2xl font-bold text-xs text-center uppercase outline-none focus:bg-white focus:border-[#002b5c]"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }} className="w-full md:w-auto bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition-all active:scale-95"><PlusCircle size={20} /> Novo Usuário</button>
+
+                <div className="flex flex-col md:flex-row justify-between items-center pt-4 border-t border-slate-50 gap-4">
+                  <div className="flex gap-4">
+                    {(searchTerm || userRoleFilter !== 'ALL' || userManagerFilter !== 'ALL' || userCityFilter || userStateFilter) && (
+                      <button
+                        onClick={() => {
+                          setSearchTerm('');
+                          setUserRoleFilter('ALL');
+                          setUserManagerFilter('ALL');
+                          setUserCityFilter('');
+                          setUserStateFilter('');
+                        }}
+                        className="flex items-center gap-2 px-6 py-3 bg-red-50 text-red-600 rounded-2xl font-black text-[10px] uppercase hover:bg-red-600 hover:text-white transition-all shadow-sm"
+                      >
+                        <X size={16} /> Limpar Filtros
+                      </button>
+                    )}
+                  </div>
+                  <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }} className="w-full md:w-auto bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition-all active:scale-95"><PlusCircle size={20} /> Novo Usuário</button>
+                </div>
               </div>
 
               {showUserForm && (
@@ -1816,14 +2108,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </div>
                             <div className="grid grid-cols-1 gap-8">
                               <div className="space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF *</label>
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF/CNPJ *</label>
                                 <div className="relative group">
                                   <input
                                     required
                                     type={showCPF ? "text" : "password"}
                                     value={userForm.cpf}
                                     onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })}
-                                    placeholder="000.000.000-00"
+                                    placeholder="000.000.000-00 ou 00.000.000/0000-00"
                                     className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all"
                                   />
                                   <button
@@ -1880,7 +2172,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                           {(userForm.role === UserRole.AFFILIATE || userForm.role === UserRole.MANAGER) && (
                             <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100 space-y-4">
                               <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Configuração de Rede (Afiliado)</p>
-                              <div className="grid grid-cols-2 gap-4">
+                              <div className="grid grid-cols-1 gap-4">
+                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CÓDIGO DE AFILIADO</label>
                                 <input
                                   placeholder="Cód. Afiliado (Ex: BOB2024)"
                                   value={userForm.affiliateCode}
@@ -1889,10 +2182,6 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   disabled={!!editingUser?.affiliateCode}
                                   className={`bg-white border border-blue-200 px-4 py-3 rounded-xl font-black uppercase ${editingUser?.affiliateCode ? 'opacity-50 cursor-not-allowed bg-slate-100' : ''}`}
                                 />
-                                <select value={userForm.managerId} onChange={e => setUserForm({ ...userForm, managerId: e.target.value })} className="bg-white border border-blue-200 px-4 py-3 rounded-xl font-bold appearance-none">
-                                  <option value="">Selecione um Gestor...</option>
-                                  {users.filter(u => u.role === UserRole.MANAGER).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                                </select>
                               </div>
                             </div>
                           )}
@@ -1987,9 +2276,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                       const filtered = users.filter(u => {
                         const matchesSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          u.cpf?.includes(searchTerm);
+                          u.cpf?.toLowerCase().includes(searchTerm.toLowerCase());
                         const matchesRole = userRoleFilter === 'ALL' || u.role === userRoleFilter;
-                        return matchesSearch && matchesRole;
+                        const matchesManager = userManagerFilter === 'ALL' || u.managerId === userManagerFilter;
+                        const matchesCity = !userCityFilter || u.address?.city?.toLowerCase().includes(userCityFilter.toLowerCase());
+                        const matchesState = !userStateFilter || u.address?.state?.toUpperCase() === userStateFilter.toUpperCase();
+                        
+                        return matchesSearch && matchesRole && matchesManager && matchesCity && matchesState;
                       }).sort((a, b) => a.name.localeCompare(b.name));
                       const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
                       const paginated = filtered.slice((usersPage - 1) * ITEMS_PER_PAGE, usersPage * ITEMS_PER_PAGE);
@@ -2061,67 +2354,209 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'payments' && (
             <div className="space-y-6">
-              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
-                <div className="flex flex-col gap-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Status da Liquidação</label>
-                  <div className="flex gap-2 p-1 bg-slate-100 rounded-xl w-fit">
-                    {(['ALL', 'PENDING', 'RELEASED', 'BLOCKED'] as const).map(f => (
-                      <button key={f} onClick={() => setStatusFilter(f)} className={`px-6 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${statusFilter === f ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-white'}`}>{f === 'ALL' ? 'Todos' : f === 'PENDING' ? 'Pendentes' : f === 'RELEASED' ? 'Pagos' : 'Bloqueados'}</button>
-                    ))}
+              {/* Cards de Resumo de Comissões */}
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-blue-100 transition-all flex-1 min-w-[240px]">
+                  <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <UserPlus size={24} />
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Total Afiliados</p>
+                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.affiliateTotal)}</p>
                   </div>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-6">
-                  <div className="flex flex-col gap-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Início (Liberação)</label>
-                    <div className="relative group"><Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 transition-colors" size={18} /><input type="date" value={dateFilterStart} onChange={e => setDateFilterStart(e.target.value)} className="bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div>
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-purple-100 transition-all flex-1 min-w-[240px]">
+                  <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <Building2 size={24} />
                   </div>
-                  <div className="flex flex-col gap-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Término (Liberação)</label>
-                    <div className="relative group"><Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 transition-colors" size={18} /><input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="bg-slate-50 border border-slate-100 pl-12 pr-4 py-3 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div>
+                  <div>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Total Gestores</p>
+                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.managerTotal)}</p>
                   </div>
-                  {(statusFilter !== 'PENDING' || dateFilterStart || dateFilterEnd) && (
-                    <button
-                      onClick={() => {
-                        setStatusFilter('PENDING');
-                        setDateFilterStart('');
-                        setDateFilterEnd('');
-                      }}
-                      className="p-3.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all border border-transparent hover:border-red-100 group self-end"
-                      title="Limpar Filtros"
-                    >
-                      <X size={20} className="group-hover:rotate-90 transition-transform" />
-                    </button>
-                  )}
                 </div>
-                <div className="flex items-end h-full">
-                  {selectedCommissionIds.size > 0 && <button onClick={handleBulkPayment} className="bg-emerald-600 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest flex items-center gap-3 hover:brightness-110 transition-all shadow-xl shadow-emerald-100"><Banknote size={20} /> Liquidar Selecionados ({selectedCommissionIds.size})</button>}
+                <div className="bg-[#002b5c] p-6 rounded-[2rem] shadow-xl shadow-blue-900/10 flex items-center gap-4 group transition-all flex-1 min-w-[240px]">
+                  <div className="w-12 h-12 bg-white/10 text-white rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <TrendingUp size={24} />
+                  </div>
+                  <div>
+                    <p className="text-[9px] font-black text-blue-200 uppercase tracking-widest leading-none mb-1">Total Geral (Filtrado)</p>
+                    <p className="text-xl font-black text-white tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.grandTotal)}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Buscar Afiliado</label>
+                    <div className="relative">
+                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                      <input
+                        type="text"
+                        placeholder="Nome do afiliado..."
+                        value={commissionAffiliateSearch}
+                        onChange={e => setCommissionAffiliateSearch(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Gestor</label>
+                    <div className="relative">
+                      <select
+                        value={commissionManagerFilter}
+                        onChange={e => setCommissionManagerFilter(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                      >
+                        <option value="ALL">Todos os Gestores</option>
+                        {users.filter(u => u.role === UserRole.MANAGER).map(m => (
+                          <option key={m.id} value={m.id}>{m.name}</option>
+                        ))}
+                      </select>
+                      <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Mês de Liberação</label>
+                    <div className="relative">
+                       <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                       <input
+                        type="month"
+                        value={commissionMonthFilter}
+                        onChange={e => setCommissionMonthFilter(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col md:flex-row gap-6 items-end pt-4 border-t border-slate-50">
+                  <div className="flex-1 space-y-3">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Liberação De / Até</label>
+                    <div className="flex items-center gap-3">
+                       <input type="date" value={dateFilterStart} onChange={e => setDateFilterStart(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                       <span className="text-slate-300 font-black h-px w-4 bg-slate-200"></span>
+                       <input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center gap-3 mb-0.5">
+                    {(dateFilterStart || dateFilterEnd || commissionAffiliateSearch || commissionManagerFilter !== 'ALL' || commissionMonthFilter) && (
+                      <button
+                        onClick={() => {
+                          setDateFilterStart('');
+                          setDateFilterEnd('');
+                          setCommissionAffiliateSearch('');
+                          setCommissionManagerFilter('ALL');
+                          setCommissionMonthFilter('');
+                        }}
+                        className="p-4 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all border border-transparent hover:border-red-100 group"
+                        title="Limpar Filtros"
+                      >
+                        <X size={20} className="group-hover:rotate-90 transition-transform" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
               <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                    <tr><th className="px-8 py-6 w-10"></th><th className="px-8 py-6">Afiliado / Gestor</th><th className="px-8 py-6">Valor</th><th className="px-8 py-6">Data de Liberação</th><th className="px-8 py-6 text-right">Status / Ação</th></tr>
+                    <tr><th className="px-8 py-6">Afiliado / Gestor</th><th className="px-8 py-6">Total de Vendas</th><th className="px-8 py-6">Comissões Pendentes</th><th className="px-8 py-6">Disponível p/ Saque</th><th className="px-8 py-6">Próxima Liberação</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
-                      const totalPages = Math.ceil(filteredCommissions.length / ITEMS_PER_PAGE);
-                      const paginated = filteredCommissions.slice((commissionsPage - 1) * ITEMS_PER_PAGE, commissionsPage * ITEMS_PER_PAGE);
+                      const today = new Date();
+                      
+                      const userMap = new Map<string, any>();
+                      filteredCommissions.forEach(comm => {
+                        if (!userMap.has(comm.userId)) {
+                          userMap.set(comm.userId, { userId: comm.userId, myCommissions: [] });
+                        }
+                        userMap.get(comm.userId).myCommissions.push(comm);
+                      });
+
+                      const aggregatedData = Array.from(userMap.values()).map(userStats => {
+                        const usr = users.find(u => u.id === userStats.userId);
+                        const uniqueOrderIds = Array.from(new Set<string>(userStats.myCommissions.map((c: any) => c.orderId)));
+                        const totalSales = uniqueOrderIds.reduce((acc, id) => {
+                          const order = orders.find(o => o.id === id);
+                          if (order && order.status === OrderStatus.APPROVED) {
+                            return acc + (order.total - (order.shippingCost || 0));
+                          }
+                          return acc;
+                        }, 0);
+
+                        const pendingComms = userStats.myCommissions.filter((c: any) => c.status === 'PENDING');
+                        
+                        const actualPending = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).reduce((acc: number, c: any) => acc + c.amount, 0);
+
+                        const rawAvailable = pendingComms.filter((c: any) => new Date(c.releaseDate) <= today).reduce((acc: number, c: any) => acc + c.amount, 0);
+
+                        const myWithdrawals = withdrawalRequests.filter(w => w.userId === userStats.userId);
+                        const totalWithdrawn = myWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + w.amount, 0);
+                        const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
+
+                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawalPending);
+
+                        const futureDates = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).map((c: any) => new Date(c.releaseDate).getTime());
+                        const nextReleaseDate = futureDates.length > 0 ? new Date(Math.min(...futureDates)) : null;
+
+                        return {
+                          id: userStats.userId,
+                          usr,
+                          totalSales,
+                          actualPending,
+                          availableBalance,
+                          nextReleaseDate
+                        };
+                      }).sort((a, b) => b.availableBalance - a.availableBalance);
+
+                      const totalPages = Math.ceil(aggregatedData.length / ITEMS_PER_PAGE);
+                      const paginated = aggregatedData.slice((commissionsPage - 1) * ITEMS_PER_PAGE, commissionsPage * ITEMS_PER_PAGE);
 
                       return (
                         <>
-                          {paginated.map(comm => {
-                            const usr = users.find(u => u.id === comm.userId);
-                            const isPastDue = new Date(comm.releaseDate) <= new Date();
-                            return (
-                              <tr key={comm.id} className="hover:bg-slate-50 transition-colors group">
-                                <td className="px-8 py-6">{comm.status === 'PENDING' && <input type="checkbox" checked={selectedCommissionIds.has(comm.id)} onChange={() => toggleSelection(comm.id)} className="w-6 h-6 rounded-lg border-slate-200 text-[#002b5c] focus:ring-[#002b5c] cursor-pointer" />}</td>
-                                <td className="px-8 py-6"><div className="flex items-center gap-4"><div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>{usr?.role === UserRole.MANAGER ? 'G' : 'A'}</div><div><p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{usr?.name || 'Parceiro'}</p><p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p></div></div></td>
-                                <td className="px-8 py-6"><p className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(comm.amount)}</p></td>
-                                <td className="px-8 py-6"><div className="flex items-center gap-2"><Calendar size={14} className={isPastDue ? 'text-emerald-500' : 'text-slate-300'} /><p className={`text-xs font-black tracking-tight ${isPastDue ? 'text-emerald-600' : 'text-slate-500'}`}>{new Date(comm.releaseDate).toLocaleDateString('pt-BR')}</p>{!isPastDue && comm.status === 'PENDING' && <span className="text-[8px] font-black bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full uppercase ml-2">Bloqueado</span>}</div></td>
-                                <td className="px-8 py-6 text-right"><div className="flex items-center justify-end gap-3">{comm.status === 'PENDING' ? <><button onClick={() => handleSinglePayment(comm.id)} className="p-3 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-xl transition-all" title="Efetuar Pagamento"><Check size={20} strokeWidth={3} /></button><button onClick={() => onUpdateCommission(comm.id, { status: 'BLOCKED' })} className="p-3 text-red-400 bg-red-50 hover:bg-red-100 rounded-xl transition-all" title="Bloquear Pagamento"><Ban size={20} strokeWidth={3} /></button></> : <div className={`px-5 py-2 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${comm.status === 'RELEASED' ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`}>{comm.status === 'RELEASED' ? <><Check size={14} strokeWidth={3} /> Liquidado</> : <><Ban size={14} strokeWidth={3} /> Bloqueado</>}</div>}</div></td>
-                              </tr>
-                            );
-                          })}
+                          {paginated.length === 0 && (
+                            <tr>
+                              <td colSpan={5} className="px-8 py-10 text-center text-slate-400 italic">Nenhuma comissão encontrada para os filtros aplicados.</td>
+                            </tr>
+                          )}
+                          {paginated.map(data => (
+                            <tr key={data.id} className="hover:bg-slate-50 transition-colors group">
+                                <td className="px-8 py-6">
+                                  <div className="flex items-center gap-4">
+                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${data.usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>
+                                      {data.usr?.role === UserRole.MANAGER ? 'G' : 'A'}
+                                    </div>
+                                    <div>
+                                      <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{data.usr?.name || 'Parceiro'}</p>
+                                      <p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{data.usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-8 py-6"><p className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(data.totalSales)}</p></td>
+                                <td className="px-8 py-6">
+                                  <p className="text-xl font-black text-orange-500 tracking-tighter italic">R$ {formatCurrency(data.actualPending)}</p>
+                                </td>
+                                <td className="px-8 py-6">
+                                  <p className="text-xl font-black text-emerald-600 tracking-tighter italic">R$ {formatCurrency(data.availableBalance)}</p>
+                                </td>
+                                <td className="px-8 py-6">
+                                  {data.nextReleaseDate ? (
+                                    <div className="flex items-center gap-2">
+                                      <Calendar size={14} className="text-slate-300" />
+                                      <p className="text-xs font-black tracking-tight text-slate-500">{data.nextReleaseDate.toLocaleDateString('pt-BR')}</p>
+                                    </div>
+                                  ) : (
+                                    <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest">Sem lançamentos</p>
+                                  )}
+                                </td>
+                            </tr>
+                          ))}
                           {totalPages > 1 && (
                             <tr>
                               <td colSpan={5} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
@@ -2442,9 +2877,213 @@ const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {activeTab === 'coupons' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-              <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-6"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Ticket /> Novo Cupom</h3><form onSubmit={handleCouponSubmit} className="space-y-4"><input placeholder="CÓDIGO" value={couponForm.code} onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })} className="w-full bg-slate-50 p-4 rounded-xl font-bold uppercase" /><select value={couponForm.type} onChange={e => setCouponForm({ ...couponForm, type: e.target.value as any })} className="w-full bg-slate-50 p-4 rounded-xl font-bold"><option value="PERCENT">% Porcentagem</option><option value="FIXED">R$ Fixo</option></select><input placeholder="Valor" value={couponForm.value} onChange={e => setCouponForm({ ...couponForm, value: e.target.value })} className="w-full bg-slate-50 p-4 rounded-xl font-bold" /><button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl">Ativar Cupom</button></form></div>
-              <div className="lg:col-span-2 bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm"><table className="w-full text-left"><thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black"><tr><th className="px-8 py-5">Código</th><th className="px-8 py-5">Desconto</th><th className="px-8 py-5 text-right">Ação</th></tr></thead><tbody className="divide-y divide-slate-100">{coupons.map(c => (<tr key={c.id} className="hover:bg-slate-50"><td className="px-8 py-5 font-black text-[#002b5c]">{c.code}</td><td className="px-8 py-5 font-bold">{c.type === 'PERCENT' ? `${(c.value * 100).toFixed(0)}%` : `R$ ${formatCurrency(c.value)}`}</td><td className="px-8 py-5 text-right"><button onClick={() => onUpdateCoupons(coupons.filter(cp => cp.id !== c.id))} className="text-red-400 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16} /></button></td></tr>))}</tbody></table></div>
+            <div className="space-y-6">
+              <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                <div className="relative w-full max-w-md">
+                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                  <input
+                    type="text"
+                    placeholder="Pesquisar cupons..."
+                    value={couponSearchTerm}
+                    onChange={e => setCouponSearchTerm(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-100 px-12 py-3.5 rounded-2xl font-medium outline-none focus:border-[#002b5c] transition-all"
+                  />
+                </div>
+                <button
+                  onClick={() => {
+                    setEditingCoupon(null);
+                    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '', expiryDate: '' });
+                    setShowCouponForm(true);
+                  }}
+                  className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"
+                >
+                  <Ticket size={20} /> Novo Cupom
+                </button>
+              </div>
+
+              {showCouponForm && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                  <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col">
+                    <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                      <div>
+                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">{editingCoupon ? 'Editar Cupom' : 'Criar Novo Cupom'}</h3>
+                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Defina as regras de desconto</p>
+                      </div>
+                      <button onClick={() => setShowCouponForm(false)} className="p-3 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-2xl shadow-sm transition-all hover:rotate-90">
+                        <X size={20} />
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleCouponSubmit} className="p-10 space-y-6">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1">CÓDIGO</label>
+                        <input
+                          required
+                          placeholder="EX: VERÃO20"
+                          value={couponForm.code}
+                          onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
+                          className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold uppercase outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-black uppercase text-slate-400 ml-1">TIPO</label>
+                          <select
+                            value={couponForm.type}
+                            onChange={e => setCouponForm({ ...couponForm, type: e.target.value as any })}
+                            className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold appearance-none cursor-pointer outline-none focus:border-[#002b5c] transition-all"
+                          >
+                            <option value="PERCENT">% Porcentagem</option>
+                            <option value="FIXED">R$ Fixo</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-black uppercase text-slate-400 ml-1">VALOR</label>
+                          <input
+                            required
+                            type="number"
+                            step="0.01"
+                            placeholder="Valor"
+                            value={couponForm.value}
+                            onChange={e => setCouponForm({ ...couponForm, value: e.target.value })}
+                            className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1">VALOR MÍNIMO DO PEDIDO (OPCIONAL)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="R$ 0,00"
+                          value={couponForm.minOrderValue}
+                          onChange={e => setCouponForm({ ...couponForm, minOrderValue: e.target.value })}
+                          className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1">DATA LIMITE (OPCIONAL)</label>
+                        <input
+                          type="date"
+                          value={couponForm.expiryDate}
+                          onChange={e => setCouponForm({ ...couponForm, expiryDate: e.target.value })}
+                          className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                        />
+                        <p className="text-[10px] text-slate-400 font-bold ml-1 mt-1">O cupom será desativado após esta data.</p>
+                      </div>
+
+                      <div className="pt-4 flex gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setShowCouponForm(false)}
+                          className="flex-1 bg-slate-100 text-slate-600 py-4 rounded-xl font-black uppercase hover:bg-slate-200 transition-all"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="flex-1 bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all"
+                        >
+                          {editingCoupon ? 'Salvar Alterações' : 'Criar Cupom'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr>
+                      <th className="px-8 py-5">Cupom</th>
+                      <th className="px-8 py-5">Desconto</th>
+                      <th className="px-8 py-5">Min. Pedido</th>
+                      <th className="px-8 py-5">Vencimento</th>
+                      <th className="px-8 py-5">Usos</th>
+                      <th className="px-8 py-5 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(() => {
+                      const filtered = coupons.filter(c => c.code.toLowerCase().includes(couponSearchTerm.toLowerCase()));
+                      const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
+                      const paginated = filtered.slice((couponsPage - 1) * ITEMS_PER_PAGE, couponsPage * ITEMS_PER_PAGE);
+
+                      return (
+                        <>
+                          {paginated.map(c => (
+                            <tr key={c.id} className="hover:bg-slate-50 group transition-colors">
+                              <td className="px-8 py-5">
+                                <p className="font-black text-[#002b5c] italic">{c.code}</p>
+                                <p className="text-[9px] font-mono text-slate-400 uppercase tracking-tighter">ID: {c.id.split('_')[1]}</p>
+                              </td>
+                              <td className="px-8 py-5">
+                                <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase ${c.type === 'PERCENT' ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                                  {c.type === 'PERCENT' ? `${(c.value * 100).toFixed(0)}% OFF` : `R$ ${formatCurrency(c.value)} OFF`}
+                                </span>
+                              </td>
+                              <td className="px-8 py-5 font-bold text-slate-600">
+                                {c.minOrderValue && c.minOrderValue > 0 ? `R$ ${formatCurrency(c.minOrderValue)}` : 'Sem mínimo'}
+                              </td>
+                              <td className="px-8 py-5">
+                                <div className="flex items-center gap-2">
+                                  <Calendar size={14} className={c.expiryDate && new Date(c.expiryDate + 'T23:59:59') < new Date() ? 'text-red-400' : 'text-slate-300'} />
+                                  <p className={`text-[10px] font-bold uppercase ${c.expiryDate && new Date(c.expiryDate + 'T23:59:59') < new Date() ? 'text-red-500' : 'text-slate-500'}`}>
+                                    {c.expiryDate ? new Date(c.expiryDate + 'T23:59:59').toLocaleDateString('pt-BR') : 'Sem expiração'}
+                                  </p>
+                                </div>
+                              </td>
+                              <td className="px-8 py-5 text-center">
+                                <p className="font-black text-slate-900">{c.usageCount}</p>
+                              </td>
+                              <td className="px-8 py-5 text-right">
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    onClick={() => {
+                                      setEditingCoupon(c);
+                                      setCouponForm({
+                                        code: c.code,
+                                        type: c.type,
+                                        value: c.type === 'PERCENT' ? (c.value * 100).toString() : c.value.toString(),
+                                        minOrderValue: c.minOrderValue?.toString() || '',
+                                        expiryDate: c.expiryDate || ''
+                                      });
+                                      setShowCouponForm(true);
+                                    }}
+                                    className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
+                                  >
+                                    <Edit size={18} />
+                                  </button>
+                                  <button
+                                    onClick={() => onUpdateCoupons(coupons.filter(cp => cp.id !== c.id))}
+                                    className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                                  >
+                                    <Trash2 size={18} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {totalPages > 1 && (
+                            <tr>
+                              <td colSpan={6} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                                <div className="flex items-center justify-between">
+                                  <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {couponsPage} de {totalPages}</p>
+                                  <div className="flex gap-2">
+                                    <button disabled={couponsPage === 1} onClick={() => { setCouponsPage(p => p - 1); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowLeft size={16} /></button>
+                                    <button disabled={couponsPage === totalPages} onClick={() => { setCouponsPage(p => p + 1); }} className="p-2 bg-white border border-slate-200 rounded-lg text-slate-400 hover:text-slate-600 disabled:opacity-30"><ArrowRight size={16} /></button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -2563,48 +3202,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
-                  <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/30">
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">
-                      {selectedWithdrawalIds.size > 0 ? `${selectedWithdrawalIds.size} selecionados` : 'Selecione solicitações para pagar em massa'}
-                    </p>
-                    {selectedWithdrawalIds.size > 0 && (
-                      <button
-                        onClick={async () => {
-                          const selectedRequests = withdrawalRequests.filter(r => selectedWithdrawalIds.has(r.id));
-                          if (confirm(`Deseja processar o pagamento de ${selectedRequests.length} solicitações via Mercado Pago?`)) {
-                            if (onMassPayWithdrawals) {
-                              await onMassPayWithdrawals(Array.from(selectedWithdrawalIds));
-                              setSelectedWithdrawalIds(new Set());
-                            }
-                          }
-                        }}
-                        className="bg-emerald-600 text-white px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-lg shadow-emerald-200 hover:brightness-110 flex items-center gap-2"
-                      >
-                        <DollarSign size={16} /> Pagar em Massa via Mercado Pago
-                      </button>
-                    )}
-                  </div>
                   <table className="w-full text-left">
                     <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
                       <tr>
                         <th className="px-6 py-5">
-                          <input
-                            type="checkbox"
-                            className="w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
-                            checked={withdrawalRequests.filter(r => r.status === 'PENDING').length > 0 && selectedWithdrawalIds.size === withdrawalRequests.filter(r => r.status === 'PENDING').length}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                const pendingIds = withdrawalRequests.filter(r => r.status === 'PENDING').map(r => r.id);
-                                setSelectedWithdrawalIds(new Set(pendingIds));
-                              } else {
-                                setSelectedWithdrawalIds(new Set());
-                              }
-                            }}
-                          />
+                          {/* Checkbox column removed as requested */}
                         </th>
                         <th className="px-8 py-5">Solicitante</th>
                         <th className="px-8 py-5">Valor</th>
                         <th className="px-8 py-5">Dados Bancários / PIX</th>
+                        <th className="px-8 py-5">Nota Fiscal</th>
                         <th className="px-8 py-5">Data</th>
                         <th className="px-8 py-5 text-right">Ação</th>
                       </tr>
@@ -2613,21 +3220,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                       {withdrawalRequests.map(req => {
                         const user = users.find(u => u.id === req.userId);
                         return (
-                          <tr key={req.id} className={`hover:bg-slate-50 transition-colors ${selectedWithdrawalIds.has(req.id) ? 'bg-indigo-50/30' : ''}`}>
+                          <tr key={req.id} className="hover:bg-slate-50 transition-colors">
                             <td className="px-6 py-5">
-                              {req.status === 'PENDING' && (
-                                <input
-                                  type="checkbox"
-                                  className="w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
-                                  checked={selectedWithdrawalIds.has(req.id)}
-                                  onChange={() => {
-                                    const next = new Set(selectedWithdrawalIds);
-                                    if (next.has(req.id)) next.delete(req.id);
-                                    else next.add(req.id);
-                                    setSelectedWithdrawalIds(next);
-                                  }}
-                                />
-                              )}
+                              {/* Checkbox column removed as requested */}
                             </td>
                             <td className="px-8 py-5">
                               <div className="flex items-center gap-3">
@@ -2648,6 +3243,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 <p className="font-bold flex items-center gap-1"><Landmark size={12} className="text-slate-400" /> {req.bankName}</p>
                                 <p>PIX: <span className="font-mono bg-slate-100 px-1 rounded">{req.pixKey}</span></p>
                               </div>
+                            </td>
+                            <td className="px-8 py-5">
+                              {req.invoiceUrl && req.invoiceUrl !== '' ? (
+                                <a 
+                                  href={req.invoiceUrl} 
+                                  target="_blank" 
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-blue-100 transition-all border border-blue-100"
+                                >
+                                  <FileText size={12} /> Ver Nota
+                                </a>
+                              ) : (
+                                <span className="text-[10px] text-slate-300 font-bold uppercase">Nenhuma</span>
+                              )}
                             </td>
                             <td className="px-8 py-5">
                               <p className="text-[10px] font-bold text-slate-500 uppercase">{new Date(req.createdAt).toLocaleDateString()}</p>
@@ -2752,6 +3361,40 @@ const AdminView: React.FC<AdminViewProps> = ({
                           className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
                         <p className="text-[9px] text-slate-400 font-bold mt-1">Processar saque automático</p>
+                      </div>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Saque Mínimo (R$)</label>
+                        <input
+                          type="text"
+                          value={minWithdrawalStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setMinWithdrawalStr(val);
+                            const parsed = parseFloat(val.replace(',', '.'));
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, MIN_WITHDRAWAL_AMOUNT: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Valor mínimo para solicitar saque</p>
+                      </div>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Limite s/ Nota (CPF) (R$)</label>
+                        <input
+                          type="text"
+                          value={withdrawalLimitStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setWithdrawalLimitStr(val);
+                            const parsed = parseFloat(val.replace(',', '.'));
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, WITHDRAWAL_LIMIT: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Limite mensal para CPF sem nota fiscal</p>
                       </div>
                       <div className="col-span-2 pt-2">
                         <button
@@ -3120,9 +3763,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">Client Secret</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Client Secret</label>
+                        <button
+                          type="button"
+                          onClick={() => setShowBlingSecret(prev => !prev)}
+                          className="text-indigo-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1"
+                        >
+                          {showBlingSecret ? <><EyeOff size={10} /> Ocultar</> : <><Eye size={10} /> Mostrar</>}
+                        </button>
+                      </div>
                       <input
-                        type="password"
+                        type={showBlingSecret ? "text" : "password"}
                         name="bling-client-secret"
                         autoComplete="new-password"
                         value={tempBling.clientSecret}
@@ -3145,6 +3797,57 @@ const AdminView: React.FC<AdminViewProps> = ({
                       >
                         <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${tempBling.enabled ? 'left-6' : 'left-1'}`}></div>
                       </button>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 space-y-4">
+                      <div className="flex items-center gap-2 mb-2">
+                        <CreditCard size={14} className="text-[#002b5c]" />
+                        <h5 className="text-[10px] font-black text-[#002b5c] uppercase tracking-widest">IDs Formas de Pagamento Bling</h5>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3">
+                        <div>
+                          <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">ID do Pix no Bling</label>
+                          <input
+                            type="number"
+                            value={tempBling.paymentMapping?.pixId || ''}
+                            onChange={(e) => setTempBling({ 
+                              ...tempBling, 
+                              paymentMapping: { ...tempBling.paymentMapping, pixId: parseInt(e.target.value) || undefined } 
+                            })}
+                            placeholder="Ex: 123456"
+                            className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">ID do Cartão no Bling</label>
+                          <input
+                            type="number"
+                            value={tempBling.paymentMapping?.cardId || ''}
+                            onChange={(e) => setTempBling({ 
+                              ...tempBling, 
+                              paymentMapping: { ...tempBling.paymentMapping, cardId: parseInt(e.target.value) || undefined } 
+                            })}
+                            placeholder="Ex: 123457"
+                            className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">ID do Boleto no Bling</label>
+                          <input
+                            type="number"
+                            value={tempBling.paymentMapping?.boletoId || ''}
+                            onChange={(e) => setTempBling({ 
+                              ...tempBling, 
+                              paymentMapping: { ...tempBling.paymentMapping, boletoId: parseInt(e.target.value) || undefined } 
+                            })}
+                            placeholder="Ex: 123458"
+                            className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                          />
+                        </div>
+                        <p className="text-[9px] text-slate-500 font-medium leading-tight">
+                          * Obtenha esses IDs em seu Bling em: Configurações - Finanças - Formas de Pagamento.
+                        </p>
+                      </div>
                     </div>
 
                     <button

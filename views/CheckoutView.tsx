@@ -23,6 +23,7 @@ interface ShippingOption {
   days: number;
   type: 'ECONOMICO' | 'EXPRESSO';
   logo?: string;
+  serviceId?: number; // Raw ID from Super Frete
 }
 
 interface CheckoutViewProps {
@@ -89,6 +90,22 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
   const [currentOrderId, setCurrentOrderId] = useState<string | null>(null);
   const processingRef = useRef(false);
+  
+  const maskCPF = (v: string) => {
+    v = v.replace(/\D/g, "");
+    if (v.length <= 11) {
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d)/, "$1.$2");
+      v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+      return v.slice(0, 14);
+    } else {
+      v = v.replace(/^(\d{2})(\d)/, "$1.$2");
+      v = v.replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3");
+      v = v.replace(/\.(\d{3})(\d)/, ".$1/$2");
+      v = v.replace(/(\d{4})(\d)/, "$1-$2");
+      return v.slice(0, 18);
+    }
+  };
 
   const ORIGIN_ZIP = (originAddress?.zipCode && originAddress.zipCode.replace(/\D/g, '') !== '00000000')
     ? originAddress.zipCode.replace(/\D/g, '')
@@ -286,8 +303,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   }, [pixData, currentOrderId]);
 
 
-  const handleApplyCoupon = () => {
+  const handleApplyCoupon = async () => {
     if (!couponInput.trim()) return;
+
+    if (!currentUser) {
+      setErrorMessage("Você precisa estar logado para aplicar um cupom.");
+      return;
+    }
 
     const coupon = coupons.find(c => c.code.toUpperCase() === couponInput.toUpperCase());
 
@@ -298,15 +320,41 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
 
     // Validações
-    if (coupon.expiryDate && new Date(coupon.expiryDate) < new Date()) {
-      setErrorMessage("Este cupom está expirado.");
-      return;
+    if (coupon.expiryDate) {
+      const expiry = new Date(coupon.expiryDate + 'T23:59:59');
+      if (expiry < new Date()) {
+        setErrorMessage("Este cupom está expirado.");
+        return;
+      }
     }
 
     const minVal = parseFloat(coupon.minOrderValue || '0');
     if (subtotal < minVal) {
       setErrorMessage(`O valor mínimo para este cupom é R$ ${formatCurrency(minVal)}`);
       return;
+    }
+
+    // Verificação de uso único por cliente
+    try {
+      const { supabase } = await import('../src/lib/supabase');
+      const { data: existingOrders, error: orderError } = await supabase
+        .from('orders')
+        .select('id')
+        .eq('customerId', currentUser.id)
+        .eq('couponCode', coupon.code)
+        .neq('status', OrderStatus.CANCELLED)
+        .limit(1);
+
+      if (orderError) throw orderError;
+
+      if (existingOrders && existingOrders.length > 0) {
+        setErrorMessage("Você já utilizou este cupom em um pedido anterior.");
+        return;
+      }
+    } catch (err) {
+      console.error('Erro ao verificar uso do cupom:', err);
+      // Prosseguimos mesmo com erro de verificação para não bloquear o usuário, 
+      // mas o ideal é que o banco tenha restrição se possível.
     }
 
     setAppliedCoupon(coupon);
@@ -371,7 +419,16 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             const freshedToken = logData.super_frete_token;
 
             const itemsForFreight2 = cart.map(item => {
-              const vDim = item.selectedSize && item.variationDimensions ? item.variationDimensions[item.selectedSize] : null;
+              // Busca de dimensões insensível a maiúsculas/minúsculas
+              let vDim = null;
+              if (item.selectedSize && item.variationDimensions) {
+                const searchSize = item.selectedSize.toLowerCase();
+                const foundKey = Object.keys(item.variationDimensions).find(k => k.toLowerCase() === searchSize);
+                if (foundKey) {
+                  vDim = item.variationDimensions[foundKey];
+                }
+              }
+
               return {
                 weight: Math.max(0.1, Number(vDim?.weight || item.weight || 0.1)),
                 height: Math.ceil(Math.max(2, Number(vDim?.height || item.height || 2))),
@@ -386,9 +443,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
             if (quotes2 && quotes2.length > 0) {
               const options2: ShippingOption[] = quotes2.map((q: any) => {
-                let parsedPrice = typeof q.price === 'string'
-                  ? parseFloat(q.price.replace(/[^\d,.]/g, '').replace(',', '.'))
-                  : Number(q.price || q.custom_price) || 0;
+                let parsedPrice = 0;
+                const priceSource = q.custom_price || q.price;
+                if (typeof priceSource === 'string') {
+                  parsedPrice = parseFloat(priceSource.replace(/[^\d,.]/g, '').replace(',', '.'));
+                } else {
+                  parsedPrice = Number(priceSource) || 0;
+                }
                 return {
                   id: `sf_${q.id}`,
                   company: q.company?.name || 'SuperFrete',
@@ -396,7 +457,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                   price: isNaN(parsedPrice) ? 0 : parsedPrice,
                   days: q.delivery_time || 0,
                   type: (q.name.toLowerCase().includes('sedex') ? 'EXPRESSO' : 'ECONOMICO') as 'ECONOMICO' | 'EXPRESSO',
-                  logo: q.company?.picture
+                  logo: q.company?.picture,
+                  // Improved mapping string for AdminView search logic
+                  serviceName: q.name, // helper for selection
+                  serviceId: q.id
                 };
               })
 
@@ -465,8 +529,16 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       console.log("[DEBUG] Cart received in handleCalculateShipping:", JSON.stringify(cart, null, 2));
 
       const itemsForFreight = cart.map(item => {
+        // Busca de dimensões insensível a maiúsculas/minúsculas
         // Prioridade: Dimensões da variação selecionada -> Dimensões globais do produto
-        const vDim = item.selectedSize && item.variationDimensions ? item.variationDimensions[item.selectedSize] : null;
+        let vDim = null;
+        if (item.selectedSize && item.variationDimensions) {
+          const searchSize = item.selectedSize.toLowerCase();
+          const foundKey = Object.keys(item.variationDimensions).find(k => k.toLowerCase() === searchSize);
+          if (foundKey) {
+            vDim = item.variationDimensions[foundKey];
+          }
+        }
 
         return {
           weight: Math.max(0.1, Number(vDim?.weight || item.weight || 0.1)),
@@ -487,12 +559,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
       const options: ShippingOption[] = quotes.map((q: any) => {
         let parsedPrice = 0;
-        if (typeof q.price === 'string') {
-          parsedPrice = parseFloat(q.price.replace(/[^\d,.]/g, '').replace(',', '.'));
-        } else if (typeof q.custom_price === 'string') {
+        if (typeof q.custom_price === 'string') {
           parsedPrice = parseFloat(q.custom_price.replace(/[^\d,.]/g, '').replace(',', '.'));
+        } else if (typeof q.price === 'string') {
+          parsedPrice = parseFloat(q.price.replace(/[^\d,.]/g, '').replace(',', '.'));
         } else {
-          parsedPrice = Number(q.price || q.custom_price) || 0;
+          parsedPrice = Number(q.custom_price || q.price) || 0;
         }
 
         return {
@@ -502,7 +574,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           price: isNaN(parsedPrice) ? 0 : parsedPrice,
           days: q.delivery_time || 0,
           type: (q.name.toLowerCase().includes('sedex') ? 'EXPRESSO' : 'ECONOMICO') as 'ECONOMICO' | 'EXPRESSO',
-          logo: q.company?.picture
+          logo: q.company?.picture,
+          serviceName: q.name,
+          serviceId: q.id
         };
       });
 
@@ -554,8 +628,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
 
     if (paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.PIX) {
-      if (!cpf || cpf.replace(/\D/g, '').length < 11) {
-        errs.push(`CPF obrigatório para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
+      const docLen = cpf.replace(/\D/g, '').length;
+      if (!cpf || (docLen !== 11 && docLen !== 14)) {
+        errs.push(`${docLen > 11 ? 'CNPJ' : 'CPF'} obrigatório e deve ser válido para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
       }
       if (!payerEmail || !payerEmail.includes('@')) {
         errs.push(`E-mail obrigatório para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
@@ -637,11 +712,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       status: OrderStatus.PENDING,
       paymentMethod,
       createdAt: new Date().toISOString(),
-      carrier: `${selectedShipping?.company} (${selectedShipping?.name})`,
+      carrier: selectedShipping?.serviceName ? `${selectedShipping.company} (${selectedShipping.serviceName})` : `${selectedShipping?.company} (${selectedShipping?.name})`,
       estimatedDelivery: `${selectedShipping?.days} dias úteis`,
+      shippingServiceId: selectedShipping?.serviceId,
       shippingAddress: address,
       customerEmail: payerEmail,
-      customerName: cardData.name || currentUser?.name || 'Cliente'
+      customerName: cardData.name || currentUser?.name || 'Cliente',
+      installments: (paymentMethod === PaymentMethod.PIX) ? 1 : installments
     };
 
     if (paymentMethod === PaymentMethod.MERCADO_PAGO) {
@@ -682,9 +759,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             console.warn('[MP] Could not capture Device ID:', devErr);
           }
 
-          // 2. Persist order as PENDING first (database safety)
-          console.log('[MP] Persisting order as PENDING before payment...');
-          await onPlaceOrder(orderData, { silent: true });
+          // 2. Persist order DEFERRED - we will only save at the end of successful payment (as requested)
+          // console.log('[MP] Order persistence moved to success handler');
+          // await onPlaceOrder(orderData, { silent: true });
 
           // 3. Tokenize card via MP SDK createCardToken (custom checkout form method)
           console.log('[MP] Creating card token for order:', orderData.id);
@@ -700,7 +777,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               cardExpirationMonth: expirationMonth,
               cardExpirationYear: expirationYear,
               securityCode: cardData.cvv,
-              identificationType: 'CPF',
+              identificationType: cpf.replace(/\D/g, '').length > 11 ? 'CNPJ' : 'CPF',
               identificationNumber: cpf.replace(/\D/g, '')
             });
 
@@ -733,7 +810,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             total,
             `Pagamento Pedido #${orderId}`,
             installments,
-            'CPF',
+            cpf.replace(/\D/g, '').length > 11 ? 'CNPJ' : 'CPF',
             cpf,
             orderId,
             firstName,
@@ -747,13 +824,25 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               unit_price: item.price,
               category_id: 'others', // Default category
               description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
-            }))
+            })),
+            address,
+            currentUser.phone || address?.phone
           );
 
           console.log('[MP] Payment result:', paymentResult);
 
           if (paymentResult.status === 'approved') {
-            console.log('[MP] Payment approved! Server updated status.');
+            console.log('[MP] Payment approved! Saving order now...');
+
+            // Atomic Order Creation
+            const finalOrder: Order = {
+              ...orderData,
+              status: OrderStatus.APPROVED,
+              paymentId: String(paymentResult.id || ''),
+              paymentStatus: paymentResult.status,
+              paymentStatusDetail: paymentResult.status_detail
+            };
+            await onPlaceOrder(finalOrder, { silent: true });
 
             if (shouldSaveCard && currentUser && selectedCardId === 'new') {
               try {
@@ -778,23 +867,30 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }
           } else if (paymentResult.status === 'pending' || paymentResult.status === 'in_process') {
+            console.log('[MP] Payment pending/in-process! Saving order...');
+            
+            // Atomic Order Creation (Pending/Processing)
+            const finalOrder: Order = {
+              ...orderData,
+              status: OrderStatus.PENDING,
+              paymentId: String(paymentResult.id || ''),
+              paymentStatus: paymentResult.status,
+              paymentStatusDetail: paymentResult.status_detail
+            };
+            await onPlaceOrder(finalOrder, { silent: true });
+
             if (onCheckoutSuccess) {
               onCheckoutSuccess();
               setSuccessMessage('⏳ Pagamento em análise. Você será notificado quando for aprovado.');
               window.scrollTo({ top: 0, behavior: 'smooth' });
-            } else {
-              window.location.href = '/dashboard?payment=pending';
             }
           } else {
             const friendlyMsg = getFriendlyErrorMessage(paymentResult.status_detail);
-            setErrorMessage(`❌ ${friendlyMsg}. Seu pedido foi registrado, você pode tentar pagar novamente no seu perfil.`);
+            // DO NOT SAVE ORDER ON FAILURE (as requested)
+            setErrorMessage(`❌ ${friendlyMsg}. O pagamento foi recusado e o pedido não foi salvo.`);
             setShowValidationAlert(true);
             window.scrollTo({ top: 0, behavior: 'smooth' });
-            if (onCheckoutSuccess) {
-              onCheckoutSuccess();
-            } else {
-              window.location.href = '/dashboard?payment=failed';
-            }
+            // onCheckoutSuccess(false) // Not needed as we stay in checkout
             releaseLock();
           }
         } catch (err: any) {
@@ -812,8 +908,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       console.log('[MP PIX] Starting automated PIX flow');
       import('../src/services/mercadopago').then(async ({ processDirectPayment }) => {
         try {
-          // 1. Silent persist as PENDING
-          await onPlaceOrder(orderData, { silent: true });
+          // 1. Persist order DEFERRED
+          // await onPlaceOrder(orderData, { silent: true });
 
           // Split name
           const nameParts = (currentUser?.name || 'Cliente Onbio').trim().split(' ');
@@ -828,7 +924,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             total,
             `Pedido Onbio #${orderData.id}`,
             1,
-            'CPF',
+            cpf.replace(/\D/g, '').length > 11 ? 'CNPJ' : 'CPF',
             cpf,
             orderData.id,
             firstName,
@@ -849,6 +945,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
           if (paymentResult?.point_of_interaction?.transaction_data) {
             const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
+            
+            // Atomic Order Creation (PIX)
+            const finalOrder: Order = {
+              ...orderData,
+              status: OrderStatus.PENDING,
+              paymentId: String(paymentResult.id || ''),
+              paymentStatus: 'pending',
+              paymentStatusDetail: 'pending_waiting_transfer'
+            };
+            await onPlaceOrder(finalOrder, { silent: true });
+
             setPixData({
               payload: qr_code,
               qrCodeUrl: `data:image/png;base64,${qr_code_base64}`
@@ -930,7 +1037,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <p className="text-xs text-slate-400">Redirecionando para seus pedidos...</p>
             </div>
             <button
-              onClick={() => window.location.href = '/dashboard?payment=success'}
+              onClick={() => onCheckoutSuccess()}
               className="bg-green-600 text-white px-8 py-3 rounded-2xl font-black uppercase tracking-widest hover:bg-green-700 transition-all shadow-lg shadow-green-200 mt-4"
             >
               Ver Meus Pedidos

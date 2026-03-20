@@ -17,6 +17,8 @@ serve(async (req) => {
         Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     )
 
+    const authHeader = req.headers.get('Authorization');
+
     let body: any = null;
     try {
         try {
@@ -53,7 +55,7 @@ serve(async (req) => {
         const preference = new Preference(client);
 
         const urlObj = new URL(req.url);
-        const webhookUrl = `${urlObj.origin}/functions/v1/mercadopago-webhook`;
+        const webhookUrl = `${urlObj.origin.replace('http://', 'https://')}/functions/v1/mercadopago-webhook`;
 
         if (action === 'create-preference') {
             const result = await preference.create({
@@ -71,9 +73,9 @@ serve(async (req) => {
                     external_reference: String(body.order?.id),
                     notification_url: webhookUrl,
                     back_urls: {
-                        success: `${body.siteUrl}/perfil?payment=success`,
-                        failure: `${body.siteUrl}/perfil?payment=failure`,
-                        pending: `${body.siteUrl}/perfil?payment=pending`
+                        success: `${body.siteUrl}/?payment=success`,
+                        failure: `${body.siteUrl}/?payment=failure`,
+                        pending: `${body.siteUrl}/?payment=pending`
                     },
                     auto_return: 'approved'
                 }
@@ -84,6 +86,8 @@ serve(async (req) => {
                 status: 200
             })
         }
+
+
 
         // Default: Process Direct Payment
         const numericAmount = parseFloat(String(amount).replace(',', '.'));
@@ -111,7 +115,9 @@ serve(async (req) => {
                 identification: {
                     type: payer?.identification?.type || 'CPF',
                     number: identificationNumber || '19119119100'
-                }
+                },
+                ...(payer?.phone && { phone: payer.phone }),
+                ...(payer?.address && { address: payer.address })
             },
             external_reference: String(orderId),
             statement_descriptor: 'ONBIO ECO',
@@ -173,9 +179,12 @@ serve(async (req) => {
         // Notify if approved (same logic as before)
         if (isApproved) {
             // Simplified notification trigger (can be expanded if needed)
+            /*
             supabaseClient.functions.invoke('send-notification', {
                 body: { type: 'order_approved', data: { orderId } }
             }).catch(e => console.error('Notification failed:', e));
+            */
+            console.log(`[LOG] Email notifications disabled temporarily.`);
         }
 
         return new Response(JSON.stringify(result), {
