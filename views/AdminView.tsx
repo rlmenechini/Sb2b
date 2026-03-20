@@ -478,7 +478,23 @@ const AdminView: React.FC<AdminViewProps> = ({
         ]
       };
 
-      // Atualiza o estado local e persiste no banco via App.tsx
+      // Persiste diretamente no banco (salva labelId, URL e código de rastreio)
+      const { error: dbError } = await supabase
+        .from('orders')
+        .update({
+          shipping_label_url: result.labelUrl || null,
+          superfrete_label_id: result.labelId || null,
+          tracking_code: result.tracking || null,
+          status: OrderStatus.LABEL_GENERATED
+        })
+        .eq('id', orderId);
+
+      if (dbError) {
+        console.error('[AdminView] Erro ao persistir etiqueta no banco:', dbError);
+        alert(`Etiqueta gerada mas FALHOU ao salvar no banco: ${dbError.message}\n\nURL: ${result.labelUrl}`);
+      }
+
+      // Atualiza o estado local via App.tsx
       onUpdateOrder(orderId, updates);
       if (selectedOrderForView?.id === orderId) {
         setSelectedOrderForView({ ...selectedOrderForView, ...updates });
@@ -518,6 +534,22 @@ const AdminView: React.FC<AdminViewProps> = ({
         trackingCode: result.tracking || order.trackingCode,
         ...(result.labelUrl ? { shippingLabelUrl: result.labelUrl } : {})
       };
+
+      // Persiste diretamente no banco
+      const dbPayload: any = {
+        tracking_history: updates.trackingHistory,
+        tracking_code: updates.trackingCode
+      };
+      if (result.labelUrl) dbPayload.shipping_label_url = result.labelUrl;
+
+      const { error: dbError } = await supabase
+        .from('orders')
+        .update(dbPayload)
+        .eq('id', order.id);
+
+      if (dbError) {
+        console.error('[AdminView] Erro ao persistir rastreio no banco:', dbError);
+      }
 
       onUpdateOrder(order.id, updates);
       if (selectedOrderForView?.id === order.id) {
