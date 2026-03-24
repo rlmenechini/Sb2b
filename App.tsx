@@ -43,7 +43,6 @@ const formatUserData = (userData: any): User => {
     email: userData.email,
     role: userData.role,
     cpf: userData.cpf,
-    rg: userData.rg,
     gender: userData.gender,
     birthDate: userData.birth_date,
     phone: userData.phone,
@@ -116,7 +115,14 @@ const App: React.FC = () => {
     MANAGER_BASE_PERCENTAGE: 0.02,
     RELEASE_DAYS: 7,
     MIN_WITHDRAWAL_AMOUNT: 100.00,
-    WITHDRAWAL_LIMIT: 3000.00
+    WITHDRAWAL_LIMIT: 3000.00,
+    // Novos campos de Ciclo de Pagamento
+    CYCLE_1_START: 29,
+    CYCLE_1_END: 13,
+    PAYMENT_DAY_1: 15,
+    CYCLE_2_START: 14,
+    CYCLE_2_END: 28,
+    PAYMENT_DAY_2: 0 // 0 ou 30 para último dia
   });
   const [tiers, setTiers] = useState<CommissionTier[]>([]);
   const [globalPaymentDays, setGlobalPaymentDays] = useState<number>(7);
@@ -254,7 +260,7 @@ const App: React.FC = () => {
       ] = await Promise.all([
         supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(1000),
         supabase.from('coupons').select('*').limit(100),
-        supabase.from('testimonials').select('*').eq('status', 'APPROVED').limit(50),
+        supabase.from('testimonials').select('*').limit(50),
         supabase.from('affiliate_requests').select('*'),
         supabase.from('commissions').select('*'),
         supabase.from('users').select('*').is('deleted_at', null)
@@ -941,7 +947,11 @@ const App: React.FC = () => {
                 shippingLabelUrl: updatedOrder.shipping_label_url,
                 labelId: updatedOrder.superfrete_label_id,
                 trackingHistory: updatedOrder.tracking_history,
-                commissionCalculated: updatedOrder.commission_calculated
+                commissionCalculated: updatedOrder.commission_calculated,
+                paymentId: updatedOrder.payment_id,
+                paymentStatus: updatedOrder.payment_status,
+                paymentStatusDetail: updatedOrder.payment_status_detail,
+                payment_data: updatedOrder.payment_data
               };
             }
             return o;
@@ -1206,7 +1216,6 @@ const App: React.FC = () => {
           email: u.email,
           role: u.role,
           cpf: u.cpf,
-          rg: u.rg,
           gender: u.gender,
           birthDate: u.birth_date,
           phone: u.phone,
@@ -1294,7 +1303,6 @@ const App: React.FC = () => {
         email: user.email,
         role: user.role,
         cpf: user.cpf,
-        rg: user.rg,
         gender: user.gender,
         birth_date: user.birthDate,
         phone: user.phone,
@@ -1324,6 +1332,12 @@ const App: React.FC = () => {
 
         // Update local state
         setUsers(prev => [...prev, { ...user, id: existingUser.id, auth_id: authId, affiliateCode: finalAffiliateCode }]);
+        
+        // Enviar email de boas-vindas (assíncrono)
+        import('./src/services/email').then(({ sendWelcomeEmail }) => {
+          sendWelcomeEmail({ email: user.email!, name: user.name! } as any);
+        }).catch(err => console.error('Erro ao enviar email de boas-vindas:', err));
+
         alert(`Usuário cadastrado com sucesso! \n\nLogin: ${user.email}\nSenha: Onbio123 \n(Será solicitado a troca no primeiro acesso)`);
       } else {
         // Fallback: Se o trigger não criou (improvável), criar manualmente
@@ -1378,7 +1392,6 @@ const App: React.FC = () => {
       }
 
       if (updates.cpf !== undefined) dbUpdates.cpf = updates.cpf;
-      if (updates.rg !== undefined) dbUpdates.rg = updates.rg;
       if (updates.gender !== undefined) dbUpdates.gender = updates.gender;
       if (updates.birthDate !== undefined) dbUpdates.birth_date = updates.birthDate;
       if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
@@ -1561,7 +1574,6 @@ const App: React.FC = () => {
           email: newUser.email,
           role: newUser.role,
           cpf: newUser.cpf,
-          rg: newUser.rg,
           gender: newUser.gender,
           birth_date: newUser.birthDate,
           phone: newUser.phone,
@@ -1592,6 +1604,12 @@ const App: React.FC = () => {
 
           setUsers(prev => [...prev, { ...newUser, id: existingUser.id, auth_id: authId }]);
           setAffiliateRequests(prev => prev.filter(r => r.id !== requestId));
+
+          // Enviar email de boas-vindas (assíncrono)
+          import('./src/services/email').then(({ sendWelcomeEmail }) => {
+            sendWelcomeEmail({ email: newUser.email!, name: newUser.name! } as any);
+          }).catch(err => console.error('Erro ao enviar email de boas-vindas:', err));
+
           alert(`Afiliação aprovada e conta criada com sucesso!\n\nLogin: ${newUser.email}\nSenha: Onbio123`);
         } else {
           // Fallback: Se o trigger não criou (improvável), criar manualmente
@@ -1666,12 +1684,24 @@ const App: React.FC = () => {
     return sortedTiers.find(t => teamTotalSales >= t.minSales) || tiers[0];
   };
 
+  const mapDatabasePaymentMethod = (method: string): string => {
+    switch (method) {
+      case 'Pix': return 'PIX';
+      case 'Boleto': return 'BOLETO';
+      case 'Cartão de Crédito': return 'CARD';
+      case 'Mercado Pago': return 'MERCADO_PAGO';
+      default: 
+        if (['PIX', 'CARD', 'BOLETO', 'MERCADO_PAGO'].includes(method)) return method;
+        return 'MERCADO_PAGO';
+    }
+  };
+
   const handlePlaceOrder = async (order: Order, options?: { silent?: boolean }) => {
     const finalAffiliateId = activeAffiliate?.id || localStorage.getItem('onbio_active_affiliate_id') || undefined;
     const orderWithAffiliate = {
       ...order,
       affiliateId: finalAffiliateId,
-      customerId: currentUser?.id || 'guest_' + Date.now(),
+      customerId: currentUser?.id || null,
       status: order.status || OrderStatus.PENDING,
       commissionCalculated: false
     };
@@ -1680,7 +1710,7 @@ const App: React.FC = () => {
       // Save order to Supabase
       const { data: orderData, error: orderError } = await supabase
         .from('orders')
-        .insert({
+        .upsert({
           id: orderWithAffiliate.id,
           customer_id: orderWithAffiliate.customerId,
           total: orderWithAffiliate.total,
@@ -1688,7 +1718,7 @@ const App: React.FC = () => {
           discount_applied: orderWithAffiliate.discountApplied,
           coupon_code: orderWithAffiliate.couponCode,
           status: orderWithAffiliate.status,
-          payment_method: orderWithAffiliate.paymentMethod,
+          payment_method: mapDatabasePaymentMethod(orderWithAffiliate.paymentMethod),
           affiliate_id: orderWithAffiliate.affiliateId,
           manager_id: orderWithAffiliate.managerId,
           commission_calculated: orderWithAffiliate.commissionCalculated,
@@ -1698,21 +1728,21 @@ const App: React.FC = () => {
           shipping_service_id: orderWithAffiliate.shippingServiceId,
           customer_email: orderWithAffiliate.customerEmail,
           customer_name: orderWithAffiliate.customerName,
-          installments: orderWithAffiliate.installments,
           payment_id: orderWithAffiliate.paymentId,
           payment_status: orderWithAffiliate.paymentStatus,
-          payment_status_detail: orderWithAffiliate.paymentStatusDetail
-        })
+          payment_status_detail: orderWithAffiliate.paymentStatusDetail,
+          payment_data: orderWithAffiliate.payment_data
+        }, { onConflict: 'id' })
         .select()
         .single();
 
       if (orderError) throw orderError;
 
-      // Save order items
+      // Save order items safely using UPSERT relying on the new Unique constraint (order_id, product_id)
       if (orderWithAffiliate.items && orderWithAffiliate.items.length > 0) {
         const { error: itemsError } = await supabase
           .from('order_items')
-          .insert(
+          .upsert(
             orderWithAffiliate.items.map(item => ({
               order_id: orderWithAffiliate.id,
               product_id: item.productId,
@@ -1720,13 +1750,20 @@ const App: React.FC = () => {
               price: item.price,
               selected_variation: item.selectedVariation,
               selected_size: item.selectedSize
-            }))
+            })),
+            { onConflict: 'order_id, product_id' }
           );
 
         if (itemsError) throw itemsError;
       }
 
-      setOrders(prev => [...prev, orderWithAffiliate]);
+      setOrders(prev => {
+        const orderExists = prev.some(o => o.id === orderWithAffiliate.id);
+        if (orderExists) {
+          return prev.map(o => o.id === orderWithAffiliate.id ? orderWithAffiliate : o);
+        }
+        return [...prev, orderWithAffiliate];
+      });
 
       // Update coupon usage if applicable
       if (order.couponCode) {
@@ -1777,10 +1814,11 @@ const App: React.FC = () => {
         console.log(`[Order] Notificações silenciadas para pedido ${orderWithAffiliate.status}. Aguardando aprovação.`);
       }
     } catch (error) {
-      console.error('Erro ao salvar pedido:', error);
+      console.error('Erro ao salvar pedido no banco de dados:', JSON.stringify(error, null, 2));
       if (!options?.silent) {
         alert('Erro ao processar pedido. Por favor, tente novamente.');
       }
+      throw error; // CRITICAL: Bubbles error back to CheckoutView instead of swallowed success
     }
   };
 
@@ -1834,11 +1872,41 @@ const App: React.FC = () => {
       if (status === OrderStatus.APPROVED && order.affiliateId && !order.commissionCalculated) {
         updatedOrder.commissionCalculated = true;
 
+        // --- NOVA LÓGICA DE DATA DE PAGAMENTO (15 OU ÚLTIMO DIA DO MÊS) ---
+        // Pedidos realizados do dia 29 até o 13 deverão ser liberado para saque no dia 15
+        // Pedidos realizados do dia 14 até o dia 28 deverão ser liberado para saque no ultimo dia do mês.
+        const orderDate = new Date(order.createdAt);
+        const orderDay = orderDate.getDate();
+        let paymentDate = new Date(orderDate);
+
+        const s1 = rules.CYCLE_1_START || 29;
+        const e1 = rules.CYCLE_1_END || 13;
+        const p1 = rules.PAYMENT_DAY_1 || 15;
+
+        // Verifica se cai no Ciclo 1 (vire o mês ou não)
+        const isInCycle1 = s1 > e1 ? (orderDay >= s1 || orderDay <= e1) : (orderDay >= s1 && orderDay <= e1);
+
+        if (isInCycle1) {
+          // Paga dia PAYMENT_DAY_1 do próximo mês (se orderDay >= s1) ou do mesmo mês (se orderDay <= e1)
+          if (orderDay >= s1) {
+            paymentDate.setMonth(paymentDate.getMonth() + 1);
+          }
+          paymentDate.setDate(p1);
+        } else {
+          // Paga no Ciclo 2
+          const p2 = rules.PAYMENT_DAY_2 || 0;
+          paymentDate.setMonth(paymentDate.getMonth() + 1);
+          if (p2 === 0) {
+            paymentDate.setDate(0); // Último dia do mês
+          } else {
+            paymentDate.setDate(p2);
+          }
+        }
+
+        const formattedPaymentDate = paymentDate.toISOString().split('T')[0];
+        // Release date mantemos como hoje para que o Admin veja o filtro corretamente, 
+        // mas a regra de visualização para o usuário será baseada na paymentDate calculada acima.
         const releaseDate = new Date();
-        releaseDate.setDate(releaseDate.getDate() + rules.RELEASE_DAYS);
-        const paymentDateObj = new Date();
-        paymentDateObj.setDate(paymentDateObj.getDate() + globalPaymentDays);
-        const formattedPaymentDate = paymentDateObj.toISOString().split('T')[0];
 
         const baseAmountForCommission = order.total - (order.shippingCost || 0);
         const affiliateCommissionAmount = baseAmountForCommission * rules.AFFILIATE_FIXED_PERCENTAGE;
@@ -1869,12 +1937,12 @@ const App: React.FC = () => {
 
           // Cálculo do faturamento do mês do gestor (para cumulativo)
           const teamOrders = orders.map(o => o.id === orderId ? updatedOrder : o).filter(o => {
-            const orderDate = new Date(o.createdAt);
+            const oDate = new Date(o.createdAt);
             return o.status === OrderStatus.APPROVED &&
               o.affiliateId &&
               teamMemberIds.has(o.affiliateId) &&
-              orderDate.getMonth() === currentMonth &&
-              orderDate.getFullYear() === currentYear;
+              oDate.getMonth() === currentMonth &&
+              oDate.getFullYear() === currentYear;
           });
 
           const teamTotalSales = teamOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
@@ -2553,9 +2621,11 @@ const App: React.FC = () => {
 
       setPaymentConfig(newConfig);
       showGlobalAlert('success', 'Configurações de pagamento salvas!');
+      return true;
     } catch (e) {
       console.error('Erro ao salvar configuração de pagamento:', e);
       showGlobalAlert('error', 'Erro ao salvar configurações de pagamento.');
+      return false;
     }
   };
 
@@ -2987,7 +3057,8 @@ const App: React.FC = () => {
                     if (isAuthError) {
                       console.log('[App] Cadastro aceito (aguardando confirmação ou delay de trigger).');
                     } else if (error.code === '23505') {
-                      showGlobalAlert('error', 'Este E-mail ou CPF já está cadastrado!');
+                      const isCpf = error.message.includes('users_cpf_key') || error.message.includes('cpf');
+                      showGlobalAlert('error', isCpf ? 'Este CPF já está cadastrado!' : 'Este E-mail já está cadastrado!');
                       return;
                     } else {
                       showGlobalAlert('error', 'Erro ao salvar perfil: ' + error.message);
@@ -3019,7 +3090,15 @@ const App: React.FC = () => {
               testimonials={testimonials}
               onAddToCart={(p) => handleAddToCart(p, 1)}
               onProductClick={handleOpenProduct}
-              onCheckout={() => { setView('checkout'); window.scrollTo(0, 0); }}
+              onCheckout={() => { 
+                if (!currentUser) {
+                  setRedirectAfterLogin('checkout');
+                  setView('login');
+                } else {
+                  setView('checkout'); 
+                }
+                window.scrollTo(0, 0); 
+              }}
               banners={customization.banners}
               selectedCategoryId={selectedStoreCategory}
               onSelectCategory={setSelectedStoreCategory}

@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Product, User, Testimonial } from '../types';
 import {
   Plus, Minus, ShoppingBag, ArrowLeft, ShieldCheck,
-  Star, ChevronDown, ChevronUp, QrCode, CreditCard,
+  Star, ChevronDown, ChevronUp, CreditCard,
   MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send, Sparkles
 } from 'lucide-react';
 import { Alert } from '../components/Alert';
@@ -79,7 +79,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     };
   }, [product, selectedSize]);
 
-  const installments = (currentPrice / 6).toFixed(2).replace('.', ',');
+
 
   const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseInt(e.target.value);
@@ -276,11 +276,8 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 <p className="text-4xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
               </div>
             )}
-            <div className="flex items-center gap-1.5 text-emerald-600">
-              <QrCode size={16} />
-              <p className="text-xs font-black uppercase tracking-tight">R$ {formatCurrency(currentPrice)} <span className="font-medium text-[10px]">no pix</span></p>
-            </div>
-            <p className="text-slate-400 text-[9px] font-bold uppercase">ou 6x de R$ {installments} Sem juros</p>
+
+
           </div>
 
           <div className="flex flex-wrap gap-4 pt-4 items-center">

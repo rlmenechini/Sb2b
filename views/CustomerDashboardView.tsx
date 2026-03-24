@@ -186,8 +186,15 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     processingRef.current = true;
     (window as any).__onbio_checkout_lock = true;
     setIsPaying(order.id);
+    setErrorMessage(null);
 
     try {
+      // 1. Sincronizar mudança de método com o banco de dados se necessário
+      if (newMethod && newMethod !== order.paymentMethod) {
+        console.log(`[MP Dashboard] Alterando método de ${order.paymentMethod} para ${newMethod}`);
+        await onUpdateOrder(order.id, { paymentMethod: newMethod });
+      }
+
       if (finalMethod === PaymentMethod.PIX) {
         const { processDirectPayment } = await import('../src/services/mercadopago');
 
@@ -246,6 +253,38 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         }
         sessionStorage.setItem(`onbio_pay_lock_${order.id}`, Date.now().toString());
 
+        // 1.1 Capture Device ID for fraud prevention
+        let deviceId = '';
+        try {
+          console.log('[MP Dashboard] Waiting for Device ID (security fingerprint)...');
+          const existingSecurityScript = document.querySelector('script[src*="security.js"]');
+          if (!existingSecurityScript) {
+            const script = document.createElement('script');
+            script.src = `https://www.mercadopago.com/v2/security.js`;
+            script.setAttribute('view', 'checkout');
+            script.setAttribute('output', 'deviceId');
+            document.body.appendChild(script);
+          }
+
+          const maxWait = 5000;
+          const pollInterval = 200;
+          let waited = 0;
+          while (!deviceId && waited < maxWait) {
+            deviceId = (window as any).MP_DEVICE_SESSION_ID || '';
+            if (!deviceId) {
+              await new Promise(resolve => setTimeout(resolve, pollInterval));
+              waited += pollInterval;
+            }
+          }
+
+          if (!deviceId && mp?.getDeviceFingerprint) {
+            deviceId = (await mp.getDeviceFingerprint()) || '';
+          }
+          console.log(`[MP Dashboard] Device ID: ${deviceId ? deviceId.substring(0, 20) + '...' : 'NOT CAPTURED'}`);
+        } catch (devErr) {
+          console.warn('[MP Dashboard] Could not capture Device ID:', devErr);
+        }
+
         let cardNumber = cardData.number.replace(/\s/g, '');
         // ... (rest of card numbering logic)
         if (selectedCardId !== 'new') {
@@ -256,8 +295,14 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         }
 
         // Parse expiry with better robustness
-        let [expMonth, expYear] = cardData.expiry.split('/').map(s => s.trim());
-        if (!expMonth || !expYear) throw new Error("Validade do cartão inválida. Use MM/AA.");
+        const cleanExpiry = cardData.expiry.replace(/\D/g, '');
+        let expMonth, expYear;
+        if (cleanExpiry.length >= 4) {
+          expMonth = cleanExpiry.substring(0, 2);
+          expYear = cleanExpiry.substring(2, 4);
+        } else {
+          throw new Error("Validade do cartão inválida. Use MM/AA.");
+        }
 
         // Correct year if 2 digits
         if (expYear.length === 2) expYear = `20${expYear}`;
@@ -313,7 +358,18 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             order.id,
             firstName,
             lastName,
-            attemptId
+            attemptId,
+            deviceId,
+            order.items.map(item => ({
+              id: item.productId,
+              title: products.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+              quantity: item.quantity,
+              unit_price: item.price,
+              category_id: 'others',
+              description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || 'Produto'
+            })),
+            order.shippingAddress || undefined,
+            user.phone ? user.phone.replace(/\D/g, '') : undefined
           );
 
           if (paymentResult.status === 'approved') {
@@ -644,22 +700,30 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
 
                           {order.status === OrderStatus.PENDING && (
                             <div className="space-y-3 mt-4">
-                              {/* Pix QR Code Display */}
-                              {pixData && showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.PIX && (
+                              {/* Pix QR Code Display (Persisted or Session) */}
+                              {((pixData && showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.PIX) ||
+                               (order.paymentMethod === PaymentMethod.PIX && order.payment_data?.qr_code)) && (
                                 <div className="bg-slate-50 border border-slate-200 p-6 rounded-2xl flex flex-col items-center gap-4 animate-in zoom-in-95">
-                                  <img src={pixData.qrCodeUrl} alt="QR Pix" className="w-40 h-40 rounded-xl shadow-sm border border-slate-200 p-2 bg-white" />
+                                  <img 
+                                    src={(showPaymentSelector === order.id && pixData?.qrCodeUrl) || `data:image/png;base64,${order.payment_data?.qr_code_base64}`} 
+                                    alt="QR Pix" 
+                                    className="w-40 h-40 rounded-xl shadow-sm border border-slate-200 p-2 bg-white" 
+                                  />
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      navigator.clipboard.writeText(pixData.payload);
-                                      setSuccessMessage("Código copiado!");
-                                      setTimeout(() => setSuccessMessage(null), 3000);
+                                      const payload = (showPaymentSelector === order.id && pixData?.payload) || order.payment_data?.qr_code;
+                                      if (payload) {
+                                        navigator.clipboard.writeText(payload);
+                                        setSuccessMessage("Código copiado!");
+                                        setTimeout(() => setSuccessMessage(null), 3000);
+                                      }
                                     }}
                                     className="flex items-center gap-2 text-[10px] font-black text-[#002b5c] uppercase tracking-widest hover:brightness-125 transition-all"
                                   >
                                     <Copy size={14} /> Copiar Código Pix
                                   </button>
-                                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Este código expira em 60 minutos</p>
+                                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Pague via PIX para aprovação imediata</p>
                                 </div>
                               )}
 
@@ -701,7 +765,12 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                       <input
                                         placeholder="MM/AA"
                                         value={cardData.expiry}
-                                        onChange={e => setCardData({ ...cardData, expiry: e.target.value })}
+                                        maxLength={5}
+                                        onChange={e => {
+                                          let val = e.target.value.replace(/\D/g, '');
+                                          if (val.length > 2) val = val.substring(0, 2) + '/' + val.substring(2, 4);
+                                          setCardData({ ...cardData, expiry: val });
+                                        }}
                                         className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
                                       />
                                       <input
@@ -753,9 +822,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                     e.stopPropagation();
                                     setShowPaymentSelector(order.id);
                                     setTempPaymentMethod(order.paymentMethod);
-                                    if (order.paymentMethod === PaymentMethod.PIX) {
-                                      handlePayOrder(order, PaymentMethod.PIX);
-                                    }
+                                    setPixData(null); // Limpar dados de Pix anteriores ao abrir seletor
                                   }}
                                   className="w-full bg-[#009ee3] text-white py-4 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-blue-100 hover:brightness-110 transition-all flex items-center justify-center gap-2"
                                 >

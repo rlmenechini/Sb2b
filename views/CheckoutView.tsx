@@ -13,6 +13,7 @@ import {
 import { generatePixData, getSavedCards, saveCard } from '../src/services/payment';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 import { Alert } from '../components/Alert';
+import { supabase } from '../src/lib/supabase';
 
 
 interface ShippingOption {
@@ -78,7 +79,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [savedCards, setSavedCards] = useState<UserCard[]>([]);
   const [selectedCardId, setSelectedCardId] = useState<string>('new');
   const [shouldSaveCard, setShouldSaveCard] = useState(false);
-  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string } | null>(null);
+  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string; orderId: string } | null>(null);
   const [installments, setInstallments] = useState(1);
   const [mercadoPago, setMercadoPago] = useState<any>(null);
   const [lgpdAccepted, setLgpdAccepted] = useState(false);
@@ -90,6 +91,46 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
   const [currentOrderId, setCurrentOrderId] = useState<string | null>(null);
   const processingRef = useRef(false);
+
+  // Poll for PIX payment success
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (pixData?.orderId) {
+      interval = setInterval(async () => {
+        try {
+          const { data, error } = await supabase
+            .from('orders')
+            .select('payment_status')
+            .eq('id', pixData.orderId)
+            .single();
+
+          if (data && data.payment_status === 'approved') {
+            clearInterval(interval);
+            setPixData(null);
+            setPaymentSuccess(true);
+            setSuccessMessage("Pagamento confirmado automaticamente pelo banco!");
+          }
+        } catch (err) {
+          console.error("[PIX Polling] Error fetching payment status", err);
+        }
+      }, 5000);
+    }
+    return () => clearInterval(interval);
+  }, [pixData]);
+
+  // AUTO-RELEASE LOCK SAFETY: If processing stuck for > 30s, release it
+  useEffect(() => {
+    let timer: NodeJS.Timeout;
+    if (isProcessing) {
+      timer = setTimeout(() => {
+        if (isProcessing) {
+          console.warn('[Checkout] Auto-releasing stuck lock after 30s');
+          releaseLock();
+        }
+      }, 30000);
+    }
+    return () => clearTimeout(timer);
+  }, [isProcessing]);
   
   const maskCPF = (v: string) => {
     v = v.replace(/\D/g, "");
@@ -105,6 +146,51 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       v = v.replace(/(\d{4})(\d)/, "$1-$2");
       return v.slice(0, 18);
     }
+  };
+
+  const isValidCPF = (cpf: string) => {
+    if (!cpf) return false;
+    const cleanCPF = cpf.replace(/\D/g, '');
+    if (cleanCPF.length !== 11 || /^(\d)\1+$/.test(cleanCPF)) return false;
+    let sum = 0, rest;
+    for (let i = 1; i <= 9; i++) sum += parseInt(cleanCPF.substring(i - 1, i)) * (11 - i);
+    rest = (sum * 10) % 11;
+    if (rest === 10 || rest === 11) rest = 0;
+    if (rest !== parseInt(cleanCPF.substring(9, 10))) return false;
+    sum = 0;
+    for (let i = 1; i <= 10; i++) sum += parseInt(cleanCPF.substring(i - 1, i)) * (12 - i);
+    rest = (sum * 10) % 11;
+    if (rest === 10 || rest === 11) rest = 0;
+    if (rest !== parseInt(cleanCPF.substring(10, 11))) return false;
+    return true;
+  };
+
+  const isValidCNPJ = (cnpj: string) => {
+    if (!cnpj) return false;
+    const cleanCNPJ = cnpj.replace(/\D/g, '');
+    if (cleanCNPJ.length !== 14 || /^(\d)\1+$/.test(cleanCNPJ)) return false;
+    let size = cleanCNPJ.length - 2;
+    let numbers = cleanCNPJ.substring(0, size);
+    const digits = cleanCNPJ.substring(size);
+    let sum = 0;
+    let pos = size - 7;
+    for (let i = size; i >= 1; i--) {
+      sum += parseInt(numbers.charAt(size - i)) * pos--;
+      if (pos < 2) pos = 9;
+    }
+    let result = sum % 11 < 2 ? 0 : 11 - (sum % 11);
+    if (result !== parseInt(digits.charAt(0))) return false;
+    size = size + 1;
+    numbers = cleanCNPJ.substring(0, size);
+    sum = 0;
+    pos = size - 7;
+    for (let i = size; i >= 1; i--) {
+      sum += parseInt(numbers.charAt(size - i)) * pos--;
+      if (pos < 2) pos = 9;
+    }
+    result = sum % 11 < 2 ? 0 : 11 - (sum % 11);
+    if (result !== parseInt(digits.charAt(1))) return false;
+    return true;
   };
 
   const ORIGIN_ZIP = (originAddress?.zipCode && originAddress.zipCode.replace(/\D/g, '') !== '00000000')
@@ -264,11 +350,23 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   useEffect(() => {
     if (paymentConfig.mercadopagoPublicKey && typeof window !== 'undefined' && (window as any).MercadoPago) {
       try {
-        const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey, {
-          locale: 'pt-BR'
-        });
-        setMercadoPago(mp);
-        console.log('[MP SDK] ✅ Initialized');
+        if (window.MercadoPago) {
+          const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey, {
+            locale: 'pt-BR'
+          });
+          setMercadoPago(mp);
+          console.log('[MP SDK] ✅ Initialized with key:', paymentConfig.mercadopagoPublicKey.substring(0, 10) + '...');
+
+          // V5.1: Load security.js dynamically with the SAME public key from DB
+          if (!document.getElementById('mp-security-script')) {
+            const script = document.createElement('script');
+            script.id = 'mp-security-script';
+            script.src = `https://www.mercadopago.com/v2/security.js?public_key=${paymentConfig.mercadopagoPublicKey}`;
+            script.setAttribute('view', 'checkout');
+            document.head.appendChild(script);
+            console.log('[MP] Security script loading with DB key');
+          }
+        }
       } catch (error) {
         console.error('[MP SDK] ❌ Failed to initialize:', error);
       }
@@ -629,9 +727,16 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
     if (paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.PIX) {
       const docLen = cpf.replace(/\D/g, '').length;
-      if (!cpf || (docLen !== 11 && docLen !== 14)) {
-        errs.push(`${docLen > 11 ? 'CNPJ' : 'CPF'} obrigatório e deve ser válido para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
+      if (!cpf) {
+        errs.push(`${docLen > 11 ? 'CNPJ' : 'CPF'} é obrigatório.`);
+      } else if (docLen === 11) {
+        if (!isValidCPF(cpf)) errs.push("CPF inválido. Verifique os números.");
+      } else if (docLen === 14) {
+        if (!isValidCNPJ(cpf)) errs.push("CNPJ inválido. Verifique os números.");
+      } else {
+        errs.push("Documento deve ter 11 (CPF) ou 14 (CNPJ) dígitos.");
       }
+
       if (!payerEmail || !payerEmail.includes('@')) {
         errs.push(`E-mail obrigatório para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
       }
@@ -642,7 +747,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
     }
     return errs;
-  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, savedCards, cpf]);
+  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, savedCards, cpf, lgpdAccepted, payerEmail]);
 
   const getFriendlyErrorMessage = (statusDetail: string): string => {
     const messages: Record<string, string> = {
@@ -672,10 +777,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   };
 
   const handleCheckout = () => {
+    // 1. Check all locks immediately
     if (isProcessing || processingRef.current || (window as any).__onbio_checkout_lock) {
       console.warn('[Checkout] Blocked - already processing (Lock active)');
       return;
     }
+
+    // 2. Validate basic prerequisites
     if (selectedItems.length === 0) {
       setErrorMessage("Selecione ao menos um item para comprar.");
       setShowValidationAlert(true);
@@ -689,11 +797,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return;
     }
 
-    // ACTIVATE GLOBAL LOCK
+    // 3. ACTIVATE ALL LOCKS synchronously
+    setIsProcessing(true);
+    processingRef.current = true;
+    (window as any).__onbio_checkout_lock = true;
+    
     const orderId = `ord_${Math.random().toString(36).substr(2, 9)}_${Date.now().toString().slice(-4)}`;
     setCurrentOrderId(orderId);
-
-    (window as any).__onbio_checkout_lock = true;
 
     // EXTRA DEFENSIVE: Check sessionStorage lock
     const sessionLock = sessionStorage.getItem(`onbio_pay_lock_global`);
@@ -734,12 +844,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           console.log('[MP] SDK check passed');
 
           // 0. Resolve card number
-          let cardNumber = cardData.number.replace(/\s/g, '');
-          if (selectedCardId !== 'new') {
-            const savedCard = savedCards.find(c => c.id === selectedCardId);
-            if (savedCard) {
-              cardNumber = savedCard.cardNumber;
+          let cardNumber = '';
+          try {
+            cardNumber = cardData.number.replace(/\s/g, '');
+            if (selectedCardId !== 'new') {
+              const savedCard = savedCards.find(c => c.id === selectedCardId);
+              if (savedCard) {
+                cardNumber = savedCard.cardNumber;
+              }
             }
+          } catch (err) {
+            console.error('[MP] Error resolving card number:', err);
+            releaseLock();
+            return;
           }
 
           // 1. Pre-calculate payment method and split name
@@ -748,13 +865,37 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || ' ';
 
-          // 1.1 Capture Device ID for fraud prevention
+          // 1.1 Capture Device ID for fraud prevention — poll up to 5s for security.js to populate it
           let deviceId = '';
           try {
-            if (mercadoPago) {
-              deviceId = mercadoPago.getIdentification().getDeviceId();
-              console.log('[MP] Device ID captured:', deviceId);
+            console.log('[MP] Waiting for Device ID (security fingerprint)...');
+
+            // Active polling: check every 200ms for up to 5 seconds
+            const maxWait = 5000;
+            const pollInterval = 200;
+            let waited = 0;
+            while (!deviceId && waited < maxWait) {
+              deviceId = (window as any).MP_DEVICE_SESSION_ID || '';
+              if (!deviceId) {
+                await new Promise(resolve => setTimeout(resolve, pollInterval));
+                waited += pollInterval;
+              }
             }
+
+            // Fallback: try SDK fingerprint if global var not set
+            if (!deviceId && mercadoPago?.getDeviceFingerprint) {
+              try {
+                deviceId = (await mercadoPago.getDeviceFingerprint()) || '';
+              } catch (e) {
+                console.warn('[MP] SDK getDeviceFingerprint failed');
+              }
+            }
+
+            console.log(`[MP] Device ID: ${deviceId ? deviceId.substring(0, 20) + '...' : 'NOT CAPTURED — payment may be declined'}`);
+
+            // Sync with hidden form input if present
+            const hiddenInput = document.getElementById('deviceId') as HTMLInputElement;
+            if (hiddenInput) hiddenInput.value = deviceId;
           } catch (devErr) {
             console.warn('[MP] Could not capture Device ID:', devErr);
           }
@@ -763,7 +904,21 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           // console.log('[MP] Order persistence moved to success handler');
           // await onPlaceOrder(orderData, { silent: true });
 
-          // 3. Tokenize card via MP SDK createCardToken (custom checkout form method)
+          // 1.2 Validate Payer Data (CRITICAL for anti-fraud)
+          const cleanCpf = cpf.replace(/\D/g, '');
+          const cleanEmail = (payerEmail || currentUser?.email || '').trim().toLowerCase();
+          const cleanPhone = (currentUser?.phone || address?.phone || '').replace(/\D/g, '');
+
+          if (isCardPayment) {
+            if (!cleanEmail || !cleanEmail.includes('@')) {
+              throw new Error('Um e-mail válido é obrigatório para processar o pagamento com cartão.');
+            }
+            if (!isValidCPF(cleanCpf)) {
+              throw new Error('Um CPF ou CNPJ válido é obrigatório para processar o pagamento com cartão.');
+            }
+          }
+
+          // 2. Tokenize card via MP SDK createCardToken (custom checkout form method)
           console.log('[MP] Creating card token for order:', orderData.id);
           let cardTokenResponse;
           try {
@@ -777,8 +932,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               cardExpirationMonth: expirationMonth,
               cardExpirationYear: expirationYear,
               securityCode: cardData.cvv,
-              identificationType: cpf.replace(/\D/g, '').length > 11 ? 'CNPJ' : 'CPF',
-              identificationNumber: cpf.replace(/\D/g, '')
+              identificationType: cleanCpf.length > 11 ? 'CNPJ' : 'CPF',
+              identificationNumber: cleanCpf
             });
 
             if (!cardTokenResponse || !cardTokenResponse.id) {
@@ -795,23 +950,22 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             throw new Error(`Erro na validação do cartão: ${errorMsg}. Verifique os dados preenchidos.`);
           }
 
-          // 4. Process payment with the Edge Function
+          // 3. Process payment with the Edge Function
           console.log('[MP] Initiating payment processing with token:', cardTokenResponse.id);
-          // Small delay to ensure MP Sandbox settles token
-          await new Promise(resolve => setTimeout(resolve, 1000));
-
-          // Create unique attempt ID for the edge function
+          
+          // 1. Pre-save Skeleton Order (Silent)
           const attemptId = `att_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+          await onPlaceOrder(orderData, { silent: true });
 
           const paymentResult = await processDirectPayment(
             cardTokenResponse.id,
             paymentMethodId,
-            currentUser.email,
+            cleanEmail,
             total,
             `Pagamento Pedido #${orderId}`,
             installments,
-            cpf.replace(/\D/g, '').length > 11 ? 'CNPJ' : 'CPF',
-            cpf,
+            cleanCpf.length > 11 ? 'CNPJ' : 'CPF',
+            cleanCpf,
             orderId,
             firstName,
             lastName,
@@ -822,11 +976,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               title: item.name,
               quantity: item.quantity,
               unit_price: item.price,
-              category_id: 'others', // Default category
+              category_id: 'others',
               description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
             })),
             address,
-            currentUser.phone || address?.phone
+            cleanPhone
           );
 
           console.log('[MP] Payment result:', paymentResult);
@@ -916,6 +1070,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || ' ';
 
+          // 1. Pre-save Skeleton Order (Silent)
+          await onPlaceOrder(orderData, { silent: true });
+
           // 2. Process PIX
           const paymentResult = await processDirectPayment(
             null, // No token for PIX
@@ -958,10 +1115,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
             setPixData({
               payload: qr_code,
-              qrCodeUrl: `data:image/png;base64,${qr_code_base64}`
+              qrCodeUrl: `data:image/png;base64,${qr_code_base64}`,
+              orderId: finalOrder.id
             });
-            // Esvaia o carrinho localmente mas NÃO redireciona no PIX
-            if (onCheckoutSuccess) onCheckoutSuccess(false);
+            
+            // DO NOT auto-redirect! Show the UI overlay!
+            setSuccessMessage("✓ Pedido salvo! Escaneie o QR Code abaixo para pagar.");
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             releaseLock();
           } else {
             throw new Error('QR Code não gerado pelo Mercado Pago');
@@ -974,6 +1134,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           sessionStorage.removeItem(`onbio_pay_lock_global`);
           releaseLock();
         }
+      }).catch(err => {
+        console.error('[MP PIX] Import error:', err);
+        releaseLock();
       });
       return;
     }
@@ -1037,11 +1200,59 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <p className="text-xs text-slate-400">Redirecionando para seus pedidos...</p>
             </div>
             <button
-              onClick={() => onCheckoutSuccess()}
+              onClick={() => onCheckoutSuccess && onCheckoutSuccess()}
               className="bg-green-600 text-white px-8 py-3 rounded-2xl font-black uppercase tracking-widest hover:bg-green-700 transition-all shadow-lg shadow-green-200 mt-4"
             >
               Ver Meus Pedidos
             </button>
+          </div>
+        </div>
+      )}
+
+      {pixData && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white p-8 md:p-12 rounded-[3.5rem] shadow-2xl flex flex-col items-center gap-6 max-w-lg w-full animate-in zoom-in-95 my-auto">
+            <div className="w-20 h-20 bg-blue-50 border border-blue-100 rounded-3xl flex items-center justify-center mb-2 shadow-sm">
+              <QrCode className="text-blue-600" size={40} />
+            </div>
+            <div className="text-center space-y-2 w-full">
+              <h3 className="text-3xl font-black text-[#002b5c] italic tracking-tight uppercase">Pagamento via Pix</h3>
+              <p className="text-slate-500 font-medium text-sm">Abra o aplicativo do seu banco e escaneie o código abaixo para finalizar a compra de forma instantânea.</p>
+            </div>
+            
+            <div className="bg-slate-50 p-6 rounded-[2rem] border-2 border-dashed border-slate-200 w-full flex justify-center shadow-inner">
+              <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-56 h-56 object-contain" />
+            </div>
+            
+            <div className="w-full space-y-3">
+              <p className="text-[10px] font-black uppercase text-slate-400 text-center tracking-widest">Ou copie o código Pix Copia e Cola:</p>
+              <div className="flex bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden p-1 shadow-sm">
+                <input 
+                  type="text" 
+                  readOnly 
+                  value={pixData.payload} 
+                  className="flex-1 bg-transparent px-4 text-xs font-mono font-medium text-slate-600 outline-none"
+                />
+                <button 
+                  onClick={() => {
+                    navigator.clipboard.writeText(pixData.payload);
+                    setSuccessMessage("Código Pix copiado com sucesso!");
+                  }}
+                  className="bg-[#002b5c] text-white p-4 rounded-xl hover:bg-blue-800 transition-colors shadow-md active:scale-95"
+                >
+                  <Copy size={20} />
+                </button>
+              </div>
+            </div>
+
+            <div className="w-full pt-6 border-t border-slate-100 mt-4">
+              <button
+                onClick={() => onCheckoutSuccess && onCheckoutSuccess()}
+                className="w-full bg-green-500 text-white px-8 py-4 rounded-2xl font-black uppercase tracking-widest hover:bg-green-600 transition-all shadow-xl shadow-green-900/20 flex justify-center items-center gap-3 text-sm active:scale-95"
+              >
+                IR PARA MEUS PEDIDOS <ArrowRight size={20} />
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1579,41 +1790,38 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
 
             {!currentUser && (
-              <div className="space-y-4 pt-4 border-t border-white/10 mb-4 bg-white/5 p-4 rounded-xl">
-                <ConsentCheckbox
-                  id="checkout-lgpd"
-                  checked={lgpdAccepted}
-                  onChange={setLgpdAccepted}
-                  required
-                  label={
-                    <span className="text-white/70">
-                      Li e concordo com os <button type="button" className="text-blue-400 hover:underline">Termos de Uso</button> e a <button type="button" className="text-blue-400 hover:underline">Política de Privacidade</button> da Onbio.
-                    </span>
-                  }
-                />
-                <ConsentCheckbox
-                  id="checkout-marketing"
-                  checked={marketingAccepted}
-                  onChange={setMarketingAccepted}
-                  label={
-                    <span className="text-white/70">
-                      Desejo receber novidades e ofertas exclusivas via e-mail.
-                    </span>
-                  }
-                />
+              <div className="bg-orange-500/10 border border-orange-500/20 p-4 rounded-xl mb-4 text-center">
+                <p className="text-orange-400 text-[10px] font-black uppercase tracking-widest mb-3">
+                  Atenção: É necessário estar logado para realizar o pedido.
+                </p>
+                <button
+                  onClick={onRequireLogin}
+                  className="bg-orange-500 hover:bg-orange-600 text-white px-6 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all shadow-lg shadow-orange-900/40"
+                >
+                  Fazer Login / Cadastrar
+                </button>
               </div>
             )}
 
-            <button
-              disabled={isProcessing || cart.length === 0 || !lgpdAccepted || !selectedShipping}
-              onClick={handleCheckout}
-              className={`w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${validationErrors.length > 0 && !isProcessing
-                ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
-                : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
-                }`}
-            >
-              {isProcessing ? 'PROCESSANDO...' : 'FECHAR PEDIDO'} <ArrowRight size={14} />
-            </button>
+            {currentUser ? (
+              <button
+                disabled={isProcessing || cart.length === 0 || !selectedShipping}
+                onClick={handleCheckout}
+                className={`w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${validationErrors.length > 0 && !isProcessing
+                  ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                  : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
+                  }`}
+              >
+                {isProcessing ? 'PROCESSANDO...' : 'FECHAR PEDIDO'} <ArrowRight size={14} />
+              </button>
+            ) : (
+              <button
+                onClick={onRequireLogin}
+                className="w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg bg-orange-600 hover:bg-orange-500 text-white shadow-orange-900/40 active:scale-95"
+              >
+                FAÇA LOGIN PARA FINALIZAR <Lock size={14} />
+              </button>
+            )}
 
             <button
               onClick={onBack}
@@ -1632,6 +1840,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           </div>
         </div>
       </div >
+      {/* Hidden form for Mercado Pago security.js fingerprinting (DO NOT REMOVE) */}
+      <form id="mercadopago-fraud-form" style={{ display: 'none' }}>
+        <input type="hidden" name="deviceId" id="deviceId" value={(window as any).MP_DEVICE_SESSION_ID || ''} />
+      </form>
     </div >
   );
 };

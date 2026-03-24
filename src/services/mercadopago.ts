@@ -71,39 +71,43 @@ export async function processDirectPayment(
 
     const cleanPhone = phone ? phone.replace(/\D/g, '') : '';
 
-    const { data, error } = await supabase.functions.invoke('process-payment', {
-        body: {
-            token,
-            payment_method_id: paymentMethodId,
-            transaction_amount: numericAmount,
-            installments: numericInstallments,
-            description,
-            payer: {
-                email: payerEmail,
-                first_name: firstName,
-                last_name: lastName,
-                identification: {
-                    type: identificationType,
-                    number: identificationNumber
-                },
-                phone: cleanPhone.length >= 10 ? {
-                    area_code: cleanPhone.substring(0, 2),
-                    number: cleanPhone.substring(2)
-                } : undefined,
-                address: address ? {
-                    zip_code: address.zipCode?.replace(/\D/g, ''),
-                    street_name: address.street,
-                    street_number: address.number,
-                    neighborhood: address.neighborhood,
-                    city: address.city,
-                    federal_unit: address.state
-                } : undefined
+    const payload = {
+        token,
+        payment_method_id: paymentMethodId,
+        transaction_amount: numericAmount,
+        installments: numericInstallments,
+        description,
+        payer: {
+            email: payerEmail,
+            first_name: firstName,
+            last_name: lastName,
+            identification: {
+                type: identificationType,
+                number: identificationNumber.replace(/\D/g, '')
             },
-            orderId,
-            attemptId,
-            deviceId,
-            items
-        }
+            phone: cleanPhone.length >= 10 ? {
+                area_code: cleanPhone.substring(0, 2),
+                number: cleanPhone.substring(2)
+            } : undefined,
+            address: address ? {
+                zip_code: (address.zipCode || address.zip_code || '').replace(/\D/g, ''),
+                street_name: address.street || address.street_name || '',
+                street_number: address.number || address.street_number || '',
+                neighborhood: address.neighborhood || '',
+                city: address.city || '',
+                federal_unit: address.state || address.federal_unit || ''
+            } : undefined
+        },
+        orderId,
+        attemptId,
+        deviceId,
+        items
+    };
+
+    console.log('[MP Service] Invoking process-payment with payload:', JSON.stringify(payload, null, 2));
+
+    const { data, error } = await supabase.functions.invoke('process-payment', {
+        body: payload
     });
 
     if (error) {
@@ -133,8 +137,8 @@ export async function processDirectPayment(
             ? `\n\nID do seu Token (Extraído): ${errorData.debug_info.collector_extracted}${errorData.debug_info.actual_owner_id ? `\nID Real da sua Conta: ${errorData.debug_info.actual_owner_id} (${errorData.debug_info.site_id || '?'})` : ''}${errorData.debug_info.email_id_payer ? `\nID do seu E-mail de Teste: ${errorData.debug_info.email_id_payer}` : ''}`
             : '';
 
-        const mpDetails = errorData?.mercadopago_response
-            ? `\n\nDetalhes MP: ${JSON.stringify(errorData.mercadopago_response, null, 2)}`
+        const mpDetails = (errorData?.mp_error || errorData?.mercadopago_response)
+            ? `\n\nDetalhes MP: ${JSON.stringify(errorData.mp_error || errorData.mercadopago_response, null, 2)}`
             : '';
 
         const payloadDetails = (errorData?.mp_payload || errorData?.sent_payload)

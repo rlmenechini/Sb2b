@@ -784,6 +784,47 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-8 pb-20 animate-in fade-in">
+      {/* Banner Informativo de Pagamentos */}
+      {(user.role === UserRole.AFFILIATE || user.role === UserRole.MANAGER) && (
+        <div className="bg-[#002b5c] text-white p-6 rounded-[2.5rem] shadow-xl shadow-blue-900/10 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative group">
+          <div className="flex items-center gap-5 relative z-10">
+            <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-500">
+              <Calendar className="text-blue-200" size={28} />
+            </div>
+            <div>
+              <h3 className="text-lg font-black italic tracking-tight flex items-center gap-2">
+                Programação de Pagamentos <Sparkles size={16} className="text-blue-300" />
+              </h3>
+              <p className="text-xs text-blue-100/80 font-medium leading-relaxed max-w-xl">
+                Os saques solicitados entre o dia <strong>{rules.CYCLE_1_START || 29} e {rules.CYCLE_1_END || 13}</strong> serão pagos no dia <strong>{rules.PAYMENT_DAY_1 || 15}</strong>. <br className="hidden md:block" />
+                Solicitações feitas entre o dia <strong>{rules.CYCLE_2_START || 14} e {rules.CYCLE_2_END || 28}</strong> serão pagas no dia <strong>{rules.PAYMENT_DAY_2 === 0 ? 'último dia do mês' : rules.PAYMENT_DAY_2 || 30}</strong>.
+              </p>
+            </div>
+          </div>
+          <div className="flex bg-white/10 p-4 rounded-3xl backdrop-blur-md relative z-10 border border-white/5">
+            <div className="text-center px-4 border-r border-white/10">
+              <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Próximo Ciclo</p>
+              <p className="text-xl font-black italic">
+                {(() => {
+                  const day = new Date().getDate();
+                  const s1 = rules.CYCLE_1_START || 29;
+                  const e1 = rules.CYCLE_1_END || 13;
+                  const isInCycle1 = s1 > e1 ? (day >= s1 || day <= e1) : (day >= s1 && day <= e1);
+                  if (isInCycle1) return `Dia ${rules.PAYMENT_DAY_1 || 15}`;
+                  return rules.PAYMENT_DAY_2 === 0 ? 'Fim de Mês' : `Dia ${rules.PAYMENT_DAY_2 || 30}`;
+                })()}
+              </p>
+            </div>
+            <div className="text-center px-4">
+              <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Status</p>
+              <p className="text-xl font-black italic text-emerald-300">Liberado</p>
+            </div>
+          </div>
+          {/* Decorative background element */}
+          <div className="absolute -right-8 -bottom-8 w-40 h-40 bg-blue-400/10 rounded-full blur-3xl group-hover:bg-blue-400/20 transition-all duration-700"></div>
+        </div>
+      )}
+
       {(successMessage || errorMessage) && (
         <div className="fixed top-8 left-1/2 -translate-x-1/2 z-[150] w-full max-w-md px-4 pointer-events-none">
           <div className="pointer-events-auto">

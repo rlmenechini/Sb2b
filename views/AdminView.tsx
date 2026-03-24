@@ -7,7 +7,7 @@ import {
   ShoppingBag, Droplets, Palette, Calculator, Search, ExternalLink,
   Calendar, Fingerprint, Mail, User as UserIcon, Image as ImageIcon,
   Tag, Info, List as ListIcon, ChevronLeft, MapPin, Landmark, Building2,
-  Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle,
+  Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle, AlertCircle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
   Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown
@@ -155,9 +155,13 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [dateFilterEnd, setDateFilterEnd] = useState<string>('');
   // Estados para Usuários
   const [userRoleFilter, setUserRoleFilter] = useState<UserRole | 'ALL'>('ALL');
+  const [showDeletionRequests, setShowDeletionRequests] = useState(false);
   const [userManagerFilter, setUserManagerFilter] = useState('ALL');
   const [userCityFilter, setUserCityFilter] = useState('');
   const [userStateFilter, setUserStateFilter] = useState('');
+
+  // Estados para Usuários
+  const [withdrawalCycleFilter, setWithdrawalCycleFilter] = useState<'ALL' | '15' | '30'>('ALL');
 
   // Novos filtros para Comissões
   const [commissionAffiliateSearch, setCommissionAffiliateSearch] = useState('');
@@ -182,7 +186,6 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Estados para Config Logística
   const [showToken, setShowToken] = useState(false);
   const [showCPF, setShowCPF] = useState(false);
-  const [showRG, setShowRG] = useState(false);
   const [tempLogistics, setTempLogistics] = useState<LogisticsConfig>(logisticsConfig);
   // Reset de páginas ao filtrar
   React.useEffect(() => { setUsersPage(1); }, [searchTerm, userRoleFilter, userManagerFilter, userCityFilter, userStateFilter]);
@@ -223,9 +226,20 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [showMpToken, setShowMpToken] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
   const [tempPayment, setTempPayment] = useState<PaymentConfig>(paymentConfig);
+  const paymentConfigRef = React.useRef(paymentConfig);
+  
   React.useEffect(() => {
-    setTempPayment(paymentConfig);
-  }, [paymentConfig]);
+    // Apenas sobrescreve o tempPayment se as chaves em App.tsx de fato mudarem de conteúdo
+    // Ou se estivermos carregando as chaves iniciais agora
+    if (
+      paymentConfig.mercadopagoPublicKey !== paymentConfigRef.current.mercadopagoPublicKey ||
+      paymentConfig.mercadopagoAccessToken !== paymentConfigRef.current.mercadopagoAccessToken ||
+      (!tempPayment.mercadopagoPublicKey && paymentConfig.mercadopagoPublicKey)
+    ) {
+      setTempPayment(paymentConfig);
+      paymentConfigRef.current = paymentConfig;
+    }
+  }, [paymentConfig, tempPayment.mercadopagoPublicKey]);
 
   // Estados para Config Bling (Uso de temp state para evitar salvar a cada tecla)
   const [showBlingSecret, setShowBlingSecret] = useState(false);
@@ -316,8 +330,14 @@ const AdminView: React.FC<AdminViewProps> = ({
   };
 
   const handleGenerateLabel = async (orderId: string) => {
+    // 1. Check local state first
     const order = orders.find(o => o.id === orderId);
     if (!order) return;
+
+    if (order.shippingLabelUrl || order.labelId) {
+      alert("Este pedido já possui uma etiqueta gerada.");
+      return;
+    }
 
     if (!logisticsConfig.enabled || !logisticsConfig.superFreteToken) {
       alert("A integração com o Super Frete não está ativa. Configure o Token primeiro nas Configurações.");
@@ -333,6 +353,22 @@ const AdminView: React.FC<AdminViewProps> = ({
     setGeneratingLabelOrderId(orderId);
 
     try {
+      // 2. REDUNDANT DATABASE CHECK: Verify if another admin generated it in the last seconds
+      const { data: latestOrder, error: checkError } = await supabase
+        .from('orders')
+        .select('shipping_label_url, superfrete_label_id')
+        .eq('id', orderId)
+        .single();
+      
+      if (checkError) {
+        console.error('[AdminView] Erro ao verificar duplicidade no banco:', checkError);
+      } else if (latestOrder?.shipping_label_url || latestOrder?.superfrete_label_id) {
+        alert("Atenção: Uma etiqueta já foi gerada para este pedido em outro acesso. A página será atualizada.");
+        if (onLoadUsers) onLoadUsers(); // Refresca os dados
+        setGeneratingLabelOrderId(null);
+        return;
+      }
+
       // Mapear serviço (Priorizar o ID exato salvo no checkout)
       let serviceId = order.shippingServiceId;
 
@@ -491,7 +527,21 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       if (dbError) {
         console.error('[AdminView] Erro ao persistir etiqueta no banco:', dbError);
-        alert(`Etiqueta gerada mas FALHOU ao salvar no banco: ${dbError.message}\n\nURL: ${result.labelUrl}`);
+        // Tenta salvar apenas a URL e o ID como fallback se o status falhar
+        const { error: fallbackError } = await supabase
+          .from('orders')
+          .update({
+            shipping_label_url: result.labelUrl || null,
+            superfrete_label_id: result.labelId || null,
+            tracking_code: result.tracking || null
+          })
+          .eq('id', orderId);
+        
+        if (fallbackError) {
+          alert(`ERRO CRÍTICO: Etiqueta gerada mas não salva: ${fallbackError.message}\nURL: ${result.labelUrl}`);
+        } else {
+          alert(`Etiqueta salva, mas o status não pôde ser alterado. Recarregando...`);
+        }
       }
 
       // Atualiza o estado local via App.tsx
@@ -501,7 +551,12 @@ const AdminView: React.FC<AdminViewProps> = ({
       }
 
       setSuccessMessage("Etiqueta gerada com sucesso!");
-      setTimeout(() => setSuccessMessage(null), 3000);
+      
+      // Delay to ensure Supabase consistency before refresh
+      setTimeout(() => {
+        setSuccessMessage(null);
+        if (onLoadUsers) onLoadUsers();
+      }, 2000);
 
       if (result.labelUrl) {
         window.open(result.labelUrl, '_blank');
@@ -633,7 +688,6 @@ const AdminView: React.FC<AdminViewProps> = ({
     // Verificação de CPF Duplicado e Sanitização
     const sanitize = (s: string) => s.replace(/\D/g, '');
     const sanitizedCpf = sanitize(userForm.cpf || '');
-    const sanitizedRg = sanitize(userForm.rg || '');
     const sanitizedPhone = sanitize(userForm.phone || '');
     const sanitizedZip = sanitize(userForm.address?.zipCode || '');
     const sanitizedPix = userForm.bankAccount?.pixKey?.includes('@')
@@ -653,7 +707,6 @@ const AdminView: React.FC<AdminViewProps> = ({
     const userData: Partial<User> = {
       ...userFormData,
       cpf: sanitizedCpf,
-      rg: sanitizedRg,
       phone: sanitizedPhone,
       address: userForm.address ? {
         ...userForm.address,
@@ -1197,9 +1250,12 @@ const AdminView: React.FC<AdminViewProps> = ({
     for (const id of ids) {
       try {
         const order = orders.find(o => o.id === id);
+        // Robust check: ensure it's approved AND doesn't have a label yet
         if (order && !order.shippingLabelUrl && !order.labelId && order.status === OrderStatus.APPROVED) {
           await handleGenerateLabel(id as string);
           successCount++;
+        } else {
+          console.log(`[AdminView] Ignorando pedido ${id} na geração em massa: já possui etiqueta ou não está aprovado.`);
         }
       } catch (err) {
         console.error(`Erro ao gerar etiqueta para pedido ${id}:`, err);
@@ -1603,8 +1659,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 }`}>
                                   {o.status === OrderStatus.APPROVED ? (o.shippingLabelUrl && o.shippingLabelUrl !== '' ? 'Imprimir Etiqueta' : 'Pendente (etiqueta)') :
                                     o.status === OrderStatus.PENDING ? 'Pendente (Pagamento)' :
-                                    o.status === OrderStatus.LABEL_GENERATED ? 'Imprimir Etiqueta' :
-                                    o.status === OrderStatus.PRINT_LABEL ? 'Imprimir Etiqueta' :
+                                    (o.status === OrderStatus.LABEL_GENERATED || o.status === OrderStatus.PRINT_LABEL) ? 'Imprimir Etiqueta' :
                                     o.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
                                 </span>
                               </td>
@@ -1627,48 +1682,44 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </td>
                               <td className="px-8 py-5 text-right" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex justify-end gap-2">
-                                  {/* Print button — always visible when label url exists */}
-                                  {o.shippingLabelUrl && (
-                                    <a
-                                      href={o.shippingLabelUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
-                                      title="Imprimir Etiqueta"
-                                    >
-                                      <Printer size={18} />
-                                    </a>
-                                  )}
-                                  {/* Sync button — when labelId exists but URL hasn't been saved yet */}
-                                  {!o.shippingLabelUrl && o.labelId && (
-                                    <button
-                                      onClick={() => handleSyncTracking(o)}
-                                      disabled={isSyncingTracking}
-                                      className="p-2.5 bg-amber-50 text-amber-600 rounded-xl hover:bg-amber-600 hover:text-white transition-all shadow-sm flex items-center justify-center"
-                                      title="Recuperar URL da Etiqueta"
-                                    >
-                                      {isSyncingTracking ? <RefreshCw size={18} className="animate-spin" /> : <RefreshCw size={18} />}
-                                    </button>
-                                  )}
-                                  {/* Generate button — per-order loading state prevents duplicate clicks */}
-                                  {!o.shippingLabelUrl && !o.labelId && o.status === OrderStatus.APPROVED && (
-                                    <button
-                                      onClick={() => handleGenerateLabel(o.id)}
-                                      disabled={generatingLabelOrderId !== null}
-                                      className={`p-2.5 rounded-xl transition-all shadow-sm flex items-center justify-center ${
-                                        generatingLabelOrderId === o.id
-                                          ? 'bg-indigo-600 text-white cursor-not-allowed opacity-80'
-                                          : generatingLabelOrderId !== null
-                                          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                          : 'bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white'
-                                      }`}
-                                      title={generatingLabelOrderId === o.id ? 'Gerando etiqueta...' : 'Gerar Etiqueta'}
-                                    >
-                                      {generatingLabelOrderId === o.id
-                                        ? <RefreshCw size={18} className="animate-spin" />
-                                        : <Receipt size={18} />}
-                                    </button>
-                                  )}
+                                  {/* Print button — expanded and green when label url exists */}
+                                   {(o.shippingLabelUrl || o.labelId) && (
+                                     <a
+                                       href={o.shippingLabelUrl || '#'}
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm flex items-center justify-center gap-2 px-4"
+                                       title="Imprimir Etiqueta (Já Gerada)"
+                                       onClick={(e) => {
+                                         if (!o.shippingLabelUrl) {
+                                           e.preventDefault();
+                                           handleSyncTracking(o);
+                                         }
+                                       }}
+                                     >
+                                       <Printer size={18} />
+                                       <span className="text-[10px] font-black uppercase tracking-tighter">Gerada</span>
+                                     </a>
+                                   )}
+                                   {/* Generate button — per-order loading state prevents duplicate clicks */}
+                                   {!o.shippingLabelUrl && !o.labelId && o.status === OrderStatus.APPROVED && (
+                                     <button
+                                       onClick={() => handleGenerateLabel(o.id)}
+                                       disabled={generatingLabelOrderId !== null}
+                                       className={`p-2.5 rounded-xl transition-all shadow-sm flex items-center justify-center ${
+                                         generatingLabelOrderId === o.id
+                                           ? 'bg-indigo-600 text-white cursor-not-allowed opacity-80'
+                                           : generatingLabelOrderId !== null
+                                           ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                           : 'bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white'
+                                       }`}
+                                       title={generatingLabelOrderId === o.id ? 'Gerando etiqueta...' : 'Gerar Etiqueta'}
+                                     >
+                                       {generatingLabelOrderId === o.id
+                                         ? <RefreshCw size={18} className="animate-spin" />
+                                         : <Receipt size={18} />}
+                                     </button>
+                                   )}
                                   <button
                                     onClick={() => setSelectedOrderForView(o)}
                                     className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-slate-100 rounded-xl transition-all"
@@ -1726,15 +1777,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </div>
                               {(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) && (
                                 <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-black text-green-600 bg-green-50 px-3 py-1 rounded-lg uppercase tracking-widest border border-green-100">
-                                    {selectedOrderForView.shippingLabelUrl ? 'Etiqueta Pronta' : 'Etiqueta Emitida'}
+                                  <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-3 py-1 rounded-lg uppercase tracking-widest border border-emerald-100 flex items-center gap-1">
+                                    <Check size={10} /> {selectedOrderForView.shippingLabelUrl ? 'Etiqueta Pronta' : 'Etiqueta Emitida'}
                                   </span>
                                   {selectedOrderForView.shippingLabelUrl ? (
                                     <a
                                       href={selectedOrderForView.shippingLabelUrl}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="bg-[#5c56e9] text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:brightness-110 shadow-xl shadow-indigo-200"
+                                      className="bg-emerald-600 text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:bg-emerald-700 shadow-xl shadow-emerald-200 transition-all"
                                     >
                                       <Printer size={18} /> Imprimir Agora
                                     </a>
@@ -1761,11 +1812,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     onClick={() => handleGenerateLabel(selectedOrderForView.id)}
                                     className={`w-full py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center justify-center gap-3 shadow-sm ${
                                       (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) 
-                                        ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed" 
+                                        ? "bg-emerald-50 text-emerald-600 border-emerald-100 cursor-not-allowed" 
                                         : "bg-white border-2 border-indigo-100 text-indigo-600 hover:bg-indigo-50"
                                     }`}
                                   >
-                                    {isGeneratingLabel ? <Clock className="animate-spin" size={16} /> : <Receipt size={16} />}
+                                    {isGeneratingLabel ? <Clock className="animate-spin" size={16} /> : (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) ? <Check size={16} strokeWidth={3} /> : <Receipt size={16} />}
                                     {isGeneratingLabel ? "Processando API..." : (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) ? "Etiqueta já Emitida" : "Gerar Etiqueta Super Frete"}
                                   </button>
 
@@ -1996,7 +2047,7 @@ const AdminView: React.FC<AdminViewProps> = ({
           {activeTab === 'users' && (
             <div className="space-y-6">
               {/* User Role Stats Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
                 {[
                   { label: 'Total', count: users.length, icon: <Users size={20} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
                   { label: 'Admins', count: users.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={20} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
@@ -2006,8 +2057,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                 ].map((stat, i) => (
                   <button
                     key={i}
-                    onClick={() => setUserRoleFilter(stat.role as any)}
-                    className={`p-6 rounded-[2rem] border transition-all text-left flex flex-col gap-3 group relative overflow-hidden ${userRoleFilter === stat.role ? 'bg-white border-[#002b5c] shadow-md ring-2 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                    onClick={() => { setUserRoleFilter(stat.role as any); setShowDeletionRequests(false); }}
+                    className={`p-6 rounded-[2rem] border transition-all text-left flex flex-col gap-3 group relative overflow-hidden ${userRoleFilter === stat.role && !showDeletionRequests ? 'bg-white border-[#002b5c] shadow-md ring-2 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
                   >
                     <div className={`${stat.color} w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
                       {stat.icon}
@@ -2016,13 +2067,34 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">{stat.label}</p>
                       <p className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">{stat.count}</p>
                     </div>
-                    {userRoleFilter === stat.role && (
+                    {userRoleFilter === stat.role && !showDeletionRequests && (
                       <div className="absolute top-4 right-4 text-[#002b5c]">
                         <CheckCircle size={16} />
                       </div>
                     )}
                   </button>
                 ))}
+
+                {/* LGPD Deletion Requests Card */}
+                {users.some(u => u.deletedAt) && (
+                  <button
+                    onClick={() => { setShowDeletionRequests(true); setUserRoleFilter('ALL'); }}
+                    className={`p-6 rounded-[2rem] border transition-all text-left flex flex-col gap-3 group relative overflow-hidden ${showDeletionRequests ? 'bg-white border-red-500 shadow-md ring-2 ring-red-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                  >
+                    <div className={`bg-red-50 text-red-600 w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
+                      <Trash2 size={20} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase text-red-400 tracking-widest leading-none mb-1">Ped. Exclusão</p>
+                      <p className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">{users.filter(u => u.deletedAt).length}</p>
+                    </div>
+                    {showDeletionRequests && (
+                      <div className="absolute top-4 right-4 text-red-500">
+                        <AlertCircle size={16} />
+                      </div>
+                    )}
+                  </button>
+                )}
               </div>
 
               <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-8">
@@ -2094,7 +2166,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                 <div className="flex flex-col md:flex-row justify-between items-center pt-4 border-t border-slate-50 gap-4">
                   <div className="flex gap-4">
-                    {(searchTerm || userRoleFilter !== 'ALL' || userManagerFilter !== 'ALL' || userCityFilter || userStateFilter) && (
+                    {(searchTerm || userRoleFilter !== 'ALL' || userManagerFilter !== 'ALL' || userCityFilter || userStateFilter || showDeletionRequests) && (
                       <button
                         onClick={() => {
                           setSearchTerm('');
@@ -2102,6 +2174,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setUserManagerFilter('ALL');
                           setUserCityFilter('');
                           setUserStateFilter('');
+                          setShowDeletionRequests(false);
                         }}
                         className="flex items-center gap-2 px-6 py-3 bg-red-50 text-red-600 rounded-2xl font-black text-[10px] uppercase hover:bg-red-600 hover:text-white transition-all shadow-sm"
                       >
@@ -2109,7 +2182,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </button>
                     )}
                   </div>
-                  <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', rg: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }} className="w-full md:w-auto bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition-all active:scale-95"><PlusCircle size={20} /> Novo Usuário</button>
+                  <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }} className="w-full md:w-auto bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition-all active:scale-95"><PlusCircle size={20} /> Novo Usuário</button>
                 </div>
               </div>
 
@@ -2195,14 +2268,23 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">AÇÕES DE ACESSO</label>
                                 <button
                                   type="button"
-                                  onClick={() => {
+                                  onClick={async () => {
                                     if (window.confirm('Deseja resetar a senha deste usuário para Onbio123 e forçar a troca no próximo login?')) {
-                                      onUpdateUser(editingUser.id, {
-                                        password: 'Onbio123',
-                                        mustResetPassword: true
-                                      });
-                                      setSuccessMessage('Senha resetada para: Onbio123.');
-                                      setTimeout(() => setSuccessMessage(null), 5000);
+                                      try {
+                                        const { error } = await supabase.auth.admin.updateUserById(
+                                          editingUser.auth_id!,
+                                          { password: 'Onbio123', user_metadata: { must_reset_password: true } }
+                                        );
+                                        if (error) throw error;
+
+                                        await onUpdateUser(editingUser.id, {
+                                          mustResetPassword: true
+                                        });
+                                        setSuccessMessage('Senha resetada para: Onbio123.');
+                                        setTimeout(() => setSuccessMessage(null), 5000);
+                                      } catch (err: any) {
+                                        alert('Erro ao resetar senha: ' + err.message);
+                                      }
                                     }
                                   }}
                                   className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-orange-50 text-orange-600 rounded-2xl font-black uppercase hover:bg-orange-600 hover:text-white transition-all group"
@@ -2328,9 +2410,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const matchesManager = userManagerFilter === 'ALL' || u.managerId === userManagerFilter;
                         const matchesCity = !userCityFilter || u.address?.city?.toLowerCase().includes(userCityFilter.toLowerCase());
                         const matchesState = !userStateFilter || u.address?.state?.toUpperCase() === userStateFilter.toUpperCase();
+                        const matchesDeletion = !showDeletionRequests || !!u.deletedAt;
                         
-                        return matchesSearch && matchesRole && matchesManager && matchesCity && matchesState;
-                      }).sort((a, b) => a.name.localeCompare(b.name));
+                        return matchesSearch && matchesRole && matchesManager && matchesCity && matchesState && matchesDeletion;
+                      }).sort((a, b) => {
+                        if (showDeletionRequests) return new Date(b.deletedAt!).getTime() - new Date(a.deletedAt!).getTime();
+                        return a.name.localeCompare(b.name);
+                      });   
                       const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
                       const paginated = filtered.slice((usersPage - 1) * ITEMS_PER_PAGE, usersPage * ITEMS_PER_PAGE);
 
@@ -2339,7 +2425,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                           {paginated.map(u => (
                             <tr key={u.id} className="hover:bg-slate-50 transition-colors group">
                               <td className="px-8 py-5">
-                                <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{u.name}</p>
+                                <div className="flex items-center gap-3 mb-1">
+                                  <p className="font-black text-slate-900 leading-none group-hover:text-[#002b5c] transition-colors">{u.name}</p>
+                                  {u.deletedAt && (
+                                    <span className="bg-red-50 text-red-600 px-3 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border border-red-100 flex items-center gap-1 animate-pulse">
+                                      <Trash2 size={10} /> Exclusão Solicitada
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Documento: {maskValue(u.cpf)}</p>
                               </td>
                               <td className="px-8 py-5 font-medium text-slate-600">{u.email}</td>
@@ -3243,9 +3336,89 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Solicitações de Saque</h3>
                     <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Gestão de pagamentos aos parceiros</p>
                   </div>
-                  <div className="bg-emerald-50 text-emerald-600 px-6 py-2 rounded-xl font-black text-xs uppercase tracking-widest">
-                    {withdrawalRequests.filter(r => r.status === 'PENDING').length} Pendentes
+                  <div className="flex bg-emerald-50 p-2 rounded-2xl gap-2">
+                    <button
+                      onClick={() => setWithdrawalCycleFilter('ALL')}
+                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === 'ALL' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                    >
+                      Todos
+                    </button>
+                    <button
+                      onClick={() => setWithdrawalCycleFilter('15')}
+                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '15' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                    >
+                      Pgt. Dia 15
+                    </button>
+                    <button
+                      onClick={() => setWithdrawalCycleFilter('30')}
+                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '30' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                    >
+                      Pgt. Dia 30
+                    </button>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {/* Card Ciclo 15 */}
+                  {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '15') && (
+                    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-5 group hover:border-[#002b5c]/20 transition-all">
+                      <div className="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-[#002b5c] group-hover:scale-110 transition-transform">
+                        <Calendar size={28} />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Ciclo Dia 15</p>
+                        <p className="text-2xl font-black text-slate-900 italic">
+                          R$ {formatCurrency(withdrawalRequests.filter(r => {
+                            if (r.status !== 'PENDING') return false;
+                            const d = new Date(r.createdAt);
+                            const day = d.getDate();
+                            const start = rules.CYCLE_1_START || 29;
+                            const end = rules.CYCLE_1_END || 13;
+                            if (start > end) return (day >= start || day <= end);
+                            return (day >= start && day <= end);
+                          }).reduce((acc, r) => acc + r.amount, 0))}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Card Ciclo 30 */}
+                  {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '30') && (
+                    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-5 group hover:border-[#002b5c]/20 transition-all">
+                      <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
+                        <Calendar size={28} />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Ciclo Dia 30</p>
+                        <p className="text-2xl font-black text-slate-900 italic">
+                          R$ {formatCurrency(withdrawalRequests.filter(r => {
+                            if (r.status !== 'PENDING') return false;
+                            const d = new Date(r.createdAt);
+                            const day = d.getDate();
+                            const start = rules.CYCLE_2_START || 14;
+                            const end = rules.CYCLE_2_END || 28;
+                            if (start > end) return (day >= start || day <= end);
+                            return (day >= start && day <= end);
+                          }).reduce((acc, r) => acc + r.amount, 0))}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Card Total Geral Pendente */}
+                  {withdrawalCycleFilter === 'ALL' && (
+                    <div className="bg-[#002b5c] p-6 rounded-[2rem] shadow-xl shadow-blue-900/10 flex items-center gap-5 group">
+                      <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center text-white shrink-0">
+                        <DollarSign size={28} />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Total Geral Pendente</p>
+                        <p className="text-2xl font-black text-white italic">
+                          R$ {formatCurrency(withdrawalRequests.filter(r => r.status === 'PENDING').reduce((acc, r) => acc + r.amount, 0))}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
@@ -3264,7 +3437,25 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {withdrawalRequests.map(req => {
+                      {withdrawalRequests.filter(req => {
+                        if (withdrawalCycleFilter === 'ALL') return true;
+                        const date = new Date(req.createdAt);
+                        const day = date.getDate();
+
+                        if (withdrawalCycleFilter === '15') {
+                          const start = rules.CYCLE_1_START || 29;
+                          const end = rules.CYCLE_1_END || 13;
+                          if (start > end) return (day >= start || day <= end);
+                          return (day >= start && day <= end);
+                        }
+                        if (withdrawalCycleFilter === '30') {
+                          const start = rules.CYCLE_2_START || 14;
+                          const end = rules.CYCLE_2_END || 28;
+                          if (start > end) return (day >= start || day <= end);
+                          return (day >= start && day <= end);
+                        }
+                        return true;
+                      }).map(req => {
                         const user = users.find(u => u.id === req.userId);
                         return (
                           <tr key={req.id} className="hover:bg-slate-50 transition-colors">
@@ -3391,25 +3582,6 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <p className="text-[9px] text-slate-400 font-bold mt-1">Valor fixo de bônus</p>
                       </div>
                       <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Liberação (Dias)</label>
-                        <input
-                          type="number"
-                          value={tempRules.RELEASE_DAYS}
-                          onChange={e => setTempRules({ ...tempRules, RELEASE_DAYS: parseInt(e.target.value) || 0 })}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Pgt. Auto (Dias)</label>
-                        <input
-                          type="number"
-                          value={globalPaymentDays}
-                          onChange={e => onUpdateGlobalPaymentDays(parseInt(e.target.value) || 0)}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Processar saque automático</p>
-                      </div>
-                      <div className="col-span-1">
                         <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Saque Mínimo (R$)</label>
                         <input
                           type="text"
@@ -3443,6 +3615,84 @@ const AdminView: React.FC<AdminViewProps> = ({
                         />
                         <p className="text-[9px] text-slate-400 font-bold mt-1">Limite mensal para CPF sem nota fiscal</p>
                       </div>
+
+                      {/* Novos campos de Ciclo de Pagamento */}
+                      <div className="col-span-2 border-t border-slate-100 mt-4 pt-6 pb-2">
+                        <h4 className="text-[10px] font-black uppercase text-[#002b5c] italic tracking-widest flex items-center gap-2">
+                          <Calendar size={14} /> Ciclos e Datas de Pagamento
+                        </h4>
+                      </div>
+
+                      <div className="col-span-1 space-y-4">
+                        <div className="bg-blue-50/30 p-4 rounded-2xl border border-blue-100/50 space-y-4">
+                          <p className="text-[9px] font-black uppercase text-blue-600 tracking-widest">Ciclo 01 (Dezesseis/Dia 15)</p>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Inicia Dia</label>
+                              <input
+                                type="number"
+                                value={tempRules.CYCLE_1_START}
+                                onChange={e => setTempRules({ ...tempRules, CYCLE_1_START: parseInt(e.target.value) })}
+                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Termina Dia</label>
+                              <input
+                                type="number"
+                                value={tempRules.CYCLE_1_END}
+                                onChange={e => setTempRules({ ...tempRules, CYCLE_1_END: parseInt(e.target.value) })}
+                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Dia do Pagamento</label>
+                            <input
+                              type="number"
+                              value={tempRules.PAYMENT_DAY_1}
+                              onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_1: parseInt(e.target.value) })}
+                              className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="col-span-1 space-y-4">
+                        <div className="bg-emerald-50/30 p-4 rounded-2xl border border-emerald-100/50 space-y-4">
+                          <p className="text-[9px] font-black uppercase text-emerald-600 tracking-widest">Ciclo 02 (Trinta/Fim de Mês)</p>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Inicia Dia</label>
+                              <input
+                                type="number"
+                                value={tempRules.CYCLE_2_START}
+                                onChange={e => setTempRules({ ...tempRules, CYCLE_2_START: parseInt(e.target.value) })}
+                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Termina Dia</label>
+                              <input
+                                type="number"
+                                value={tempRules.CYCLE_2_END}
+                                onChange={e => setTempRules({ ...tempRules, CYCLE_2_END: parseInt(e.target.value) })}
+                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Dia do Pagamento (0=Último)</label>
+                            <input
+                              type="number"
+                              value={tempRules.PAYMENT_DAY_2}
+                              onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_2: parseInt(e.target.value) })}
+                              className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
                       <div className="col-span-2 pt-2">
                         <button
                           onClick={() => onUpdateRules(tempRules)}
@@ -3718,10 +3968,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <div className="pt-2">
                         {tempPayment.mercadopagoEnabled ? (
                           <button
-                            onClick={() => {
-                              onUpdatePaymentConfig(tempPayment);
-                              setSuccessMessage('Configurações salvas e ativadas!');
-                              setTimeout(() => setSuccessMessage(null), 5000);
+                            onClick={async () => {
+                              const success = await onUpdatePaymentConfig(tempPayment);
+                              if (success) {
+                                setSuccessMessage('Configurações salvas e ativadas!');
+                                setTimeout(() => setSuccessMessage(null), 5000);
+                              }
                             }}
                             className="w-full bg-[#009ee3] text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-md hover:brightness-110 active:scale-[0.98] transition-all"
                           >
@@ -3730,20 +3982,24 @@ const AdminView: React.FC<AdminViewProps> = ({
                         ) : (
                           <div className="flex gap-2">
                             <button
-                              onClick={() => {
-                                onUpdatePaymentConfig({ ...tempPayment, mercadopagoEnabled: true });
-                                setSuccessMessage('Mercado Pago ATIVADO!');
-                                setTimeout(() => setSuccessMessage(null), 5000);
+                              onClick={async () => {
+                                const success = await onUpdatePaymentConfig({ ...tempPayment, mercadopagoEnabled: true });
+                                if (success) {
+                                  setSuccessMessage('Mercado Pago ATIVADO!');
+                                  setTimeout(() => setSuccessMessage(null), 5000);
+                                }
                               }}
                               className="flex-1 bg-emerald-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-md hover:brightness-110 transition-all"
                             >
                               Ativar Mercado Pago
                             </button>
                             <button
-                              onClick={() => {
-                                onUpdatePaymentConfig(tempPayment);
-                                setSuccessMessage('Configurações salvas (Inativo).');
-                                setTimeout(() => setSuccessMessage(null), 5000);
+                              onClick={async () => {
+                                const success = await onUpdatePaymentConfig(tempPayment);
+                                if (success) {
+                                  setSuccessMessage('Configurações salvas (Inativo).');
+                                  setTimeout(() => setSuccessMessage(null), 5000);
+                                }
                               }}
                               className="px-4 py-3 text-slate-400 font-black text-[10px] uppercase tracking-widest hover:text-blue-600 transition-all border border-transparent hover:border-slate-200 rounded-xl"
                             >

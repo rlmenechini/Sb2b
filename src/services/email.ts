@@ -126,3 +126,25 @@ export const sendCommissionNotification = async (user: User, commission: any, or
     return null;
   }
 };
+
+export const sendWelcomeEmail = async (user: User) => {
+  console.log(`[Email Service] Enviando e-mail de boas-vindas para ${user.email}`);
+
+  try {
+    const { data: result, error } = await supabase.functions.invoke('send-notification', {
+      body: {
+        type: 'welcome_email',
+        data: {
+          userName: user.name,
+          userEmail: user.email
+        }
+      }
+    });
+
+    if (error) throw new Error(error.message);
+    return result;
+  } catch (error) {
+    console.error('[Email Service] Erro ao enviar e-mail de boas-vindas:', error);
+    return null;
+  }
+};

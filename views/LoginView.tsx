@@ -5,6 +5,7 @@ import { supabase } from '../src/lib/supabase';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 
 import { Alert } from '../components/Alert';
+import { sendWelcomeEmail } from '../src/services/email';
 
 interface LoginViewProps {
   forceReset?: boolean;
@@ -28,7 +29,6 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
 
   const [name, setName] = useState('');
   const [cpf, setCpf] = useState('');
-  const [rg, setRg] = useState('');
   const [gender, setGender] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [phone, setPhone] = useState('');
@@ -75,7 +75,6 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
       return v.slice(0, 18);
     }
   };
-  const maskRG = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})/, '$1-$2').slice(0, 12);
   const maskPhone = (v: string) => v.replace(/\D/g, '').replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 15);
   const maskCEP = (v: string) => v.replace(/\D/g, '').replace(/(\d{5})(\d)/, '$1-$2').slice(0, 9);
 
@@ -244,6 +243,29 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
 
     setIsLoading(true);
     try {
+      console.log('[Auth] Verificando se e-mail ou CPF já existem...');
+      // Verificar se e-mail ou CPF já existem na tabela pública
+      const cleanCpf = cpf.replace(/\D/g, '');
+      const { data: existingUser, error: checkError } = await supabase
+        .from('users')
+        .select('email, cpf')
+        .or(`email.eq.${email},cpf.eq.${cleanCpf}`)
+        .maybeSingle();
+
+      if (checkError) {
+        console.error('[Auth] Erro ao verificar duplicidade:', checkError);
+      }
+
+      if (existingUser) {
+        if (existingUser.email === email) {
+          setErrors({ email: 'Este e-mail já está cadastrado.' });
+        } else if (existingUser.cpf === cleanCpf) {
+          setErrors({ cpf: 'Este CPF já está cadastrado.' });
+        }
+        setIsLoading(false);
+        return;
+      }
+
       console.log('[Auth] Iniciando registro Supabase...');
       // 1. Criar Auth User
       const { data, error } = await supabase.auth.signUp({
@@ -253,7 +275,6 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
           data: {
             name,
             cpf: cpf.replace(/\D/g, ''),
-            rg: rg.replace(/\D/g, ''),
             gender,
             birth_date: birthDate,
             phone: phone.replace(/\D/g, ''),
@@ -281,7 +302,6 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
           role: UserRole.CUSTOMER,
           joinedAt: new Date().toISOString(),
           cpf: cpf.replace(/\D/g, ''),
-          rg: rg.replace(/\D/g, ''),
           gender,
           birthDate,
           phone: phone.replace(/\D/g, ''),
@@ -299,6 +319,14 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
           onRegister(newUser),
           new Promise((_, reject) => setTimeout(() => reject(new Error('Tempo esgotado ao salvar perfil.')), 15000))
         ]);
+        
+        // Enviar e-mail de boas-vindas
+        try {
+          await sendWelcomeEmail(newUser);
+        } catch (emailErr) {
+          console.error('[Auth] Erro ao enviar e-mail (não bloqueante):', emailErr);
+        }
+
         console.log('[Auth] onRegister finalizado com sucesso.');
       }
     } catch (error: any) {
@@ -493,7 +521,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                 </div>
 
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   <div className="relative">
                     {errors.cpf && <Tooltip message={errors.cpf} />}
                     <Fingerprint className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.cpf ? 'text-red-500' : 'text-slate-400'}`} size={18} />
@@ -504,17 +532,6 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                       value={cpf}
                       onChange={(e) => setCpf(maskCPF(e.target.value))}
                       className={`w-full border-2 rounded-2xl pl-12 pr-4 py-4 font-bold outline-none transition-all focus:ring-2 focus:ring-blue-500 focus:bg-white bg-slate-50 border-slate-50`}
-                    />
-                  </div>
-                  <div className="relative">
-                    <UserCheck className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                    <input
-                      required
-                      type="text"
-                      placeholder="RG"
-                      value={rg}
-                      onChange={(e) => setRg(maskRG(e.target.value))}
-                      className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
                     />
                   </div>
                 </div>

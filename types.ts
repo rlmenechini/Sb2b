@@ -144,7 +144,6 @@ export interface User {
   affiliateCode?: string;
   joinedAt: string;
   cpf?: string;
-  rg?: string;
   gender?: string;
   birthDate?: string;
   phone?: string;
@@ -230,6 +229,7 @@ export interface Order {
   customerName?: string;
   invoiceUrl?: string;
   installments?: number;
+  payment_data?: any;
 }
 
 export interface Coupon {
