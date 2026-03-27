@@ -391,7 +391,25 @@ const App: React.FC = () => {
 
       if (!isMountedRef.current) return;
 
-      if (productsRes.data) setProducts(productsRes.data.map((p: any) => ({ ...p, price: parseFloat(p.price), categoryId: p.category_id, subCategoryId: p.sub_category_id })));
+      if (productsRes.data) {
+        setProducts(productsRes.data.map((p: any) => ({ 
+          ...p, 
+          price: parseFloat(p.price), 
+          categoryId: p.category_id, 
+          subCategoryId: p.sub_category_id,
+          variationSkus: p.variation_skus,
+          variationDimensions: p.variation_dimensions,
+          sizePrices: p.size_prices,
+          usageInstructions: p.usage_instructions,
+          importantInfo: p.important_info,
+          includedItems: p.included_items,
+          cstCsosn: p.cst_csosn,
+          weight: p.weight ? parseFloat(p.weight) : undefined,
+          width: p.width ? parseFloat(p.width) : undefined,
+          height: p.height ? parseFloat(p.height) : undefined,
+          length: p.length ? parseFloat(p.length) : undefined,
+        })));
+      }
       if (categoriesRes.data) setCategories(categoriesRes.data.map((c: any) => ({ ...c, iconName: c.icon_name, subCategories: c.sub_categories, affiliateDiscountPercentage: parseFloat(c.affiliate_discount_percentage || 0) })));
       
       if (customizationRes.data) {
@@ -501,10 +519,9 @@ const App: React.FC = () => {
           );
 
           if (userInMemory) {
-            console.log('[Auth] Perfil encontrado em MEMÓRIA (Fast Path):', userInMemory.role);
+            console.log('[Auth] Perfil encontrado em MEMÓRIA (Cache):', userInMemory.role);
             setCurrentUser(userInMemory);
-            setIsLoadingAuth(false);
-            return; // Sucesso instantâneo
+            // Don't return here! We must continue to verify must_reset_password from the DB.
           }
 
           // --- PASSO 2: QUERY DB (PRIMARY) ---
@@ -519,7 +536,15 @@ const App: React.FC = () => {
 
           if (dbUser) {
             console.log('[Auth] Perfil carregado do DB via auth_id:', dbUser.role);
-            setCurrentUser(formatUserData(dbUser));
+            const formattedUser = formatUserData(dbUser);
+            setCurrentUser(formattedUser);
+            
+            // Check for mandatory password reset
+            if (formattedUser.mustResetPassword) {
+              console.log('[Auth] Usuário logado via DB deve resetar senha.');
+              setForcePasswordReset(true);
+              setView('login');
+            }
           } else if (fetchError) {
             console.error('[Auth] Erro ao buscar perfil por auth_id:', fetchError);
             // --- PASSO 3: FALLBACK (DIRECT EMAIL) ---
@@ -533,7 +558,15 @@ const App: React.FC = () => {
 
             if (emailUser) {
               console.log('[Auth] Perfil encontrado via Email Fallback.');
-              setCurrentUser(formatUserData(emailUser));
+              const formattedUser = formatUserData(emailUser);
+              setCurrentUser(formattedUser);
+              
+              // Check for mandatory password reset
+              if (formattedUser.mustResetPassword) {
+                console.log('[Auth] Usuário logado via fallback deve resetar senha.');
+                setForcePasswordReset(true);
+                setView('login');
+              }
             } else {
               console.error('[Auth] Nenhum perfil encontrado (auth_id ou email).');
             }
@@ -616,6 +649,15 @@ const App: React.FC = () => {
 
     // Se for Admin, ele tem acesso a tudo, então não precisa de restrição no 'dashboard' ou 'customer-dashboard'
   }, [currentUser?.role, view, isLoadingAuth]);
+
+  // GUARDA DE SEGURANÇA: Bloqueio Total para Reset de Senha Obrigatório
+  useEffect(() => {
+    if (!isLoadingAuth && currentUser?.mustResetPassword && view !== 'login') {
+      console.log('[Security] Redirecionamento forçado para reset de senha. View atual:', view);
+      setForcePasswordReset(true);
+      setView('login');
+    }
+  }, [currentUser, view, isLoadingAuth]);
 
   // Persistir carrinho sempre que mudar
   useEffect(() => {
@@ -1698,9 +1740,12 @@ const App: React.FC = () => {
 
   const handlePlaceOrder = async (order: Order, options?: { silent?: boolean }) => {
     const finalAffiliateId = activeAffiliate?.id || localStorage.getItem('onbio_active_affiliate_id') || undefined;
+    const finalManagerId = activeAffiliate?.managerId || undefined;
+    
     const orderWithAffiliate = {
       ...order,
       affiliateId: finalAffiliateId,
+      managerId: finalManagerId,
       customerId: currentUser?.id || null,
       status: order.status || OrderStatus.PENDING,
       commissionCalculated: false
@@ -2221,6 +2266,14 @@ const App: React.FC = () => {
 
     setCurrentUser(u);
     localStorage.setItem('onbio_user_session', JSON.stringify({ id: u.id, role: u.role }));
+
+    // Se o usuário ainda precisa de reset (ex: admin mudou senha mas marcou flag), mantemos no login
+    if (u.mustResetPassword) {
+      console.log('[Auth] Usuário logado ainda precisa de reset. Mantendo na LoginView.');
+      setForcePasswordReset(true);
+      setView('login');
+      return;
+    }
 
     const targetView = u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'store' : 'dashboard');
     console.log('[Auth] Redirecionamento final após login:', targetView);

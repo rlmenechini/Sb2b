@@ -57,6 +57,25 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [cepError, setCepError] = useState(false);
 
+  // --- RESTORE PENDING USER ON REFRESH ---
+  React.useEffect(() => {
+    const restoreSession = async () => {
+      if (forceReset && !pendingUser) {
+        console.log('[LoginView] Restaurando contexto de reset após refresh...');
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser?.email) {
+          const profile = await onLookupUser(authUser.email);
+          if (profile) {
+            console.log('[LoginView] Perfil restaurado:', profile.email);
+            setPendingUser(profile);
+            setIsResetting(true);
+          }
+        }
+      }
+    };
+    restoreSession();
+  }, [forceReset, pendingUser, onLookupUser]);
+
   // --- MÁSCARAS ---
   const maskCPF = (v: string) => {
     v = v.replace(/\D/g, "");

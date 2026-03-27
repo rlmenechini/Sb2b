@@ -2312,6 +2312,27 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   className={`bg-white border border-blue-200 px-4 py-3 rounded-xl font-black uppercase ${editingUser?.affiliateCode ? 'opacity-50 cursor-not-allowed bg-slate-100' : ''}`}
                                 />
                               </div>
+                              {userForm.role === UserRole.AFFILIATE && (
+                                <div className="grid grid-cols-1 gap-2">
+                                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">GESTOR (RESPONSÁVEL DE REDE)</label>
+                                  <div className="relative">
+                                    <select
+                                      value={userForm.managerId || ''}
+                                      onChange={e => setUserForm({ ...userForm, managerId: e.target.value })}
+                                      className="w-full bg-white border border-blue-200 px-4 py-3 rounded-xl font-bold appearance-none cursor-pointer focus:outline-none focus:border-[#002b5c] transition-all"
+                                    >
+                                      <option value="">Sem gestor vinculado</option>
+                                      {users
+                                        .filter(u => u.role === UserRole.MANAGER && u.id !== editingUser?.id)
+                                        .sort((a, b) => a.name.localeCompare(b.name))
+                                        .map(m => (
+                                          <option key={m.id} value={m.id}>{m.name}</option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
