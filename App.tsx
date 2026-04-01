@@ -113,6 +113,7 @@ const App: React.FC = () => {
     TYPE: 'PERCENT' as 'PERCENT' | 'FIXED',
     AFFILIATE_FIXED_PERCENTAGE: 0.10,
     MANAGER_BASE_PERCENTAGE: 0.02,
+    PLATFORM_COMMISSION_PERCENTAGE: 0.03,
     RELEASE_DAYS: 7,
     MIN_WITHDRAWAL_AMOUNT: 100.00,
     WITHDRAWAL_LIMIT: 3000.00,
@@ -165,6 +166,9 @@ const App: React.FC = () => {
   };
 
   const isMountedRef = useRef(true);
+  // Ref para bloquear o guard de segurança e handleUserLoad durante o fluxo de reset de senha,
+  // evitando a race condition entre supabase.auth.updateUser e a releitura do DB.
+  const isResettingPasswordRef = useRef(false);
   useEffect(() => {
     isMountedRef.current = true;
     return () => { isMountedRef.current = false; };
@@ -281,6 +285,7 @@ const App: React.FC = () => {
           })),
           total: parseFloat(o.total),
           shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : undefined,
+          platform_commission: o.platform_commission !== null ? parseFloat(o.platform_commission) : undefined,
           discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
           couponCode: o.coupon_code,
           status: o.status,
@@ -395,11 +400,14 @@ const App: React.FC = () => {
         setProducts(productsRes.data.map((p: any) => ({ 
           ...p, 
           price: parseFloat(p.price), 
+          discountPrice: p.discount_price ? parseFloat(p.discount_price) : undefined,
+          originalPrice: p.original_price ? parseFloat(p.original_price) : undefined,
           categoryId: p.category_id, 
           subCategoryId: p.sub_category_id,
           variationSkus: p.variation_skus,
           variationDimensions: p.variation_dimensions,
           sizePrices: p.size_prices,
+          originalSizePrices: p.original_size_prices,
           usageInstructions: p.usage_instructions,
           importantInfo: p.important_info,
           includedItems: p.included_items,
@@ -410,7 +418,18 @@ const App: React.FC = () => {
           length: p.length ? parseFloat(p.length) : undefined,
         })));
       }
-      if (categoriesRes.data) setCategories(categoriesRes.data.map((c: any) => ({ ...c, iconName: c.icon_name, subCategories: c.sub_categories, affiliateDiscountPercentage: parseFloat(c.affiliate_discount_percentage || 0) })));
+      if (categoriesRes.data) {
+        const sortedCategories = categoriesRes.data.map((c: any) => ({ 
+          ...c, 
+          iconName: c.icon_name, 
+          subCategories: c.sub_categories, 
+          affiliateDiscountPercentage: parseFloat(c.affiliate_discount_percentage || 0),
+          isFeatured: c.is_featured,
+          featuredOrder: c.featured_order !== undefined ? parseInt(c.featured_order) : 0
+        })).sort((a: any, b: any) => (a.featuredOrder || 0) - (b.featuredOrder || 0));
+        
+        setCategories(sortedCategories);
+      }
       
       if (customizationRes.data) {
         setCustomization({
@@ -587,6 +606,11 @@ const App: React.FC = () => {
       console.log('[Auth] Event change:', event, session?.user?.email);
 
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
+        // Bloquear recarga do usuário durante o fluxo de reset de senha para evitar race condition
+        if (isResettingPasswordRef.current) {
+          console.log('[Auth] Ignorando handleUserLoad durante reset de senha.');
+          return;
+        }
         // Only trigger if we aren't already loading or if the user changed
         handleUserLoad(session);
         // FORCE RELOAD DATA (especially protected configs like Bling)
@@ -652,6 +676,8 @@ const App: React.FC = () => {
 
   // GUARDA DE SEGURANÇA: Bloqueio Total para Reset de Senha Obrigatório
   useEffect(() => {
+    // Não redirecionar durante o fluxo ativo de reset de senha (evita race condition)
+    if (isResettingPasswordRef.current) return;
     if (!isLoadingAuth && currentUser?.mustResetPassword && view !== 'login') {
       console.log('[Security] Redirecionamento forçado para reset de senha. View atual:', view);
       setForcePasswordReset(true);
@@ -849,6 +875,7 @@ const App: React.FC = () => {
               })),
               total: parseFloat(o.total),
               shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : undefined,
+              platform_commission: o.platform_commission !== null ? parseFloat(o.platform_commission) : undefined,
               discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
               couponCode: o.coupon_code,
               status: o.status,
@@ -2236,6 +2263,9 @@ const App: React.FC = () => {
 
   const handleLoginProcess = async (u: User) => {
     console.log('[Auth] Recibo do LoginView:', u.email, 'Role:', u.role);
+    
+    // Garantia de destravamento: se o usuário logou, ele já não está mais no fluxo ativo de reset
+    isResettingPasswordRef.current = false;
 
     if (u.deletedAt) {
       alert("Esta conta foi desativada ou solicitou exclusão. Caso deseje reativá-la, entre em contato com o suporte.");
@@ -2356,7 +2386,9 @@ const App: React.FC = () => {
         name: c.name,
         description: c.description,
         icon_name: c.iconName,
-        affiliate_discount_percentage: c.affiliateDiscountPercentage
+        affiliate_discount_percentage: c.affiliateDiscountPercentage,
+        is_featured: c.isFeatured,
+        featured_order: c.featuredOrder || 0
       }));
 
       const { error } = await supabase.from('categories').upsert(payload);
@@ -2693,6 +2725,8 @@ const App: React.FC = () => {
         name: product.name,
         description: product.description,
         price: product.price,
+        discount_price: product.discountPrice,
+        original_price: product.originalPrice,
         images: product.images,
         category_id: product.categoryId,
         sub_category_id: product.subCategoryId,
@@ -2701,6 +2735,7 @@ const App: React.FC = () => {
         variations: product.variations,
         sizes: product.sizes,
         size_prices: product.sizePrices,
+        original_size_prices: product.originalSizePrices,
         weight: product.weight,
         width: product.width,
         height: product.height,
@@ -2737,6 +2772,8 @@ const App: React.FC = () => {
         name: updatedProduct.name,
         description: updatedProduct.description,
         price: updatedProduct.price,
+        discount_price: updatedProduct.discountPrice,
+        original_price: updatedProduct.originalPrice,
         images: updatedProduct.images,
         category_id: updatedProduct.categoryId,
         sub_category_id: updatedProduct.subCategoryId,
@@ -2745,6 +2782,7 @@ const App: React.FC = () => {
         variations: updatedProduct.variations,
         sizes: updatedProduct.sizes,
         size_prices: updatedProduct.sizePrices,
+        original_size_prices: updatedProduct.originalSizePrices,
         weight: updatedProduct.weight,
         width: updatedProduct.width,
         height: updatedProduct.height,
@@ -2929,6 +2967,7 @@ const App: React.FC = () => {
           })),
           total: parseFloat(o.total),
           shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : undefined,
+          platform_commission: o.platform_commission !== null ? parseFloat(o.platform_commission) : undefined,
           discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
           couponCode: o.coupon_code,
           status: o.status,
@@ -3052,7 +3091,11 @@ const App: React.FC = () => {
           {view === 'login' && (
             <LoginView
               forceReset={forcePasswordReset}
-              onResetComplete={() => setForcePasswordReset(false)}
+              onResetStart={() => { isResettingPasswordRef.current = true; }}
+              onResetComplete={() => {
+                isResettingPasswordRef.current = false;
+                setForcePasswordReset(false);
+              }}
               onLogin={handleLoginProcess}
               onLookupUser={async (email) => {
                 console.log('[Auth] onLookupUser executando para:', email);

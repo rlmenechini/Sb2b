@@ -74,6 +74,8 @@ export interface Category {
   description?: string;
   subCategories?: SubCategory[];
   affiliateDiscountPercentage?: number;
+  isFeatured?: boolean;
+  featuredOrder?: number;
 }
 
 export interface Product {
@@ -230,6 +232,7 @@ export interface Order {
   invoiceUrl?: string;
   installments?: number;
   payment_data?: any;
+  platform_commission?: number;
 }
 
 export interface Coupon {

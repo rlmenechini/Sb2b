@@ -10,7 +10,7 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle, AlertCircle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -107,6 +107,8 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryDesc, setNewCategoryDesc] = useState('');
   const [newCategoryDiscount, setNewCategoryDiscount] = useState('0');
+  const [newCategoryOrder, setNewCategoryOrder] = useState('0');
+  const [newCategoryIsFeatured, setNewCategoryIsFeatured] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
   // Estados para Produtos
@@ -202,6 +204,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [tempRules, setTempRules] = useState(rules);
   const [affiliateRateStr, setAffiliateRateStr] = useState((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
   const [managerRateStr, setManagerRateStr] = useState((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+  const [platformRateStr, setPlatformRateStr] = useState(((rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03) * 100).toString().replace('.', ','));
   const [minWithdrawalStr, setMinWithdrawalStr] = useState(
     (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
   );
@@ -214,6 +217,7 @@ const AdminView: React.FC<AdminViewProps> = ({
     setTempRules(rules);
     setAffiliateRateStr((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
     setManagerRateStr((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+    setPlatformRateStr(((rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03) * 100).toString().replace('.', ','));
     setMinWithdrawalStr(
       (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
     );
@@ -344,9 +348,13 @@ const AdminView: React.FC<AdminViewProps> = ({
       return;
     }
 
-    const admin = users.find(u => u.role === UserRole.ADMIN);
+    let admin = users.find(u => u.email === 'contato@onbio.eco.br');
     if (!admin || !admin.address) {
-      alert("Configure o endereço do Administrador para ser usado como Remetente.");
+      admin = users.find(u => u.role === UserRole.ADMIN && u.address);
+    }
+
+    if (!admin || !admin.address) {
+      alert("Configure o endereço do usuário contato@onbio.eco.br ou de um Administrador para ser usado como Remetente.");
       return;
     }
 
@@ -414,8 +422,19 @@ const AdminView: React.FC<AdminViewProps> = ({
             catalogUnitPrice = Number(item.price) || 1;
           }
 
+          // SKU LOGIC: Pick variation SKU or main product SKU
+          let itemSKU = product.sku || '';
+          if (item.selectedSize && product.variationSkus) {
+            const foundSkuKey = Object.keys(product.variationSkus).find(k => k.toLowerCase() === (item.selectedSize || '').toLowerCase());
+            if (foundSkuKey && product.variationSkus[foundSkuKey]) {
+              itemSKU = product.variationSkus[foundSkuKey];
+            }
+          }
+
+          const displayName = itemSKU ? `${product.name} [SKU: ${itemSKU}]` : product.name;
+
           return {
-            name: product.name,
+            name: displayName,
             quantity: Number(item.quantity) || 1,
             unitary_value: Number(catalogUnitPrice.toFixed(2)),
             weight: Math.max(0.1, Number(vDim?.weight || product.weight || 0.1)),
@@ -455,7 +474,7 @@ const AdminView: React.FC<AdminViewProps> = ({
           district: admin.address.neighborhood || 'Centro',
           city: admin.address.city,
           state_abbr: (admin.address.state || 'SP').substring(0, 2).toUpperCase(),
-          postal_code: (logisticsConfig.originZipCode || admin.address.zipCode || '').replace(/\D/g, '')
+          postal_code: (admin.address.zipCode || logisticsConfig.originZipCode || '').replace(/\D/g, '')
         },
         to: {
           name: customer?.name || 'Cliente Final',
@@ -659,7 +678,9 @@ const AdminView: React.FC<AdminViewProps> = ({
       name: newCategoryName,
       description: newCategoryDesc,
       iconName: 'Droplets',
-      affiliateDiscountPercentage: discount
+      affiliateDiscountPercentage: discount,
+      isFeatured: newCategoryIsFeatured,
+      featuredOrder: parseInt(newCategoryOrder) || 0
     };
 
     if (editingCategory) {
@@ -671,6 +692,8 @@ const AdminView: React.FC<AdminViewProps> = ({
     setNewCategoryName('');
     setNewCategoryDesc('');
     setNewCategoryDiscount('0');
+    setNewCategoryOrder('0');
+    setNewCategoryIsFeatured(false);
     setEditingCategory(null);
     alert(editingCategory ? 'Categoria atualizada!' : 'Categoria adicionada com sucesso!');
   };
@@ -1277,12 +1300,34 @@ const AdminView: React.FC<AdminViewProps> = ({
   };
 
   const filteredTotalSales = useMemo(() => filteredOrders.reduce((acc, o) => acc + o.total, 0), [filteredOrders]);
+  const filteredTotalShipping = useMemo(() => filteredOrders.reduce((acc, o) => acc + (o.shippingCost || 0), 0), [filteredOrders]);
+  const filteredTotalNet = useMemo(() => filteredOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0), [filteredOrders]);
+  const filteredTotalPlatform = useMemo(() => filteredOrders.reduce((acc, o) => acc + (o.platform_commission || 0), 0), [filteredOrders]);
+
   const filteredTotalCommissions = useMemo(() => {
     const orderIds = new Set(filteredOrders.map(o => o.id));
     return commissions
       .filter(c => orderIds.has(c.orderId))
       .reduce((acc, c) => acc + c.amount, 0);
   }, [filteredOrders, commissions]);
+
+  const filteredUsers = useMemo(() => {
+    return users.filter(u => {
+      const matchesSearch = (u.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (u.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (u.cpf || '').toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesRole = userRoleFilter === 'ALL' || u.role === userRoleFilter;
+      const matchesManager = userManagerFilter === 'ALL' || u.managerId === userManagerFilter;
+      const matchesCity = !userCityFilter || (u.address?.city || '').toLowerCase().includes(userCityFilter.toLowerCase());
+      const matchesState = !userStateFilter || (u.address?.state || '').toUpperCase() === userStateFilter.toUpperCase();
+      const matchesDeletion = !showDeletionRequests || !!u.deletedAt;
+      
+      return matchesSearch && matchesRole && matchesManager && matchesCity && matchesState && matchesDeletion;
+    }).sort((a, b) => {
+      if (showDeletionRequests) return new Date(b.deletedAt!).getTime() - new Date(a.deletedAt!).getTime();
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }, [users, searchTerm, userRoleFilter, userManagerFilter, userCityFilter, userStateFilter, showDeletionRequests]);
 
   const SidebarItem = ({ id, label, badge, icon }: { id: typeof activeTab, label: string, badge?: number, icon?: React.ReactNode }) => (
     <button
@@ -1430,49 +1475,80 @@ const AdminView: React.FC<AdminViewProps> = ({
           {activeTab === 'orders' && (
             <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
               {/* Cards de KPI Filtrados */}
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all flex-1 min-w-[240px]">
-                  <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <TrendingUp size={24} />
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                <div className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-3 xl:gap-2 2xl:gap-4 group hover:border-[#002b5c]/20 transition-all">
+                  <div className="w-10 h-10 xl:w-9 xl:h-9 2xl:w-12 2xl:h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <TrendingUp size={20} className="xl:w-4 xl:h-4 2xl:w-6 2xl:h-6" />
                   </div>
-                  <div>
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Faturamento (Filtrado)</p>
-                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(filteredTotalSales)}</p>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total Bruto</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-slate-900 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalSales)}</p>
                   </div>
                 </div>
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-green-100 transition-all flex-1 min-w-[240px]">
-                  <div className="w-12 h-12 bg-green-50 text-green-600 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <DollarSign size={24} />
+
+                <div className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-3 xl:gap-2 2xl:gap-4 group hover:border-indigo-100 transition-all">
+                  <div className="w-10 h-10 xl:w-9 xl:h-9 2xl:w-12 2xl:h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <Zap size={20} className="xl:w-4 xl:h-4 2xl:w-6 2xl:h-6" />
                   </div>
-                  <div>
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Total Comissões (Filtrado)</p>
-                    <p className="text-xl font-black text-green-600 tracking-tighter leading-none">R$ {formatCurrency(filteredTotalCommissions)}</p>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Liquido s/Frete</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-indigo-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalNet)}</p>
+                  </div>
+                </div>
+
+                <div className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-3 xl:gap-2 2xl:gap-4 group hover:border-slate-100 transition-all">
+                  <div className="w-10 h-10 xl:w-9 xl:h-9 2xl:w-12 2xl:h-12 bg-slate-50 text-slate-500 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <Truck size={20} className="xl:w-4 xl:h-4 2xl:w-6 2xl:h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total do frete</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-slate-500 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalShipping)}</p>
+                  </div>
+                </div>
+
+                <div className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-3 xl:gap-2 2xl:gap-4 group hover:border-green-100 transition-all">
+                  <div className="w-10 h-10 xl:w-9 xl:h-9 2xl:w-12 2xl:h-12 bg-green-50 text-green-600 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <DollarSign size={20} className="xl:w-4 xl:h-4 2xl:w-6 2xl:h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Comissões</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-green-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalCommissions)}</p>
+                  </div>
+                </div>
+
+                <div className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-3 xl:gap-2 2xl:gap-4 group hover:border-amber-100 transition-all">
+                  <div className="w-10 h-10 xl:w-9 xl:h-9 2xl:w-12 2xl:h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <Zap size={20} className="xl:w-4 xl:h-4 2xl:w-6 2xl:h-6" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total da Plataforma</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-amber-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalPlatform)}</p>
                   </div>
                 </div>
               </div>
-              <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-8">
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Pesquisar Pedido</label>
+              <div className="bg-white p-4 rounded-[1.5rem] border border-slate-100 shadow-sm space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Pesquisar Pedido</label>
                     <div className="relative">
-                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                       <input
                         type="text"
                         placeholder="Busque por ID ou nome do cliente..."
                         value={orderSearchTerm}
                         onChange={e => setOrderSearchTerm(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                        className="w-full bg-slate-50 border border-slate-100 pl-10 pr-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Status do Pedido</label>
+                  <div className="space-y-1.5">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Status do Pedido</label>
                     <div className="relative">
                       <select
                         value={orderStatusFilter}
                         onChange={e => setOrderStatusFilter(e.target.value as any)}
-                        className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                        className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
                       >
                         <option value="ALL">Todos os Status</option>
                         {Object.values(OrderStatus)
@@ -1486,28 +1562,28 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </option>
                           ))}
                       </select>
-                      <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
+                      <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
                     </div>
                   </div>
 
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Mês</label>
+                  <div className="space-y-1.5">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Mês</label>
                     <div className="relative">
-                       <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                       <input type="month" value={orderMonthFilter} onChange={e => setOrderMonthFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-100 pl-12 pr-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                       <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
+                       <input type="month" value={orderMonthFilter} onChange={e => setOrderMonthFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-100 pl-10 pr-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-col md:flex-row gap-6 items-end pt-4 border-t border-slate-50">
-                  <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-3">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Início</label>
-                      <input type="date" value={orderDateStart} onChange={e => setOrderDateStart(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                <div className="flex flex-col md:flex-row gap-3 items-end pt-3 border-t border-slate-50">
+                  <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Início</label>
+                      <input type="date" value={orderDateStart} onChange={e => setOrderDateStart(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                     </div>
-                    <div className="space-y-3">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Fim</label>
-                      <input type="date" value={orderDateEnd} onChange={e => setOrderDateEnd(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                    <div className="space-y-1.5">
+                      <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Fim</label>
+                      <input type="date" value={orderDateEnd} onChange={e => setOrderDateEnd(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                     </div>
                   </div>
 
@@ -1520,10 +1596,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                         setOrderDateEnd('');
                         setOrderMonthFilter('');
                       }}
-                      className="p-4 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all border border-transparent hover:border-red-100 group mb-0.5"
+                      className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all border border-transparent hover:border-red-100 group mb-0.5"
                       title="Limpar Filtros"
                     >
-                      <X size={20} className="group-hover:rotate-90 transition-transform" />
+                      <X size={18} className="group-hover:rotate-90 transition-transform" />
                     </button>
                   )}
                 </div>
@@ -2049,11 +2125,11 @@ const AdminView: React.FC<AdminViewProps> = ({
               {/* User Role Stats Cards */}
               <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
                 {[
-                  { label: 'Total', count: users.length, icon: <Users size={20} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-                  { label: 'Admins', count: users.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={20} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
-                  { label: 'Gestores', count: users.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={20} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
-                  { label: 'Afiliados', count: users.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={20} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
-                  { label: 'Clientes', count: users.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={20} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
+                  { label: 'Total', count: filteredUsers.length, icon: <Users size={20} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
+                  { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={20} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
+                  { label: 'Gestores', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={20} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+                  { label: 'Afiliados', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={20} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
+                  { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={20} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
                 ].map((stat, i) => (
                   <button
                     key={i}
@@ -2086,7 +2162,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                     <div>
                       <p className="text-[10px] font-black uppercase text-red-400 tracking-widest leading-none mb-1">Ped. Exclusão</p>
-                      <p className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">{users.filter(u => u.deletedAt).length}</p>
+                      <p className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">{filteredUsers.filter(u => u.deletedAt).length}</p>
                     </div>
                     {showDeletionRequests && (
                       <div className="absolute top-4 right-4 text-red-500">
@@ -2418,82 +2494,82 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <th className="px-8 py-5">Usuário / Documento</th>
                       <th className="px-8 py-5">E-mail de Acesso</th>
                       <th className="px-8 py-5 text-center">Função</th>
+                      <th className="px-8 py-5 text-center">Registro</th>
+                      <th className="px-8 py-5">Gestor</th>
                       <th className="px-8 py-5 text-right">Ação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
-                      const filtered = users.filter(u => {
-                        const matchesSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          u.cpf?.toLowerCase().includes(searchTerm.toLowerCase());
-                        const matchesRole = userRoleFilter === 'ALL' || u.role === userRoleFilter;
-                        const matchesManager = userManagerFilter === 'ALL' || u.managerId === userManagerFilter;
-                        const matchesCity = !userCityFilter || u.address?.city?.toLowerCase().includes(userCityFilter.toLowerCase());
-                        const matchesState = !userStateFilter || u.address?.state?.toUpperCase() === userStateFilter.toUpperCase();
-                        const matchesDeletion = !showDeletionRequests || !!u.deletedAt;
-                        
-                        return matchesSearch && matchesRole && matchesManager && matchesCity && matchesState && matchesDeletion;
-                      }).sort((a, b) => {
-                        if (showDeletionRequests) return new Date(b.deletedAt!).getTime() - new Date(a.deletedAt!).getTime();
-                        return a.name.localeCompare(b.name);
-                      });   
-                      const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
-                      const paginated = filtered.slice((usersPage - 1) * ITEMS_PER_PAGE, usersPage * ITEMS_PER_PAGE);
+                      const totalPages = Math.ceil(filteredUsers.length / ITEMS_PER_PAGE);
+                      const paginated = filteredUsers.slice((usersPage - 1) * ITEMS_PER_PAGE, usersPage * ITEMS_PER_PAGE);
 
                       return (
                         <>
-                          {paginated.map(u => (
-                            <tr key={u.id} className="hover:bg-slate-50 transition-colors group">
-                              <td className="px-8 py-5">
-                                <div className="flex items-center gap-3 mb-1">
-                                  <p className="font-black text-slate-900 leading-none group-hover:text-[#002b5c] transition-colors">{u.name}</p>
-                                  {u.deletedAt && (
-                                    <span className="bg-red-50 text-red-600 px-3 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border border-red-100 flex items-center gap-1 animate-pulse">
-                                      <Trash2 size={10} /> Exclusão Solicitada
-                                    </span>
+                          {paginated.map(u => {
+                            const manager = users.find(m => m.id === u.managerId);
+                            return (
+                              <tr key={u.id} className="hover:bg-slate-50 transition-colors group">
+                                <td className="px-8 py-5">
+                                  <div className="flex items-center gap-3 mb-1">
+                                    <p className="font-black text-slate-900 leading-none group-hover:text-[#002b5c] transition-colors">{u.name}</p>
+                                    {u.deletedAt && (
+                                      <span className="bg-red-50 text-red-600 px-3 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border border-red-100 flex items-center gap-1 animate-pulse">
+                                        <Trash2 size={10} /> Exclusão Solicitada
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Documento: {maskValue(u.cpf)}</p>
+                                </td>
+                                <td className="px-8 py-5 font-medium text-slate-600">{u.email}</td>
+                                <td className="px-8 py-5 text-center">
+                                  <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
+                                    u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
+                                      u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
+                                        'bg-slate-50 text-slate-500 border border-slate-200'
+                                    }`}>
+                                    {u.role === UserRole.ADMIN ? 'Administrador' :
+                                      u.role === UserRole.MANAGER ? 'Gestor' :
+                                        u.role === UserRole.AFFILIATE ? 'Afiliado' :
+                                          'Cliente'}
+                                  </span>
+                                </td>
+                                <td className="px-8 py-5 text-center">
+                                  <p className="text-[10px] font-bold text-slate-700">{u.joinedAt ? new Date(u.joinedAt).toLocaleDateString('pt-BR') : '---'}</p>
+                                </td>
+                                <td className="px-8 py-5">
+                                  {manager ? (
+                                    <p className="text-[10px] font-black text-indigo-600 uppercase tracking-tighter truncate max-w-[120px]">{manager.name}</p>
+                                  ) : (
+                                    <p className="text-[10px] text-slate-300 italic uppercase">Sem gestor</p>
                                   )}
-                                </div>
-                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Documento: {maskValue(u.cpf)}</p>
-                              </td>
-                              <td className="px-8 py-5 font-medium text-slate-600">{u.email}</td>
-                              <td className="px-8 py-5 text-center">
-                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
-                                  u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
-                                    u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
-                                      'bg-slate-50 text-slate-500 border border-slate-200'
-                                  }`}>
-                                  {u.role === UserRole.ADMIN ? 'Administrador' :
-                                    u.role === UserRole.MANAGER ? 'Gestor' :
-                                      u.role === UserRole.AFFILIATE ? 'Afiliado' :
-                                        'Cliente'}
-                                </span>
-                              </td>
-                              <td className="px-8 py-5 text-right">
-                                <div className="flex justify-end gap-2">
-                                  <button
-                                    onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
-                                    className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
-                                    title="Editar Usuário"
-                                  >
-                                    <Edit size={20} />
-                                  </button>
-                                  {onDeleteUser && (
+                                </td>
+                                <td className="px-8 py-5 text-right">
+                                  <div className="flex justify-end gap-2">
                                     <button
-                                      onClick={() => onDeleteUser(u.id)}
-                                      className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
-                                      title="Excluir do Sistema"
+                                      onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
+                                      className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
+                                      title="Editar Usuário"
                                     >
-                                      <Trash2 size={20} />
+                                      <Edit size={20} />
                                     </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                                    {onDeleteUser && (
+                                      <button
+                                        onClick={() => onDeleteUser(u.id)}
+                                        className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                                        title="Excluir do Sistema"
+                                      >
+                                        <Trash2 size={20} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                           {totalPages > 1 && (
                             <tr>
-                              <td colSpan={4} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                              <td colSpan={6} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
                                 <div className="flex items-center justify-between">
                                   <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {usersPage} de {totalPages}</p>
                                   <div className="flex gap-2">
@@ -2962,9 +3038,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Nome</label>
                     <input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none" />
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-3 gap-4">
                     <div className="col-span-1">
-                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Desconto Afiliado (%)</label>
+                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Desconto (%)</label>
                       <input
                         type="text"
                         value={newCategoryDiscount}
@@ -2972,6 +3048,30 @@ const AdminView: React.FC<AdminViewProps> = ({
                         placeholder="0"
                         className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none"
                       />
+                    </div>
+                    <div className="col-span-1">
+                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Ordem Home</label>
+                      <input
+                        type="number"
+                        value={newCategoryOrder}
+                        onChange={e => setNewCategoryOrder(e.target.value)}
+                        placeholder="0"
+                        className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none"
+                      />
+                    </div>
+                    <div className="col-span-1 flex items-center pt-6">
+                      <label className="flex items-center gap-3 cursor-pointer group">
+                        <div className="relative">
+                          <input 
+                            type="checkbox" 
+                            className="sr-only peer" 
+                            checked={newCategoryIsFeatured}
+                            onChange={e => setNewCategoryIsFeatured(e.target.checked)}
+                          />
+                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                        </div>
+                        <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Destaque Home</span>
+                      </label>
                     </div>
                   </div>
                   <div>
@@ -2987,6 +3087,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryName('');
                           setNewCategoryDesc('');
                           setNewCategoryDiscount('0');
+                          setNewCategoryOrder('0');
+                          setNewCategoryIsFeatured(false);
                         }}
                         className="flex-1 bg-slate-100 text-slate-400 py-4 rounded-xl font-black uppercase"
                       >
@@ -3013,6 +3115,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                             {(cat.affiliateDiscountPercentage * 100).toFixed(0)}% de desconto afiliado
                           </p>
                         )}
+                        {cat.isFeatured && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-600 text-[8px] font-black uppercase tracking-widest mt-1 border border-amber-100">
+                            <Star size={8} fill="currentColor" /> Destaque #{cat.featuredOrder || 0}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-all">
@@ -3022,6 +3129,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryName(cat.name);
                           setNewCategoryDesc(cat.description || '');
                           setNewCategoryDiscount(((cat.affiliateDiscountPercentage || 0) * 100).toString());
+                          setNewCategoryOrder((cat.featuredOrder || 0).toString());
+                          setNewCategoryIsFeatured(cat.isFeatured || false);
                         }}
                         className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all"
                       >
@@ -3601,6 +3710,23 @@ const AdminView: React.FC<AdminViewProps> = ({
                           className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
                         <p className="text-[9px] text-slate-400 font-bold mt-1">Valor fixo de bônus</p>
+                      </div>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão / Plataforma (%)</label>
+                        <input
+                          type="text"
+                          value={platformRateStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setPlatformRateStr(val);
+                            const parsed = parseFloat(val.replace(',', '.')) / 100;
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, PLATFORM_COMMISSION_PERCENTAGE: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Comissão da plataforma sobre venda líquida</p>
                       </div>
                       <div className="col-span-1">
                         <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Saque Mínimo (R$)</label>
