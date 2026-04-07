@@ -9,13 +9,14 @@ import { sendWelcomeEmail } from '../src/services/email';
 
 interface LoginViewProps {
   forceReset?: boolean;
+  onResetStart?: () => void;
   onResetComplete?: () => void;
   onLogin: (user: User) => void;
   onRegister: (user: User) => Promise<void>;
   onLookupUser: (email: string) => Promise<User | null>;
 }
 
-const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComplete, onLogin, onRegister, onLookupUser }) => {
+const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart, onResetComplete, onLogin, onRegister, onLookupUser }) => {
   const [isRegistering, setIsRegistering] = useState(false);
   const [isResetting, setIsResetting] = useState(forceReset);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
@@ -201,12 +202,26 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
       return;
     }
 
+    // Sinaliza ao App.tsx que o reset está em progresso (bloqueia guard de segurança e onAuthStateChange)
+    if (onResetStart) onResetStart();
+
     try {
+      // IMPORTANTE: Atualizar o banco ANTES de alterar a senha no Auth.
+      // Isso garante que quando o onAuthStateChange (TOKEN_REFRESHED) disparar e reler
+      // o usuário do banco, o campo must_reset_password já estará como false,
+      // evitando a race condition que causava o loop de reset.
+      if (pendingUser) {
+        const { error: dbError } = await supabase
+          .from('users')
+          .update({ must_reset_password: false })
+          .eq('id', pendingUser.id);
+        if (dbError) throw dbError;
+      }
+
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
 
       if (pendingUser) {
-        await supabase.from('users').update({ must_reset_password: false }).eq('id', pendingUser.id);
         const updatedUser = { ...pendingUser, mustResetPassword: false };
         onLogin(updatedUser);
         setSuccessMessage('Senha atualizada com sucesso!');
@@ -257,6 +272,11 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
 
     if (!validateComplexity(password)) {
       setErrors({ password: 'A senha deve ter 8+ caracteres, incluir letras, números e caracteres especiais.' });
+      return;
+    }
+
+    if (name.trim().split(/\s+/).length < 2) {
+      setErrors({ name: 'Por favor, insira seu nome completo (nome e sobrenome).' });
       return;
     }
 
@@ -528,6 +548,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
               <div className="space-y-4">
                 <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2"><Fingerprint size={14} /> Identificação Pessoal</p>
                 <div className="relative">
+                  {errors.name && <AlertCircle className="absolute right-4 top-1/2 -translate-y-1/2 text-red-500" size={18} />}
                   <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                   <input
                     required
@@ -535,8 +556,9 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                     placeholder="Seu nome completo"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full bg-slate-50 border-2 border-slate-50 rounded-2xl pl-12 pr-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition-all"
+                    className={`w-full bg-slate-50 border-2 rounded-2xl pl-12 pr-10 py-4 font-bold outline-none transition-all focus:ring-2 focus:ring-blue-500 focus:bg-white ${errors.name ? 'border-red-500 text-red-600' : 'border-slate-50'}`}
                   />
+                  {errors.name && <p className="text-red-500 text-xs mt-1 font-bold">{errors.name}</p>}
                 </div>
 
 
@@ -656,7 +678,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetComple
                       required
                       placeholder="Nº"
                       value={address.number}
-                      onChange={(e) => setAddress({ ...address, number: e.target.value })}
+                      onChange={(e) => setAddress({ ...address, number: e.target.value.replace(/\D/g, '') })}
                       className="w-full bg-white border-2 border-slate-100 rounded-2xl px-4 py-4 font-bold focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                     />
                   </div>
