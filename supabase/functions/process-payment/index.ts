@@ -96,6 +96,44 @@ serve(async (req) => {
         // Direct Payment (Credit Card or PIX)
         const payment = new Payment(client);
 
+        // ── ANTI-DUPLICATION LOCK ────────────────────────────────────────────
+        // Check if this order already has an active in-process payment to prevent
+        // race conditions when users click the button multiple times or reload the page.
+        if (orderId) {
+            const supabaseService = createClient(
+                Deno.env.get('SUPABASE_URL') ?? '',
+                Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+            );
+            const { data: existingOrder } = await supabaseService
+                .from('orders')
+                .select('payment_status, updated_at')
+                .eq('id', orderId)
+                .single();
+
+            if (existingOrder) {
+                const isInProcess = existingOrder.payment_status === 'in_process' || existingOrder.payment_status === 'pending';
+                const updatedAt = existingOrder.updated_at ? new Date(existingOrder.updated_at).getTime() : 0;
+                const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
+
+                if (isInProcess && updatedAt > fiveMinutesAgo) {
+                    console.warn(`[MP] Blocked duplicate request for order ${orderId} — already in_process`);
+                    return new Response(JSON.stringify({
+                        error: 'Seu pagamento já está sendo processado. Aguarde a confirmação antes de tentar novamente.'
+                    }), {
+                        status: 409,
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    });
+                }
+
+                // Mark order as in_process BEFORE calling MP to prevent race conditions
+                await supabaseService
+                    .from('orders')
+                    .update({ payment_status: 'in_process', updated_at: new Date().toISOString() })
+                    .eq('id', orderId);
+            }
+        }
+        // ── END ANTI-DUPLICATION LOCK ────────────────────────────────────────
+
         const paymentBody: any = {
             body: {
                 transaction_amount: Number(amount.toFixed(2)),
@@ -121,15 +159,12 @@ serve(async (req) => {
             }
         };
 
-        // Anti-fraud header
-        if (deviceId) {
-            paymentBody.requestOptions = {
-                idempotencyKey: body.attemptId ? `idemp_${orderId}_${body.attemptId.substring(0, 8)}` : `idemp_${orderId}_${Date.now()}`,
-                extraHeaders: {
-                    'X-Meli-Session-Id': deviceId
-                }
-            };
-        }
+        // Idempotency key: orderId + card token ensures exact retries are deduplicated by MP
+        const idempotencyBase = token ? `${orderId}_${token.substring(0, 12)}` : `${orderId}_pix`;
+        paymentBody.requestOptions = {
+            idempotencyKey: `idemp_${idempotencyBase}`,
+            ...(deviceId ? { extraHeaders: { 'X-Meli-Session-Id': deviceId } } : {})
+        };
 
         // Additional Info for Items
         if (items && items.length > 0) {

@@ -26,6 +26,7 @@ export interface LogisticsConfig {
   superFreteToken: string;
   originZipCode: string;
   enabled: boolean;
+  isSandbox?: boolean;
 }
 
 export interface PaymentConfig {
@@ -76,6 +77,7 @@ export interface Category {
   affiliateDiscountPercentage?: number;
   isFeatured?: boolean;
   featuredOrder?: number;
+  is_enabled?: boolean;
 }
 
 export interface Product {
@@ -115,6 +117,7 @@ export interface Product {
   usageInstructions?: string;
   importantInfo?: string;
   includedItems?: string;
+  is_enabled?: boolean;
 }
 
 export interface UserAddress {

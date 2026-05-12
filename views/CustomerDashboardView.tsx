@@ -19,12 +19,13 @@ interface CustomerDashboardViewProps {
   logisticsConfig: LogisticsConfig;
   paymentConfig: PaymentConfig;
   onSubmitTestimonial: (t: any) => Promise<void>;
+  initialTab?: 'pedidos' | 'dados' | 'seguranca';
 }
 
 const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
-  user, orders, products, onUpdateProfile, onGoToStore, onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial
+  user, orders, products, onUpdateProfile, onGoToStore, onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, initialTab
 }) => {
-  const [activeTab, setActiveTab] = useState<'pedidos' | 'dados' | 'seguranca'>('pedidos');
+  const [activeTab, setActiveTab] = useState<'pedidos' | 'dados' | 'seguranca'>(initialTab || 'pedidos');
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState<string | null>(null);
   const [showPaymentSelector, setShowPaymentSelector] = useState<string | null>(null);
@@ -48,6 +49,23 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [marketingAccepted, setMarketingAccepted] = useState(user.marketing_opt_in || false);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
+  const getTrackingUrl = (code: string, carrier?: string) => {
+    if (!code) return null;
+    const c = carrier?.toLowerCase() || '';
+    if (c.includes('correios')) return `https://www.linkcorreios.com.br/${code}`;
+    if (c.includes('loggi')) return `https://www.loggi.com/rastreio/${code}`;
+    if (c.includes('jadlog')) return `https://www.jadlog.com.br/siteInstitucional/tracking.jad`;
+    return `https://www.google.com/search?q=rastreio+${code}`;
+  };
+
+  const handleCopyCode = (code: string, orderId: string) => {
+    navigator.clipboard.writeText(code);
+    setCopyFeedback(orderId);
+    setTimeout(() => setCopyFeedback(null), 2000);
+  };
+  const [showFullTracking, setShowFullTracking] = useState<string | null>(null);
   const processingRef = React.useRef(false);
   
   const maskCPF = (v: string) => {
@@ -69,6 +87,26 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   React.useEffect(() => {
     setMarketingAccepted(user.marketing_opt_in || false);
   }, [user.marketing_opt_in]);
+
+  React.useEffect(() => {
+    const syncActiveOrders = async () => {
+      const ordersToSync = orders.filter(o => 
+        o.labelId && 
+        [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status)
+      );
+
+      for (const order of ordersToSync) {
+        // Somente sincroniza se não houver erro crítico ou se o histórico estiver vazio
+        // ou for necessário atualizar o status final
+        await handleSyncTracking(order);
+        await new Promise(r => setTimeout(r, 800)); // Pequeno delay entre requisições
+      }
+    };
+
+    if (orders.length > 0) {
+      syncActiveOrders();
+    }
+  }, []); // Executa apenas no mount inicial do dashboard
 
   React.useEffect(() => {
     const fetchInstallments = async () => {
@@ -154,6 +192,14 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       if (interval) clearInterval(interval);
     };
   }, [pixData, showPaymentSelector, onUpdateOrder]);
+
+  // Auto-sync de rastreio desabilitado até a configuração da Super Frete em produção.
+  // Para reativar: descomente o corpo do useEffect abaixo.
+  React.useEffect(() => {
+    // TODO: reativar quando o token da Super Frete estiver configurado em produção
+    // const autoSyncTracking = async () => { ... };
+    // autoSyncTracking();
+  }, []);
 
   // Helper function to identify payment method from card BIN
   const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
@@ -284,6 +330,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         } catch (devErr) {
           console.warn('[MP Dashboard] Could not capture Device ID:', devErr);
         }
+
 
         let cardNumber = cardData.number.replace(/\s/g, '');
         // ... (rest of card numbering logic)
@@ -444,7 +491,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
 
     try {
       setIsSyncing(order.id);
-      const result = await syncTrackingInfo(order.labelId, logisticsConfig.superFreteToken);
+      const result = await syncTrackingInfo(order.labelId, logisticsConfig.superFreteToken, logisticsConfig.isSandbox, order.createdAt);
 
       const updates: Partial<Order> = {
         trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
@@ -455,8 +502,8 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       setSuccessMessage('Informações de entrega atualizadas!');
       setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err: any) {
-      console.error("Erro ao sincronizar rastreio:", err);
-      setErrorMessage(`Erro ao atualizar rastreio: ${err.message || 'Verifique sua conexão.'}`);
+      // Erro silencioso — cliente não deve ver mensagens técnicas de rastreio
+      console.error("[Tracking] Erro ao sincronizar rastreio:", err);
     } finally {
       setIsSyncing(null);
     }
@@ -612,12 +659,14 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2 text-[#002b5c]">
                                 <Truck size={14} />
-                                <span className="text-[10px] font-black uppercase tracking-widest">Entrega</span>
+                                <span className="text-[10px] font-black uppercase tracking-widest">Rastreamento</span>
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-bold text-slate-500 bg-white px-3 py-1 rounded-lg border border-slate-100">
-                                  {order.trackingCode || 'Processando Rastreio'}
-                                </span>
+                                {logisticsConfig.isSandbox && (
+                                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 bg-amber-50 px-2 py-1 rounded-md border border-amber-200">
+                                    Homologação
+                                  </span>
+                                )}
                                 {order.labelId && (
                                   <button
                                     onClick={(e) => { e.stopPropagation(); handleSyncTracking(order); }}
@@ -631,22 +680,93 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                               </div>
                             </div>
 
-                            {order.trackingHistory ? (
-                              <div className="space-y-3 pl-2">
-                                {order.trackingHistory.slice(0, 2).map((event, idx) => (
-                                  <div key={idx} className="flex gap-3 relative">
-                                    {idx < 1 && <div className="absolute left-1.5 top-4 w-px h-full bg-slate-200" />}
-                                    <div className={`w-3 h-3 rounded-full mt-1 shrink-0 border-2 border-white ${idx === 0 ? 'bg-indigo-500 shadow-sm shadow-indigo-100' : 'bg-slate-300'}`} />
-                                    <div className="min-w-0">
-                                      <p className={`text-[10px] font-bold uppercase tracking-tight leading-none mb-0.5 ${idx === 0 ? 'text-indigo-600' : 'text-slate-500'}`}>{event.status}</p>
-                                      <p className="text-[9px] text-slate-400 truncate tracking-tight">{event.description}</p>
-                                    </div>
-                                  </div>
-                                ))}
-                                {order.trackingHistory.length > 2 && (
-                                  <p className="text-[8px] font-bold text-slate-300 uppercase tracking-widest pt-1 px-1">+ {order.trackingHistory.length - 2} atualizações anteriores</p>
-                                )}
+                            {/* Visual Progress Bar */}
+                            <div className="relative pt-2 pb-4">
+                              <div className="absolute top-[26px] left-0 w-full h-1 bg-slate-200 rounded-full overflow-hidden">
+                                <div 
+                                   className="h-full bg-[#5c56e9] transition-all duration-1000" 
+                                   style={{ 
+                                     width: order.status === OrderStatus.REFUNDED || order.status === OrderStatus.CANCELLED ? '0%' :
+                                            order.status === OrderStatus.APPROVED ? '25%' :
+                                            order.status === OrderStatus.LABEL_GENERATED || order.status === OrderStatus.PRINT_LABEL ? '50%' :
+                                            order.trackingHistory?.some(h => h.status.toLowerCase().includes('entregue')) ? '100%' : '75%'
+                                   }} 
+                                />
                               </div>
+                              <div className="relative flex justify-between">
+                                {[
+                                  { s: OrderStatus.APPROVED, label: 'Pago', icon: CheckCircle },
+                                  { s: OrderStatus.LABEL_GENERATED, label: 'Preparado', icon: Package },
+                                  { s: 'TRÂNSITO', label: 'Em Rota', icon: Truck },
+                                  { s: 'ENTREGUE', label: 'Entregue', icon: ShoppingBag }
+                                ].map((step, idx) => {
+                                  const isCompleted = 
+                                     (idx === 0 && [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
+                                     (idx === 1 && [OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
+                                     (idx === 2 && order.trackingHistory && order.trackingHistory.length > 0) ||
+                                     (idx === 3 && order.trackingHistory?.some(h => h.status.toLowerCase().includes('entregue')));
+                                  
+                                  const Icon = step.icon;
+                                  return (
+                                    <div key={idx} className="flex flex-col items-center gap-2">
+                                      <div className={`w-8 h-8 rounded-full flex items-center justify-center border-4 border-slate-50 transition-all ${isCompleted ? 'bg-[#5c56e9] text-white' : 'bg-white text-slate-300 border-slate-100'}`}>
+                                        <Icon size={14} />
+                                      </div>
+                                      <span className={`text-[8px] font-black uppercase tracking-widest ${isCompleted ? 'text-[#002b5c]' : 'text-slate-400'}`}>
+                                        {step.label}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {order.trackingCode && (
+                              <div className="flex items-center gap-2 p-3 bg-white rounded-xl border border-slate-100 shadow-sm">
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Código de Rastreio</p>
+                                  <p className="text-xs font-mono font-bold text-[#002b5c] truncate">{order.trackingCode}</p>
+                                </div>
+                                <div className="flex gap-1">
+                                  <button 
+                                    onClick={(e) => { e.stopPropagation(); handleCopyCode(order.trackingCode!, order.id); }}
+                                    className="p-2 hover:bg-slate-50 rounded-lg text-slate-400 hover:text-[#5c56e9] transition-all"
+                                    title="Copiar código"
+                                  >
+                                    {copyFeedback === order.id ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                                  </button>
+                                  {getTrackingUrl(order.trackingCode, order.carrier) && (
+                                    <a 
+                                      href={getTrackingUrl(order.trackingCode, order.carrier)!}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="p-2 hover:bg-slate-50 rounded-lg text-slate-400 hover:text-[#5c56e9] transition-all"
+                                      title="Ver na transportadora"
+                                    >
+                                      <ExternalLink size={14} />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            {order.trackingHistory && order.trackingHistory.length > 0 ? (
+                                <div className="space-y-3 pl-2">
+                                  {order.trackingHistory.map((event, idx) => (
+                                    <div key={idx} className="flex gap-3 relative">
+                                      {(idx < order.trackingHistory!.length - 1) && <div className="absolute left-1.5 top-4 w-px h-full bg-slate-200" />}
+                                      <div className={`w-3 h-3 rounded-full mt-1 shrink-0 border-2 border-white ${idx === 0 ? 'bg-indigo-500 shadow-sm shadow-indigo-100' : 'bg-slate-300'}`} />
+                                      <div className="min-w-0">
+                                        <p className={`text-[10px] font-bold uppercase tracking-tight leading-none mb-0.5 ${idx === 0 ? 'text-indigo-600' : 'text-slate-500'}`}>{event.status}</p>
+                                        <div className="flex items-center gap-2">
+                                          <p className="text-[9px] text-slate-400 tracking-tight">{event.description}</p>
+                                          <span className="text-[8px] text-slate-300 font-mono flex-shrink-0">{event.date}</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
                             ) : (
                               <div className="flex items-center gap-3 py-1 opacity-40">
                                 <div className="w-2.5 h-2.5 rounded-full bg-slate-300" />
@@ -675,16 +795,28 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                       {/* Right Side: Details and Recap */}
                       <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-50 pt-6 lg:pt-0 lg:pl-8 flex flex-col justify-between">
                         <div className="space-y-4">
-                          <div className="space-y-1">
-                            <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest flex items-center gap-2"><MapPin size={12} /> Destinatário</p>
-                            {order.shippingAddress ? (
-                              <div className="text-[11px] font-bold text-slate-600 leading-tight">
-                                <p className="truncate">{order.shippingAddress.street}, {order.shippingAddress.number}</p>
-                                <p className="text-slate-400">{order.shippingAddress.zipCode} • {order.shippingAddress.city}</p>
-                              </div>
-                            ) : (
-                              <p className="text-[10px] italic text-slate-400 uppercase">Não informado</p>
-                            )}
+                          {/* Dados do Comprador e Endereço (Estilo Admin) */}
+                          <div className="bg-white border border-slate-200 p-6 rounded-[2rem] shadow-sm mb-4">
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-4 flex items-center gap-2"><UserIcon size={14} /> Seus Dados</p>
+                            <div className="space-y-4">
+                              <div><p className="text-[9px] font-black text-slate-400 uppercase">Nome Completo</p><p className="font-black text-slate-900 tracking-tight italic uppercase">{user?.name || 'Visitante'}</p></div>
+                              <div><p className="text-[9px] font-black text-slate-400 uppercase">E-mail</p><p className="font-bold text-slate-700">{user?.email || '---'}</p></div>
+                              <div><p className="text-[9px] font-black text-slate-400 uppercase">Telefone</p><p className="font-bold text-slate-700">{user?.phone || '---'}</p></div>
+
+                              {order.shippingAddress && (
+                                <div className="pt-4 mt-4 border-t border-slate-100">
+                                  <div className="flex items-center justify-between mb-2">
+                                    <p className="text-[9px] font-black text-indigo-500 uppercase flex items-center gap-2"><MapPin size={10} /> Endereço de Entrega</p>
+                                  </div>
+                                  <div className="text-xs font-bold text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                    <p>{order.shippingAddress.street}, {order.shippingAddress.number}{order.shippingAddress.complement ? ` - ${order.shippingAddress.complement}` : ''}</p>
+                                    <p>{order.shippingAddress.neighborhood}</p>
+                                    <p>{order.shippingAddress.city} - {order.shippingAddress.state}</p>
+                                    <p className="text-slate-400 mt-1 font-mono">CEP: {order.shippingAddress.zipCode}</p>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           </div>
 
                           <div className="bg-slate-50/80 p-4 rounded-2xl flex justify-between items-center">

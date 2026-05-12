@@ -26,6 +26,9 @@ import { createClient } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { hashPassword } from './src/lib/auth';
 import { sendOrderConfirmationEmail, sendAdminOrderNotification, sendCommissionNotification, sendOrderNotification } from './src/services/email';
+import { ContractModal } from './components/ContractModal';
+import { contractService, Contract } from './src/services/contractService';
+import { ShieldCheck } from 'lucide-react';
 
 // Helper centralizado para geração de códigos de parceiro únicos
 const generateAffiliateCode = () => {
@@ -62,9 +65,49 @@ const formatUserData = (userData: any): User => {
 
 const App: React.FC = () => {
   useEffect(() => {
-    console.log('[App] v1.1.1 - Inicializando (Optimized Load)');
+    console.log('[App] v1.1.2 - Inicializando');
+
+    // Detectar link de recuperação tradicional (gerado via action_link do Supabase)
+    if (window.location.hash.includes('type=recovery') && window.location.hash.includes('access_token=')) {
+      console.log('[App] Link de recuperação detectado na URL hash clássica');
+      setForcePasswordReset(true);
+      setView('login');
+    }
+
+    // Detectar link de recuperação direto (bypassing supabase.co domain) usando token_hash
+    const checkDirectRecovery = async () => {
+      const qs = new URLSearchParams(window.location.search);
+      const tokenHash = qs.get('token_hash');
+      const authType = qs.get('type');
+      
+      if (tokenHash && authType === 'recovery') {
+        console.log('[App] Solicitando verificação de token_hash direto...');
+        
+        // Remove os parâmetros da URL para ficar limpo
+        window.history.replaceState({}, document.title, window.location.pathname);
+        
+        // Sinaliza ANTES do verifyOtp para que o onAuthStateChange (SIGNED_IN)
+        // saiba que este login é parte de um fluxo de recuperação de senha.
+        pendingRecoveryRef.current = true;
+
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: 'recovery'
+        });
+        
+        if (error) {
+          pendingRecoveryRef.current = false;
+          console.error('[App] Erro ao validar token_hash:', error);
+          alert('Link de recuperação inválido ou expirado. Solicite novamente.');
+        }
+        // Se não houver erro, o onAuthStateChange vai receber SIGNED_IN
+        // e detectar o pendingRecoveryRef para abrir a tela de reset.
+      }
+    };
+    checkDirectRecovery();
     
     // Safety timeout to clear loading screen if something hangs
+    // Reduzido para 4s para melhor experiência em mobile 4G
     const timer = setTimeout(() => {
       setIsLoadingAuth(prev => {
         if (prev) {
@@ -73,7 +116,7 @@ const App: React.FC = () => {
         }
         return prev;
       });
-    }, 12000); // 12 segundos
+    }, 4000);
 
     return () => clearTimeout(timer);
   }, []);
@@ -99,11 +142,106 @@ const App: React.FC = () => {
     }
   });
   const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'product-detail' | 'customer-dashboard' | 'login' | 'about' | 'security' | 'contact'>('store');
+  const [dashboardInitialTab, setDashboardInitialTab] = useState<'pedidos' | 'dados' | 'seguranca'>('pedidos');
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [isSyncingBling, setIsSyncingBling] = useState(false);
   const [isCartLoading, setIsCartLoading] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [mustAcceptContract, setMustAcceptContract] = useState(false);
+  const [activeContract, setActiveContract] = useState<Contract | null>(null);
   const [activeAffiliate, setActiveAffiliate] = useState<User | null>(null);
+  const lastClearedRef = useRef<number>(0);
+  const currentUserRef = useRef<User | null>(null);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+    try {
+      if (currentUser) {
+        localStorage.setItem('onbio_role', currentUser.role);
+      } else {
+        localStorage.removeItem('onbio_role');
+      }
+    } catch (e) {
+      console.warn('[App] LocalStorage erro ao salvar role', e);
+    }
+  }, [currentUser]);
+
+  const [isCheckingContract, setIsCheckingContract] = useState(false);
+
+  const checkContractAcceptance = useCallback(async (userId?: string) => {
+    try {
+      if (!userId) {
+        setIsCheckingContract(false);
+        return;
+      }
+      setIsCheckingContract(true);
+      console.log('[Contract] Verificando contrato para:', userId);
+      
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      
+      const status = await contractService.getStatus(userId, token || undefined);
+      console.log('[Contract] Status recebido:', status);
+
+      if (status && status.error) {
+        throw new Error(status.error);
+      }
+      
+      if (!status.hasAccepted && status.contract) {
+        setActiveContract(status.contract);
+        setMustAcceptContract(true);
+      } else {
+        setMustAcceptContract(false);
+        setActiveContract(null);
+      }
+    } catch (err: any) {
+      console.error('[Contract] Erro ao verificar aceite:', err);
+      // DEBUG: alert the user to understand if it's failing silently
+      alert(`Erro crítico ao verificar contrato da Edge Function: ${err?.message || 'Falha na conexão'}`);
+    } finally {
+      setIsCheckingContract(false);
+    }
+  }, []);
+
+  const handleAcceptContract = async () => {
+    if (!currentUser || !activeContract) return;
+    
+    try {
+      console.log('[Contract] Registrando aceite para:', currentUser.id, 'Versão:', activeContract.version);
+
+      const result = await contractService.acceptContract(
+        currentUser.id, 
+        activeContract.id,
+        activeContract.version,
+        activeContract.content_hash
+      );
+      
+      if (!result.success) {
+        throw new Error('Falha confirmada pela API de contrato.');
+      }
+
+      setMustAcceptContract(false);
+      setActiveContract(null);
+      showGlobalAlert('success', 'Contrato aceito com sucesso! Bem-vindo à nova versão.');
+    } catch (err: any) {
+      console.error('[Contract Error] Falha crítica ao aceitar contrato:', err);
+      
+      const errorMessage = err?.message || 'Erro de conexão ou permissão.';
+      window.alert(`ERRO AO SALVAR ACEITE: ${errorMessage}\n\nPor favor, tente novamente ou entre em contato com o suporte se o erro persistir.`);
+      
+      showGlobalAlert('error', 'Não foi possível processar o aceite do contrato no momento.');
+    }
+  };
+
+  // Gatilho de Verificação de Contrato (Afiliados e Gestores apenas)
+  useEffect(() => {
+    console.log('[Contract Debug] currentUser:', currentUser?.role, 'isLoadingAuth:', isLoadingAuth);
+    if (currentUser && (currentUser.role === UserRole.AFFILIATE || currentUser.role === UserRole.MANAGER)) {
+      if (!isLoadingAuth) {
+        checkContractAcceptance(currentUser.id);
+      }
+    }
+  }, [currentUser, isLoadingAuth, checkContractAcceptance]);
   const [lastActivity, setLastActivity] = useState<number>(Date.now());
   const [orders, setOrders] = useState<Order[]>([]);
   const [commissions, setCommissions] = useState<Commission[]>([]);
@@ -134,8 +272,9 @@ const App: React.FC = () => {
 
   const [logisticsConfig, setLogisticsConfig] = useState<LogisticsConfig>({
     superFreteToken: '',
-    originZipCode: '07033191',
-    enabled: false
+    originZipCode: '',
+    enabled: false,
+    isSandbox: false
   });
 
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>({
@@ -169,6 +308,11 @@ const App: React.FC = () => {
   // Ref para bloquear o guard de segurança e handleUserLoad durante o fluxo de reset de senha,
   // evitando a race condition entre supabase.auth.updateUser e a releitura do DB.
   const isResettingPasswordRef = useRef(false);
+  const hasLoadedDeferredRef = useRef(false);
+  const loadIdRef = useRef(0);
+  // Sinaliza que o próximo SIGNED_IN event veio de um verifyOtp (token_hash recovery)
+  // e deve ser tratado como PASSWORD_RECOVERY em vez de login normal.
+  const pendingRecoveryRef = useRef(false);
   useEffect(() => {
     isMountedRef.current = true;
     return () => { isMountedRef.current = false; };
@@ -186,7 +330,10 @@ const App: React.FC = () => {
 
   // Cálculo de Descontos por Categoria (Afiliado/Gerente)
   const productsWithDiscounts = React.useMemo(() => {
-    if (!activeAffiliate) return products;
+    // Agora o sistema considera como afiliado ativo tanto quem veio por link quanto o próprio usuário se ele for afiliado ou gestor
+    const affiliate = activeAffiliate || (['AFFILIATE', 'MANAGER'].includes(currentUser?.role || '') ? currentUser : null);
+    
+    if (!affiliate) return products;
 
     return products.map(product => {
       const category = categories.find(c => String(c.id) === String(product.categoryId));
@@ -211,13 +358,14 @@ const App: React.FC = () => {
         // Produto simples (sem tamanhos)
         return {
           ...product,
+          price: Number((product.price * (1 - discountPct)).toFixed(2)), // Atualiza o preço principal
           originalPrice: product.price,
           discountPrice: Number((product.price * (1 - discountPct)).toFixed(2))
         };
       }
       return product;
     });
-  }, [products, categories, activeAffiliate]);
+  }, [products, categories, activeAffiliate, currentUser]);
 
   const adminUser = users.find(u => u.role === UserRole.ADMIN);
 
@@ -230,7 +378,7 @@ const App: React.FC = () => {
         .from('bling_order_queue')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(1000);
 
       if (error) throw error;
       if (data) {
@@ -252,112 +400,100 @@ const App: React.FC = () => {
 
   // Refatorado: definida antes de loadData
   const loadDeferredData = useCallback(async () => {
-    console.log('[DeferredLoad] Iniciando carga de dados secundários (otimizado)...');
-    try {
-      const [
-        ordersRes,
-        couponsRes,
-        testimonialsRes,
-        affRequestsRes,
-        commissionsRes,
-        usersRes
-      ] = await Promise.all([
-        supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(1000),
-        supabase.from('coupons').select('*').limit(100),
-        supabase.from('testimonials').select('*').limit(50),
-        supabase.from('affiliate_requests').select('*'),
-        supabase.from('commissions').select('*'),
-        supabase.from('users').select('*').is('deleted_at', null)
-      ]);
-
-      if (!isMountedRef.current) return;
-
-      if (ordersRes.data) {
-        setOrders(ordersRes.data.map((o: any) => ({
-          id: o.id,
-          customerId: o.customer_id,
-          items: o.order_items.map((item: any) => ({
-            productId: item.product_id,
-            quantity: item.quantity,
-            price: parseFloat(item.price),
-            selectedVariation: item.selected_variation,
-            selectedSize: item.selected_size
-          })),
-          total: parseFloat(o.total),
-          shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : undefined,
-          platform_commission: o.platform_commission !== null ? parseFloat(o.platform_commission) : undefined,
-          discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
-          couponCode: o.coupon_code,
-          status: o.status,
-          paymentMethod: o.payment_method,
-          affiliateId: o.affiliate_id,
-          managerId: o.manager_id,
-          createdAt: o.created_at,
-          commissionCalculated: o.commission_calculated,
-          trackingCode: o.tracking_code,
-          carrier: o.carrier,
-          estimatedDelivery: o.estimated_delivery,
-          shippingAddress: o.shipping_address,
-          shippingLabelUrl: o.shipping_label_url,
-          labelId: o.superfrete_label_id,
-          shippingServiceId: o.shipping_service_id,
-          trackingHistory: o.tracking_history,
-          paymentId: o.payment_id,
-          paymentStatus: o.payment_status,
-          paymentStatusDetail: o.payment_status_detail,
-          invoiceUrl: o.invoice_url
-        })));
-      }
-
-      if (couponsRes.data) {
-        setCoupons(couponsRes.data.map((c: any) => ({
-          id: c.id, code: c.code, type: c.type, value: parseFloat(c.value),
-          usageCount: c.usage_count, minOrderValue: c.min_order_value ? parseFloat(c.min_order_value) : undefined,
-          expiryDate: c.expiry_date
-        })));
-      }
-
-      if (testimonialsRes.data) {
-        setTestimonials(testimonialsRes.data.map((t: any) => ({
-          id: t.id, name: t.name, role: t.role, content: t.content, rating: t.rating,
-          avatar: t.avatar, status: t.status, userId: t.user_id, productId: t.product_id
-        })));
-      }
-
-      if (affRequestsRes.data) {
-        const uniqueRequests = Array.from(new Map(affRequestsRes.data.map((item: any) => [item.id, item])).values());
-        setAffiliateRequests(uniqueRequests.map((r: any) => ({
-          id: r.id, managerId: r.manager_id, status: r.status, data: r.data, createdAt: r.created_at
-        })));
-      }
-
-      if (commissionsRes.data) {
-        setCommissions(commissionsRes.data.map((c: any) => ({
-          id: c.id, orderId: c.order_id, userId: c.user_id, amount: parseFloat(c.amount),
-          type: c.type, status: c.status, releaseDate: c.release_date, paymentDate: c.payment_date
-        })));
-      }
-
-      if (usersRes?.data) {
-        setUsers(usersRes.data.map((u: any) => formatUserData(u)));
-      }
-
-      handleRefreshBlingQueue();
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
-      console.warn('[DeferredLoad] Erro não-crítico:', err);
+    if (hasLoadedDeferredRef.current) {
+      console.log('[DeferredLoad] Dados já carregados nesta sessão. Pulando...');
+      return;
     }
+    const currentLoadId = ++loadIdRef.current;
+    console.log(`[DeferredLoad] Iniciando carga de dados secundários (ID: ${currentLoadId})...`);
+    
+    // Carregar cada conjunto de dados independentemente para evitar que um erro bloqueie todos
+    const runFetch = async (name: string, query: Promise<any>, setter: (data: any) => void) => {
+      try {
+        const res = await query;
+        if (!isMountedRef.current || currentLoadId !== loadIdRef.current) return;
+        if (res.error) throw res.error;
+        if (res.data) setter(res.data);
+      } catch (err) {
+        console.warn(`[DeferredLoad] Erro ao carregar ${name}:`, err);
+      }
+    };
+
+    runFetch('orders', supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(1000), (data) => {
+      setOrders(data.map((o: any) => ({
+        id: o.id, customerId: o.customer_id,
+        items: (o.order_items || []).map((item: any) => ({
+          productId: item.product_id, quantity: item.quantity, price: parseFloat(item.price),
+          selectedVariation: item.selected_variation, selectedSize: item.selected_size
+        })),
+        total: parseFloat(o.total), status: o.status, paymentMethod: o.payment_method,
+        affiliateId: o.affiliate_id, managerId: o.manager_id, createdAt: o.created_at,
+        commissionCalculated: o.commission_calculated, trackingCode: o.tracking_code,
+        carrier: o.carrier, shippingAddress: o.shipping_address, shippingLabelUrl: o.shipping_label_url,
+        invoiceUrl: o.invoice_url, platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
+        shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : 0,
+        customerName: o.customer_name, customerEmail: o.customer_email,
+        labelId: o.superfrete_label_id,
+        trackingHistory: o.tracking_history,
+        shippingServiceId: o.shipping_service_id
+      })));
+    });
+
+    runFetch('coupons', supabase.from('coupons').select('*').limit(1000), (data) => {
+      setCoupons(data.map((c: any) => ({
+        id: c.id, code: c.code, type: c.type, value: parseFloat(c.value),
+        usageCount: c.usage_count, expiryDate: c.expiry_date
+      })));
+    });
+
+    runFetch('affiliate_requests', supabase.from('affiliate_requests').select('*').neq('id', '00000000-0000-0000-0000-000000000000'), (data) => {
+      console.log(`[DeferredLoad] Affiliate Requests: ${data.length} registros.`);
+      const uniqueRequests = Array.from(new Map(data.map((item: any) => [item.id, item])).values());
+      setAffiliateRequests(uniqueRequests.map((r: any) => ({
+        id: r.id, managerId: r.manager_id, status: r.status, data: r.data, createdAt: r.created_at
+      })));
+    });
+
+    runFetch('commissions', supabase.from('commissions').select('*'), (data) => {
+      setCommissions(data.map((c: any) => ({
+        id: c.id, orderId: c.order_id, userId: c.user_id, amount: parseFloat(c.amount),
+        type: c.type, status: c.status, releaseDate: c.release_date, paymentDate: c.payment_date
+      })));
+    });
+
+    runFetch('withdrawals', supabase.from('withdrawal_requests').select('*'), (data) => {
+      setWithdrawalRequests(data.map((w: any) => ({
+        id: w.id, userId: w.user_id, amount: parseFloat(w.amount), status: w.status,
+        pixKey: w.pix_key, bankName: w.bank_name, createdAt: w.created_at,
+        processedAt: w.processed_at, paymentId: w.payment_id, invoiceUrl: w.invoice_url,
+        declarationCommissions: w.declaration_commissions,
+        declarationTaxes: w.declaration_taxes,
+        declarationNoEmployment: w.declaration_no_employment
+      })));
+    });
+
+    runFetch('users', supabase.from('users').select('*').is('deleted_at', null), (data) => {
+      setUsers(data.map((u: any) => formatUserData(u)));
+    });
+
+    handleRefreshBlingQueue();
+    hasLoadedDeferredRef.current = true;
   }, [handleRefreshBlingQueue]);
 
   const loadData = useCallback(async () => {
     const startTime = performance.now();
     console.log('[ParallelLoad] Iniciando carregamento crítico...');
 
-    try {
-      console.log('[ParallelLoad] Checking session...');
-      await supabase.auth.getSession();
-      console.log('[ParallelLoad] Session check done.');
+    const getProxiedUrl = (url: string | null | undefined) => {
+      if (!url || typeof url !== 'string') return url;
+      // Sl faz o proxy em produo para evitar quebra em localhost
+      if (import.meta.env.PROD && url.includes('kvidtdqphevzxbpbkadq.supabase.co')) {
+        return url.replace('https://kvidtdqphevzxbpbkadq.supabase.co', 'https://onbio.eco.br/supabase-proxy.php');
+      }
+      return url;
+    };
 
+    try {
       const CACHE_TTL = 60 * 60 * 1000;
       const CACHE_VERSION = 'v3';
       const cachedProducts = localStorage.getItem('onbio_products_cache');
@@ -366,7 +502,7 @@ const App: React.FC = () => {
       const cacheVersion = localStorage.getItem('onbio_cache_version');
       const isCacheValid = cacheTimestamp && (Date.now() - parseInt(cacheTimestamp)) < CACHE_TTL && cacheVersion === CACHE_VERSION;
 
-      let productsPromise, categoriesPromise;
+      let productsPromise: any, categoriesPromise: any;
       if (isCacheValid && cachedProducts && cachedCategories) {
         try {
           const parsedProducts = JSON.parse(cachedProducts);
@@ -384,121 +520,177 @@ const App: React.FC = () => {
         categoriesPromise = supabase.from('categories').select('*');
       }
 
-      const [productsRes, categoriesRes, customizationRes, settingsRes, tiersRes, logRes, payRes, blingRes] = await Promise.all([
-        productsPromise, categoriesPromise,
-        supabase.from('site_customization').select('*').limit(1).maybeSingle(),
-        supabase.from('app_settings').select('rules, global_payment_days').maybeSingle(),
-        supabase.from('commission_tiers').select('*'),
-        supabase.rpc('get_logistics_config_safely'),
-        supabase.rpc('get_payment_config_safely'),
-        supabase.from('bling_config').select('*').eq('id', 'default').maybeSingle()
-      ]);
+      const mapProduct = (p: any) => ({
+        ...p,
+        images: Array.isArray(p.images) ? p.images.map(getProxiedUrl) : [],
+        price: parseFloat(p.price),
+        discountPrice: p.discount_price ? parseFloat(p.discount_price) : undefined,
+        originalPrice: p.original_price ? parseFloat(p.original_price) : undefined,
+        categoryId: p.category_id,
+        subCategoryId: p.sub_category_id,
+        variationSkus: p.variation_skus,
+        variationDimensions: p.variation_dimensions,
+        sizePrices: p.size_prices,
+        originalSizePrices: p.original_size_prices,
+        usageInstructions: p.usage_instructions,
+        importantInfo: p.important_info,
+        includedItems: p.included_items,
+        cstCsosn: p.cst_csosn,
+        weight: p.weight ? parseFloat(p.weight) : undefined,
+        width: p.width ? parseFloat(p.width) : undefined,
+        height: p.height ? parseFloat(p.height) : undefined,
+        length: p.length ? parseFloat(p.length) : undefined,
+        is_enabled: p.is_enabled ?? true,
+      });
 
-      if (!isMountedRef.current) return;
+      // Timeout de 8s para queries em rede móvel lenta
+      const withTimeout = (promise: any, ms = 8000) =>
+        Promise.race([
+          promise,
+          new Promise<{ data: null; error: string }>((resolve) =>
+            setTimeout(() => resolve({ data: null, error: 'timeout' }), ms)
+          ),
+        ]);
 
-      if (productsRes.data) {
-        setProducts(productsRes.data.map((p: any) => ({ 
-          ...p, 
-          price: parseFloat(p.price), 
-          discountPrice: p.discount_price ? parseFloat(p.discount_price) : undefined,
-          originalPrice: p.original_price ? parseFloat(p.original_price) : undefined,
-          categoryId: p.category_id, 
-          subCategoryId: p.sub_category_id,
-          variationSkus: p.variation_skus,
-          variationDimensions: p.variation_dimensions,
-          sizePrices: p.size_prices,
-          originalSizePrices: p.original_size_prices,
-          usageInstructions: p.usage_instructions,
-          importantInfo: p.important_info,
-          includedItems: p.included_items,
-          cstCsosn: p.cst_csosn,
-          weight: p.weight ? parseFloat(p.weight) : undefined,
-          width: p.width ? parseFloat(p.width) : undefined,
-          height: p.height ? parseFloat(p.height) : undefined,
-          length: p.length ? parseFloat(p.length) : undefined,
-        })));
-      }
-      if (categoriesRes.data) {
-        const sortedCategories = categoriesRes.data.map((c: any) => ({ 
-          ...c, 
-          iconName: c.icon_name, 
-          subCategories: c.sub_categories, 
+      // Produtos e categorias carregam em PARALELO e de forma INDEPENDENTE.
+      // Cada um tem timeout próprio — nenhum bloqueia o outro.
+      const productsWithTimeout = withTimeout(productsPromise);
+      const categoriesWithTimeout = withTimeout(categoriesPromise);
+
+      productsWithTimeout.then((productsRes: any) => {
+        if (!isMountedRef.current) return;
+        if (productsRes.data && productsRes.data.length > 0) {
+          const mapped = productsRes.data.map(mapProduct);
+          setProducts(mapped);
+          if (!isCacheValid) {
+            try {
+              localStorage.setItem('onbio_products_cache', JSON.stringify(mapped));
+              localStorage.setItem('onbio_cache_timestamp', Date.now().toString());
+              localStorage.setItem('onbio_cache_version', CACHE_VERSION);
+            } catch { /* localStorage cheio — ignora */ }
+          }
+        }
+        setIsLoadingAuth(false);
+        console.log('[ParallelLoad] Produtos carregados. Loja liberada.');
+      }).catch(() => setIsLoadingAuth(false));
+
+      categoriesWithTimeout.then((categoriesRes: any) => {
+        if (!isMountedRef.current || !categoriesRes.data) return;
+        const sorted = categoriesRes.data.map((c: any) => ({
+          ...c,
+          iconName: c.icon_name,
+          subCategories: c.sub_categories,
           affiliateDiscountPercentage: parseFloat(c.affiliate_discount_percentage || 0),
           isFeatured: c.is_featured,
-          featuredOrder: c.featured_order !== undefined ? parseInt(c.featured_order) : 0
+          featuredOrder: c.featured_order !== undefined ? parseInt(c.featured_order) : 0,
+          is_enabled: c.is_enabled ?? true
         })).sort((a: any, b: any) => (a.featuredOrder || 0) - (b.featuredOrder || 0));
-        
-        setCategories(sortedCategories);
-      }
-      
-      if (customizationRes.data) {
-        setCustomization({
-          logo: customizationRes.data.logo,
-          banners: customizationRes.data.banners,
-          primaryColor: customizationRes.data.primary_color,
-          secondaryColor: customizationRes.data.secondary_color
-        });
+        setCategories(sorted);
+        if (!isCacheValid) {
+          try { localStorage.setItem('onbio_categories_cache', JSON.stringify(sorted)); } catch { /* ignora */ }
+        }
+      }).catch(() => { /* categorias opcionais - ignora falha */ });
+
+      // Customização em background (não crítica)
+      supabase.from('site_customization').select('*').limit(1).maybeSingle().then((customizationRes: any) => {
+        if (customizationRes.data) {
+          setCustomization({
+            logo: getProxiedUrl(customizationRes.data.logo),
+            banners: Array.isArray(customizationRes.data.banners) 
+              ? customizationRes.data.banners.map(getProxiedUrl)
+              : [],
+            primaryColor: customizationRes.data.primary_color,
+            secondaryColor: customizationRes.data.secondary_color
+          });
+        }
+      }).catch(() => { /* customização opcional - ignora */ });
+
+      // FASE 1.5: Configurações essenciais (Logística/Pagamento) - Carrega para todos (público)
+      supabase.rpc('get_logistics_config_safely').then((logRes: any) => {
+        if (!isMountedRef.current) return;
+        if (logRes.data && logRes.data.length > 0) {
+          const cfg = logRes.data[0];
+          setLogisticsConfig({
+            enabled: cfg.enabled,
+            superFreteToken: cfg.super_frete_token,
+            originZipCode: cfg.origin_zip_code,
+            isSandbox: cfg.is_sandbox || false
+          });
+        }
+      }).catch(() => { /* ignora erro de config pública */ });
+
+      supabase.rpc('get_payment_config_safely').then((payRes: any) => {
+        if (!isMountedRef.current) return;
+        if (payRes.data && payRes.data.length > 0) {
+          const cfg = payRes.data[0];
+          setPaymentConfig(prev => ({
+            mercadopagoEnabled: cfg.mercadopago_enabled ?? prev.mercadopagoEnabled,
+            mercadopagoAccessToken: cfg.mercadopago_access_token || prev.mercadopagoAccessToken,
+            mercadopagoPublicKey: cfg.mercadopago_public_key || prev.mercadopagoPublicKey,
+            mercadopagoWebhookSecret: cfg.mercadopago_webhook_secret || prev.mercadopagoWebhookSecret,
+            directPixKey: cfg.direct_pix_key || prev.directPixKey || ''
+          }));
+        }
+      }).catch(() => { /* ignora erro de config pública */ });
+
+      console.log(`[ParallelLoad] Fase 1 disparada em ${(performance.now() - startTime).toFixed(0)}ms`);
+
+      // FASE 2: Configurações administrativas e dados do usuário — só quando há sessão ativa
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+
+      if (currentSession?.user) {
+        console.log('[ParallelLoad] Sessão ativa detectada. Carregando configs admin...');
+
+        const [settingsRes, tiersRes, blingRes] = await Promise.all([
+          supabase.from('app_settings').select('rules, global_payment_days').maybeSingle(),
+          supabase.from('commission_tiers').select('*'),
+          supabase.from('bling_config').select('*').eq('id', 'default').maybeSingle()
+        ]);
+
+        if (!isMountedRef.current) return;
+
+        if (settingsRes.data) {
+          if (settingsRes.data.rules) setRules(settingsRes.data.rules);
+          if (settingsRes.data.global_payment_days) setGlobalPaymentDays(settingsRes.data.global_payment_days);
+        }
+
+        if (tiersRes.data) {
+          setTiers(tiersRes.data.map((t: any) => ({
+            id: t.id, name: t.name, minSales: parseFloat(t.min_sales),
+            managerBonusPercentage: parseFloat(t.manager_bonus_percentage)
+          })).sort((a: any, b: any) => a.minSales - b.minSales));
+        }
+
+        if (blingRes.data) {
+          const cfg = blingRes.data;
+          setBlingConfig({
+            clientId: cfg.client_id || '',
+            clientSecret: cfg.client_secret || '',
+            accessToken: cfg.access_token,
+            refreshToken: cfg.refresh_token,
+            expiresIn: cfg.expires_in,
+            tokenUpdatedAt: cfg.token_updated_at,
+            enabled: cfg.enabled || false,
+            paymentMapping: cfg.payment_mapping
+          });
+        }
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const blingCode = urlParams.get('code');
+        const blingState = urlParams.get('state');
+
+        if (blingCode && blingState === 'bling_auth') {
+          const newUrl = window.location.pathname;
+          window.history.replaceState({}, document.title, newUrl);
+          supabase.functions.invoke('bling-auth', { body: { action: 'handle_callback', code: blingCode } }).then(({ error }) => {
+            if (!error) loadData();
+          });
+        }
+
+        loadDeferredData();
+        console.log(`[ParallelLoad] Fase 2 (admin) concluída em ${(performance.now() - startTime).toFixed(0)}ms`);
       }
 
-      if (settingsRes.data) {
-        if (settingsRes.data.rules) setRules(settingsRes.data.rules);
-        if (settingsRes.data.global_payment_days) setGlobalPaymentDays(settingsRes.data.global_payment_days);
-      }
-
-      if (tiersRes.data) {
-        setTiers(tiersRes.data.map((t: any) => ({
-          id: t.id, name: t.name, minSales: parseFloat(t.min_sales),
-          managerBonusPercentage: parseFloat(t.manager_bonus_percentage)
-        })).sort((a: any, b: any) => a.minSales - b.minSales));
-      }
-
-      if (logRes.data && logRes.data.length > 0) {
-        const cfg = logRes.data[0];
-        setLogisticsConfig({ enabled: cfg.enabled, superFreteToken: cfg.super_frete_token, originZipCode: cfg.origin_zip_code });
-      }
-
-      if (payRes.data && payRes.data.length > 0) {
-        const cfg = payRes.data[0];
-        setPaymentConfig(prev => ({
-          mercadopagoEnabled: cfg.mercadopago_enabled ?? prev.mercadopagoEnabled,
-          mercadopagoAccessToken: cfg.mercadopago_access_token || prev.mercadopagoAccessToken,
-          mercadopagoPublicKey: cfg.mercadopago_public_key || prev.mercadopagoPublicKey,
-          mercadopagoWebhookSecret: cfg.mercadopago_webhook_secret || prev.mercadopagoWebhookSecret,
-          directPixKey: cfg.direct_pix_key || prev.directPixKey || ''
-        }));
-      }
-
-      if (blingRes.data) {
-        const cfg = blingRes.data;
-        setBlingConfig({
-          clientId: cfg.client_id || '',
-          clientSecret: cfg.client_secret || '',
-          accessToken: cfg.access_token,
-          refreshToken: cfg.refresh_token,
-          expiresIn: cfg.expires_in,
-          tokenUpdatedAt: cfg.token_updated_at,
-          enabled: cfg.enabled || false,
-          paymentMapping: cfg.payment_mapping
-        });
-      }
-
-      setIsLoadingAuth(false);
-      
-      const urlParams = new URLSearchParams(window.location.search);
-      const blingCode = urlParams.get('code');
-      const blingState = urlParams.get('state');
-
-      if (blingCode && blingState === 'bling_auth') {
-        // Clear URL parameters to prevent infinite loop
-        const newUrl = window.location.pathname;
-        window.history.replaceState({}, document.title, newUrl);
-        
-        supabase.functions.invoke('bling-auth', { body: { action: 'handle_callback', code: blingCode } }).then(({ data, error }) => {
-          if (!error) loadData();
-        });
-      }
-
-      loadDeferredData();
     } catch (error: any) {
       if (error?.name === 'AbortError') return;
       console.error('Erro crítico no carregamento paralelo:', error);
@@ -513,13 +705,30 @@ const App: React.FC = () => {
   useEffect(() => {
     // Check active session immediately on mount
     const checkSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        console.log('[Auth] Sessão existente encontrada no start:', session.user.email);
-        // Manually trigger user load for existing session
-        handleUserLoad(session);
-      } else {
-        console.log('[Auth] Nenhuma sessão ativa no start.');
+      try {
+        // Timeout de 3s para evitar travamento em redes lentas (4G) onde supabase.co pode ser lento
+        const sessionPromise = supabase.auth.getSession();
+        const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000));
+        
+        const result = await Promise.race([sessionPromise, timeoutPromise]);
+        
+        if (!result) {
+          // Timeout: trata como sem sessão para liberar a tela
+          console.warn('[Auth] getSession() timeout. Liberando tela sem sessão.');
+          setIsLoadingAuth(false);
+          return;
+        }
+
+        const { data: { session } } = result;
+        if (session?.user) {
+          console.log('[Auth] Sessão existente encontrada no start:', session.user.email);
+          handleUserLoad(session);
+        } else {
+          console.log('[Auth] Nenhuma sessão ativa no start.');
+          setIsLoadingAuth(false);
+        }
+      } catch {
+        console.warn('[Auth] Erro ao verificar sessão. Liberando tela.');
         setIsLoadingAuth(false);
       }
     };
@@ -556,6 +765,7 @@ const App: React.FC = () => {
           if (dbUser) {
             console.log('[Auth] Perfil carregado do DB via auth_id:', dbUser.role);
             const formattedUser = formatUserData(dbUser);
+            localStorage.setItem('onbio_role', formattedUser.role);
             setCurrentUser(formattedUser);
             
             // Check for mandatory password reset
@@ -578,6 +788,7 @@ const App: React.FC = () => {
             if (emailUser) {
               console.log('[Auth] Perfil encontrado via Email Fallback.');
               const formattedUser = formatUserData(emailUser);
+              localStorage.setItem('onbio_role', formattedUser.role);
               setCurrentUser(formattedUser);
               
               // Check for mandatory password reset
@@ -606,15 +817,31 @@ const App: React.FC = () => {
       console.log('[Auth] Event change:', event, session?.user?.email);
 
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
-        // Bloquear recarga do usuário durante o fluxo de reset de senha para evitar race condition
-        if (isResettingPasswordRef.current) {
-          console.log('[Auth] Ignorando handleUserLoad durante reset de senha.');
+        // OTIMIZAÇÃO: Se for apenas um refresh de token para o MESMO usuário, evitamos recarregar tudo
+        if (event === 'TOKEN_REFRESHED' && currentUserRef.current?.auth_id === session?.user?.id) {
+          console.log('[Auth] Token atualizado em segundo plano. Mantendo estado atual.');
           return;
         }
-        // Only trigger if we aren't already loading or if the user changed
+
+        // Detectar se este SIGNED_IN veio de um verifyOtp de recuperação de senha (token_hash flow)
+        if (pendingRecoveryRef.current) {
+          console.log('[Auth] SIGNED_IN detectado como fluxo de recovery (token_hash). Redirecionando para reset de senha.');
+          pendingRecoveryRef.current = false;
+          setForcePasswordReset(true);
+          setView('login');
+          setIsLoadingAuth(false);
+          return;
+        }
+
+        // Bloquear recarga do usuário durante o fluxo de reset de senha para evitar race condition
+        if (isResettingPasswordRef.current) {
+          console.log('[Auth] Ignorando handleUserLoad durante reset de senha ativo.');
+          return;
+        }
         handleUserLoad(session);
-        // FORCE RELOAD DATA (especially protected configs like Bling)
+        hasLoadedDeferredRef.current = false; // Reset flag to allow reloading private data (affiliate requests, etc.)
         loadData();
+        // loadDeferredData só roda aqui (via loadData que verifica sessão) para não duplicar
       } else if (event === 'PASSWORD_RECOVERY') {
         console.log('[Auth] Usuário solicitou recuperação de senha. Redirecionando para LoginView com forceReset...');
         // Limpar a sessão antiga por precaução? O Supabase já lida com isso.
@@ -629,6 +856,7 @@ const App: React.FC = () => {
         if (currentUser) {
           setCart([]);
           localStorage.removeItem('onbio_cart');
+          hasLoadedDeferredRef.current = false; // Permite recarga de dados para um novo login
         }
 
         setCurrentUser(null);
@@ -691,37 +919,60 @@ const App: React.FC = () => {
 
     // Sincronizar com Supabase se logado e não estiver em processo de carga
     if (currentUser && !isLoadingAuth && !isCartLoading) {
+      // Se o carrinho está vazio, limpamos o banco IMEDIATAMENTE para evitar "itens fantasmas"
+      if (cart.length === 0) {
+        syncCartToSupabase(currentUser.id, []);
+        return;
+      }
+
       const syncTimeout = setTimeout(() => {
         syncCartToSupabase(currentUser.id, cart);
-      }, 1000); // Debounce de 1s
+      }, 1000); // Debounce de 1s para edições de quantidade
       return () => clearTimeout(syncTimeout);
     }
   }, [cart, currentUser, isLoadingAuth, isCartLoading]);
 
+  // Ref para evitar múltiplas sincronizações simultâneas que causam race conditions
+  const isSyncingRef = useRef(false);
+
   const syncCartToSupabase = async (userId: string, currentCart: CartItem[]) => {
-    if (isCartLoading || !userId) return;
+    if (isCartLoading || !userId || isSyncingRef.current) return;
 
     try {
+      isSyncingRef.current = true;
+      console.log('[CartSync] Sincronizando carrinho com o banco...');
+      
       // 1. Deletar itens antigos (Limpeza para sincronização total)
-      // OTIMIZAÇÃO FUTURA: Usar UPSERT se o volume crescer muito
-      await supabase.from('cart_items').delete().eq('user_id', userId);
+      const { error: deleteError } = await supabase.from('cart_items').delete().eq('user_id', userId);
+      if (deleteError) throw deleteError;
 
-      // 2. Inserir novos (se houver)
+      // 2. Inserir novos (Deduplicados por segurança antes do envio)
       if (currentCart.length > 0) {
-        const { error } = await supabase.from('cart_items').insert(
-          currentCart.map(item => ({
+        const uniqueItems = currentCart.reduce((acc: CartItem[], item) => {
+          const key = `${item.id}-${item.selectedVariation || ''}-${item.selectedSize || ''}`;
+          if (!acc.some(i => `${i.id}-${i.selectedVariation || ''}-${i.selectedSize || ''}` === key)) {
+            acc.push(item);
+          }
+          return acc;
+        }, []);
+
+        const { error: insertError } = await supabase.from('cart_items').insert(
+          uniqueItems.map(item => ({
             user_id: userId,
             product_id: item.id,
             quantity: item.quantity,
-            selected_variation: item.selectedVariation,
-            selected_size: item.selectedSize,
+            selected_variation: item.selectedVariation || '',
+            selected_size: item.selected_size || item.selectedSize || '',
             selected: item.selected !== false
           }))
         );
-        if (error) throw error;
+        if (insertError) throw insertError;
       }
+      console.log('[CartSync] Sincronização concluída.');
     } catch (err) {
       console.error('[CartSync] Erro ao sincronizar carrinho:', err);
+    } finally {
+      isSyncingRef.current = false;
     }
   };
 
@@ -739,6 +990,13 @@ const App: React.FC = () => {
       if (error) throw error;
 
       if (data && data.length > 0) {
+        // Se o carrinho foi limpo recentemente (nos últimos 3s), não re-adicionamos do banco
+        // Isso evita que itens fantasmas voltem se a sincronização de limpeza ainda estiver pendente
+        if (Date.now() - lastClearedRef.current < 3000) {
+          console.log('[CartLoad] Abortando carga: carrinho limpo recentemente.');
+          return;
+        }
+
         // Precisamos dos produtos carregados para remontar o CartItem
         setCart(prevLocalCart => {
           const merged = [...prevLocalCart];
@@ -753,10 +1011,7 @@ const App: React.FC = () => {
               m.selectedVariation === dbItem.selected_variation
             );
 
-            if (existingIndex !== -1) {
-              // Já existe no carrinho local, somamos as quantidades
-              merged[existingIndex].quantity += dbItem.quantity;
-            } else {
+            if (existingIndex === -1) {
               // Resolver preço correto considerando a variação/tamanho selecionado
               let resolvedPrice = product.price;
               if (dbItem.selected_size && product.sizes && product.sizePrices) {
@@ -777,6 +1032,9 @@ const App: React.FC = () => {
                 selected: dbItem.selected
               });
             }
+            // Se já existe no carrinho local (carregado via localStorage), não somamos a quantidade
+            // para evitar o loop de duplicação a cada refresh. O localStorage é considerado a fonte
+            // mais atualizada para a sessão ativa.
           });
           return merged;
         });
@@ -874,8 +1132,8 @@ const App: React.FC = () => {
                 selectedSize: item.selected_size
               })),
               total: parseFloat(o.total),
-              shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : undefined,
-              platform_commission: o.platform_commission !== null ? parseFloat(o.platform_commission) : undefined,
+              shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : 0,
+              platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
               discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
               couponCode: o.coupon_code,
               status: o.status,
@@ -893,7 +1151,9 @@ const App: React.FC = () => {
               trackingHistory: o.tracking_history,
               paymentId: o.payment_id,
               paymentStatus: o.payment_status,
-              paymentStatusDetail: o.payment_status_detail
+              paymentStatusDetail: o.payment_status_detail,
+              customerName: o.customer_name,
+              customerEmail: o.customer_email
             }));
 
             // Adicionar IDs dos clientes vinculados aos pedidos para carregar o nome deles
@@ -965,6 +1225,15 @@ const App: React.FC = () => {
         } else if (item.price === 0 && product.price > 0) {
           correctPrice = product.price;
           correctDiscountPrice = (product as any).discountPrice;
+        } else {
+          // Fallback para produtos simples: garante que se o produto tem discountPrice na vitrine, o carrinho reflita isso
+          const productDiscountPrice = (product as any).discountPrice;
+          const productOriginalPrice = (product as any).originalPrice || product.price;
+          
+          if (productDiscountPrice && item.discountPrice !== productDiscountPrice) {
+            correctDiscountPrice = productDiscountPrice;
+            correctPrice = productOriginalPrice;
+          }
         }
 
         if (correctPrice !== item.price || correctDiscountPrice !== item.discountPrice) {
@@ -976,7 +1245,7 @@ const App: React.FC = () => {
 
       return changed ? updated : prevCart;
     });
-  }, [productsWithDiscounts]);
+  }, [productsWithDiscounts, cart.length]); // Monitoramos cart.length para disparar quando itens forem carregados do DB
 
   // Carregar carrinho do banco após o login e carregamento de produtos
 
@@ -1085,14 +1354,32 @@ const App: React.FC = () => {
 
         if (affiliate && affiliate.id !== activeAffiliateRef.current?.id) {
           setActiveAffiliate(affiliate);
-          localStorage.setItem('onbio_active_affiliate_id', affiliate.id);
+          // Persiste o objeto completo atomicamente — evita dessincronia entre affiliate_id e manager_id
+          localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+            id: affiliate.id,
+            name: affiliate.name,
+            managerId: affiliate.managerId || null,
+          }));
         }
       } else {
-        const savedId = localStorage.getItem('onbio_active_affiliate_id');
+        // Lê o objeto completo da sessão salva (fallback para chave legada por compatibilidade)
+        const sessionStr = localStorage.getItem('onbio_affiliate_session');
+        const savedSession = sessionStr ? JSON.parse(sessionStr) : null;
+        const savedId = savedSession?.id || localStorage.getItem('onbio_active_affiliate_id');
+
         if (savedId && !activeAffiliateRef.current) {
           const affiliate = usersRef.current.find(u => u.id === savedId);
           if (affiliate) {
             setActiveAffiliate(affiliate);
+            // Atualiza a sessão com dados atuais do usuário
+            localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+              id: affiliate.id,
+              name: affiliate.name,
+              managerId: affiliate.managerId || null,
+            }));
+          } else if (savedSession) {
+            // Sessao completa no storage: usa diretamente sem busca no banco
+            setActiveAffiliate(savedSession as any);
           } else {
             // Fallback: busca por ID no banco
             supabase.from('users').select('*').eq('id', savedId).maybeSingle().then(({ data }) => {
@@ -1100,6 +1387,11 @@ const App: React.FC = () => {
                 const foundAff = formatUserData(data);
                 if (foundAff.id !== activeAffiliateRef.current?.id) {
                   setActiveAffiliate(foundAff);
+                  localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+                    id: foundAff.id,
+                    name: foundAff.name,
+                    managerId: foundAff.managerId || null,
+                  }));
                 }
               }
             });
@@ -1117,12 +1409,61 @@ const App: React.FC = () => {
     };
   }, []); // Removido dependencies que causavam loop
 
+  // Segundo passe: quando a lista de users carrega e o afiliado da URL ainda não foi resolvido.
+  // Garante que o banner apareça imediatamente sem precisar aguardar o fallback assíncrono do DB.
+  useEffect(() => {
+    if (users.length === 0) return;
+    if (activeAffiliate) return; // já resolvido no primeiro passe
+
+    const searchParams = new URLSearchParams(window.location.search);
+    let refCode = searchParams.get('ref');
+
+    if (!refCode) {
+      const hash = window.location.hash;
+      if (hash.includes('ref=')) {
+        const hashParams = new URLSearchParams(hash.split('?')[1] || hash.replace('#', '').replace('?', ''));
+        refCode = hashParams.get('ref');
+      }
+    }
+
+    if (!refCode) return;
+
+    const affiliate = users.find(u => u.affiliateCode?.toUpperCase() === refCode!.toUpperCase());
+    if (affiliate) {
+      setActiveAffiliate(affiliate);
+      localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+        id: affiliate.id,
+        name: affiliate.name,
+        managerId: affiliate.managerId || null,
+      }));
+    }
+  }, [users]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleClearAffiliate = () => {
     console.log('[App] Clearing affiliate indication.');
     setActiveAffiliate(null);
+    // Remove sessão atômica e chaves legadas
+    localStorage.removeItem('onbio_affiliate_session');
     localStorage.removeItem('onbio_active_affiliate_id');
+    localStorage.removeItem('onbio_active_affiliate_manager_id');
     localStorage.removeItem('onbio_last_activity');
   };
+  
+  // Sincronização automática de Afiliados/Gestores logados
+  useEffect(() => {
+    if (currentUser && (currentUser.role === 'AFFILIATE' || currentUser.role === 'MANAGER')) {
+      // Só sincroniza automaticamente se NÃO houver nenhum afiliado ativo (indicação externa)
+      if (!activeAffiliate) {
+        console.log('[App] Iniciando auto-atribuição para usuário logado:', currentUser.name);
+        setActiveAffiliate(currentUser);
+        localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+          id: currentUser.id,
+          name: currentUser.name,
+          managerId: currentUser.managerId || null,
+        }));
+      }
+    }
+  }, [currentUser, activeAffiliate]);
 
   // Inactivity Timeout for Affiliate Indication
   useEffect(() => {
@@ -1135,8 +1476,17 @@ const App: React.FC = () => {
       if (last) {
         const timeSinceLastActivity = Date.now() - parseInt(last);
         if (timeSinceLastActivity > INACTIVITY_LIMIT) {
-          console.log('[Inactivity] Affiliate session expired after 5 minutes.');
-          handleClearAffiliate();
+          // Só limpa se o carrinho não tiver itens com desconto de afiliado
+          const hasDiscountedItems = cart.some(item => item.discountPrice && item.discountPrice < item.price);
+          
+          if (!hasDiscountedItems) {
+            console.log('[Inactivity] Affiliate session expired.');
+            handleClearAffiliate();
+          } else {
+            // Se tem itens com desconto, renovamos o timestamp para não ficar tentando limpar toda hora
+            localStorage.setItem('onbio_last_activity', Date.now().toString());
+            console.log('[Inactivity] Affiliate session timeout reached but cart has discounted items. Keeping session.');
+          }
         }
       } else {
         // Se não tem timestamp, inicia agora
@@ -1225,6 +1575,18 @@ const App: React.FC = () => {
       if (updates.paymentMethod !== undefined) dbUpdates.payment_method = updates.paymentMethod;
 
       if (Object.keys(dbUpdates).length > 0) {
+        // Calculate platform commission if status is changing to APPROVED and not already set
+        if (dbUpdates.status === OrderStatus.APPROVED) {
+          const currentOrder = orders.find(o => o.id === id);
+          if (currentOrder && !currentOrder.platform_commission) {
+            const platformPercentage = rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03;
+            const total = currentOrder.total || 0;
+            const shipping = currentOrder.shippingCost || 0;
+            dbUpdates.platform_commission = (total - shipping) * platformPercentage;
+            updates.platform_commission = dbUpdates.platform_commission;
+          }
+        }
+
         console.log('[handleUpdateOrder] Updating order:', id, 'with:', dbUpdates);
         const { data, error } = await supabase.from('orders').update(dbUpdates).eq('id', id).select();
         if (error) throw error;
@@ -1723,7 +2085,11 @@ const App: React.FC = () => {
     const affiliate = users.find(u => u.affiliateCode?.toUpperCase() === code.toUpperCase());
     if (affiliate) {
       setActiveAffiliate(affiliate);
-      localStorage.setItem('onbio_active_affiliate_id', affiliate.id);
+      localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+        id: affiliate.id,
+        name: affiliate.name,
+        managerId: affiliate.managerId || null,
+      }));
       alert(`Referência Ativa: Você está comprando com indicação de ${affiliate.name}`);
     } else {
       alert('Código de afiliado não encontrado. Verifique se o código está correto.');
@@ -1766,8 +2132,39 @@ const App: React.FC = () => {
   };
 
   const handlePlaceOrder = async (order: Order, options?: { silent?: boolean }) => {
-    const finalAffiliateId = activeAffiliate?.id || localStorage.getItem('onbio_active_affiliate_id') || undefined;
-    const finalManagerId = activeAffiliate?.managerId || undefined;
+    // Lê sessão do afiliado de forma atômica — garante que affiliate e manager sempre ficam juntos
+    const sessionStr = localStorage.getItem('onbio_affiliate_session');
+    const storedSession = sessionStr ? JSON.parse(sessionStr) : null;
+
+    // Fallback para chaves legadas (compatibilidade com browsers sem a sessão nova)
+    const legacyAffiliateId = localStorage.getItem('onbio_active_affiliate_id');
+    const legacyManagerId = localStorage.getItem('onbio_active_affiliate_manager_id');
+
+    let finalAffiliateId = activeAffiliate?.id || storedSession?.id || legacyAffiliateId || undefined;
+    
+    // Auto-atribuição para afiliados ou gestores comprando em sua própria conta
+    if (!finalAffiliateId && (currentUser?.role === 'AFFILIATE' || currentUser?.role === 'MANAGER')) {
+      console.log('[Order] Auto-atribuição detectada para usuário logado:', currentUser.name, 'Role:', currentUser.role);
+      finalAffiliateId = currentUser.id;
+    }
+    
+    // managerId: estado React > sessão atômica > chave legada > lista de usuários em memória
+    let finalManagerId = activeAffiliate?.managerId || storedSession?.managerId || legacyManagerId || undefined;
+    
+    // Se o afiliado foi auto-atribuído, pegamos o manager dele
+    if (finalAffiliateId === currentUser?.id && !finalManagerId) {
+      finalManagerId = currentUser?.managerId;
+    }
+
+    if (!finalManagerId && finalAffiliateId) {
+      const affiliateUser = users.find(u => u.id === finalAffiliateId);
+      finalManagerId = affiliateUser?.managerId;
+    }
+
+    // Guarda de consistência: manager sem afiliado indica problema de sessão
+    if (finalManagerId && !finalAffiliateId) {
+      console.warn('[Order] WARN: manager_id definido mas affiliate_id ausente. Sessão inconsistente detectada.');
+    }
     
     const orderWithAffiliate = {
       ...order,
@@ -1804,29 +2201,53 @@ const App: React.FC = () => {
           payment_status: orderWithAffiliate.paymentStatus,
           payment_status_detail: orderWithAffiliate.paymentStatusDetail,
           payment_data: orderWithAffiliate.payment_data
-        }, { onConflict: 'id' })
+        })
         .select()
         .single();
 
-      if (orderError) throw orderError;
+      if (orderError) {
+        console.error('[Order] Error upserting order table:', orderError);
+        throw orderError;
+      }
 
-      // Save order items safely using UPSERT relying on the new Unique constraint (order_id, product_id)
+      // Group items by unique key (product + variation + size) to prevent overwriting
+      // when the same combination appears multiple times in the cart.
       if (orderWithAffiliate.items && orderWithAffiliate.items.length > 0) {
-        const { error: itemsError } = await supabase
-          .from('order_items')
-          .upsert(
-            orderWithAffiliate.items.map(item => ({
-              order_id: orderWithAffiliate.id,
-              product_id: item.productId,
-              quantity: item.quantity,
-              price: item.price,
-              selected_variation: item.selectedVariation,
-              selected_size: item.selectedSize
-            })),
-            { onConflict: 'order_id, product_id' }
+        const groupedItems = orderWithAffiliate.items.reduce((acc: any[], item) => {
+          const key = `${item.productId}-${item.selectedVariation || ''}-${item.selectedSize || ''}`;
+          const existingIndex = acc.findIndex(i => 
+            `${i.productId}-${i.selectedVariation || ''}-${i.selectedSize || ''}` === key
           );
+          
+          if (existingIndex !== -1) {
+            acc[existingIndex].quantity += item.quantity;
+          } else {
+            acc.push({ ...item });
+          }
+          return acc;
+        }, []);
 
-        if (itemsError) throw itemsError;
+        // Use upsert with explicit conflict resolution to prevent 409 errors
+        if (groupedItems.length > 0) {
+          const { error: itemsError } = await supabase
+            .from('order_items')
+            .upsert(
+              groupedItems.map(item => ({
+                order_id: orderWithAffiliate.id,
+                product_id: item.productId,
+                quantity: item.quantity,
+                price: item.price,
+                selected_variation: item.selectedVariation || '',
+                selected_size: item.selectedSize || ''
+              })),
+              { onConflict: 'order_id,product_id,selected_variation,selected_size' }
+            );
+
+          if (itemsError) {
+            console.error('[Order] Error upserting order items:', itemsError);
+            throw itemsError;
+          }
+        }
       }
 
       setOrders(prev => {
@@ -1851,6 +2272,7 @@ const App: React.FC = () => {
       }
 
       if (!options?.silent) {
+        lastClearedRef.current = Date.now(); // Marca o momento da limpeza
         setCart([]);
         setView(currentUser ? 'customer-dashboard' : 'store');
         alert(`Pedido registrado com sucesso via ${order.paymentMethod}!`);
@@ -1885,12 +2307,15 @@ const App: React.FC = () => {
       } else {
         console.log(`[Order] Notificações silenciadas para pedido ${orderWithAffiliate.status}. Aguardando aprovação.`);
       }
-    } catch (error) {
-      console.error('Erro ao salvar pedido no banco de dados:', JSON.stringify(error, null, 2));
-      if (!options?.silent) {
-        alert('Erro ao processar pedido. Por favor, tente novamente.');
+    } catch (error: any) {
+      console.error('Erro crítico ao salvar pedido:', error.message || error);
+      if (error.code === '42P10') {
+        console.error('[Postgres Hint] O erro 42P10 indica que a especificação de conflito no upsert não bate com as restrições da tabela. Verifique se o ID é PK.');
       }
-      throw error; // CRITICAL: Bubbles error back to CheckoutView instead of swallowed success
+      if (!options?.silent) {
+        alert(`Erro ao processar pedido: ${error.message || 'Verifique o console'}`);
+      }
+      throw error;
     }
   };
 
@@ -1921,15 +2346,39 @@ const App: React.FC = () => {
       if (!order) return;
 
       // 2. Atualizar no banco de dados
-      const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
-      if (error) throw error;
+      const platformPercentage = rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03;
+      const dbUpdates: any = { status };
+      
+      if (status === OrderStatus.APPROVED && !order.platform_commission) {
+        const total = order.total || 0;
+        const shipping = order.shippingCost || 0;
+        dbUpdates.platform_commission = (total - shipping) * platformPercentage;
+      }
 
-      // 2.1. Notificar Admin e Cliente sobre pedido APROVADO (Apenas se estiver mudando para APPROVED agora)
+      const { error } = await supabase.from('orders').update(dbUpdates).eq('id', orderId);
+      if (error) throw error;
+      
+      if (dbUpdates.platform_commission) {
+        order.platform_commission = dbUpdates.platform_commission;
+      }
+
+      // 2.1. Notificar Admin, Parceiros e Cliente sobre pedido APROVADO (Apenas se estiver mudando para APPROVED agora)
       if (status === OrderStatus.APPROVED && order.status !== OrderStatus.APPROVED) {
         const customer = users.find(u => u.id === order.customerId) || { name: 'Cliente', email: order.customerEmail || '' } as any;
 
-        // Notificação para Admin
-        sendAdminOrderNotification({ ...order, status }, customer, products);
+        // 2.1.1. Lista de Destinatários (Admin + Parceiros)
+        const recipients = ['contato@onbio.eco.br'];
+        if (order.affiliateId) {
+          const aff = users.find(u => u.id === order.affiliateId);
+          if (aff?.email) recipients.push(aff.email);
+        }
+        if (order.managerId) {
+          const mgr = users.find(u => u.id === order.managerId);
+          if (mgr?.email) recipients.push(mgr.email);
+        }
+
+        // Enviar para Admin e Parceiros
+        sendOrderNotification({ ...order, status }, customer, products, recipients);
 
         // Notificação para Cliente (Confirmação de Pagamento Aprovado)
         if (customer.email && !customer.email.includes('visitante@onbio.eco.br')) {
@@ -1937,124 +2386,127 @@ const App: React.FC = () => {
         }
       }
 
-      // 3. Lógica de Comissão (Apenas se aprovado e não calculado)
+      // 3. Lógica de Comissão e Notificação
       let newCommissions: Commission[] = [];
       let updatedOrder = { ...order, status };
 
-      if (status === OrderStatus.APPROVED && order.affiliateId && !order.commissionCalculated) {
-        updatedOrder.commissionCalculated = true;
+      if (status === OrderStatus.APPROVED && order.affiliateId) {
+        // 3.1. Fallback: Se por algum motivo o banco de dados ainda não calculou, calculamos aqui
+        if (!order.commissionCalculated) {
+          updatedOrder.commissionCalculated = true;
 
-        // --- NOVA LÓGICA DE DATA DE PAGAMENTO (15 OU ÚLTIMO DIA DO MÊS) ---
-        // Pedidos realizados do dia 29 até o 13 deverão ser liberado para saque no dia 15
-        // Pedidos realizados do dia 14 até o dia 28 deverão ser liberado para saque no ultimo dia do mês.
-        const orderDate = new Date(order.createdAt);
-        const orderDay = orderDate.getDate();
-        let paymentDate = new Date(orderDate);
+          // --- NOVA LÓGICA DE DATA DE PAGAMENTO (15 OU ÚLTIMO DIA DO MÊS) ---
+          const orderDate = new Date(order.createdAt);
+          const orderDay = orderDate.getDate();
+          let paymentDate = new Date(orderDate);
 
-        const s1 = rules.CYCLE_1_START || 29;
-        const e1 = rules.CYCLE_1_END || 13;
-        const p1 = rules.PAYMENT_DAY_1 || 15;
+          const s1 = rules.CYCLE_1_START || 29;
+          const e1 = rules.CYCLE_1_END || 13;
+          const p1 = rules.PAYMENT_DAY_1 || 15;
 
-        // Verifica se cai no Ciclo 1 (vire o mês ou não)
-        const isInCycle1 = s1 > e1 ? (orderDay >= s1 || orderDay <= e1) : (orderDay >= s1 && orderDay <= e1);
+          const isInCycle1 = s1 > e1 ? (orderDay >= s1 || orderDay <= e1) : (orderDay >= s1 && orderDay <= e1);
 
-        if (isInCycle1) {
-          // Paga dia PAYMENT_DAY_1 do próximo mês (se orderDay >= s1) ou do mesmo mês (se orderDay <= e1)
-          if (orderDay >= s1) {
-            paymentDate.setMonth(paymentDate.getMonth() + 1);
-          }
-          paymentDate.setDate(p1);
-        } else {
-          // Paga no Ciclo 2
-          const p2 = rules.PAYMENT_DAY_2 || 0;
-          paymentDate.setMonth(paymentDate.getMonth() + 1);
-          if (p2 === 0) {
-            paymentDate.setDate(0); // Último dia do mês
+          if (isInCycle1) {
+            if (orderDay >= s1) paymentDate.setMonth(paymentDate.getMonth() + 1);
+            paymentDate.setDate(p1);
           } else {
-            paymentDate.setDate(p2);
+            const p2 = rules.PAYMENT_DAY_2 || 0;
+            paymentDate.setMonth(paymentDate.getMonth() + 1);
+            if (p2 === 0) paymentDate.setDate(0);
+            else paymentDate.setDate(p2);
           }
-        }
 
-        const formattedPaymentDate = paymentDate.toISOString().split('T')[0];
-        // Release date mantemos como hoje para que o Admin veja o filtro corretamente, 
-        // mas a regra de visualização para o usuário será baseada na paymentDate calculada acima.
-        const releaseDate = new Date();
+          const formattedPaymentDate = paymentDate.toISOString().split('T')[0];
+          const releaseDate = new Date(order.createdAt);
+          releaseDate.setDate(releaseDate.getDate() + (rules.RELEASE_DAYS || 7));
 
-        const baseAmountForCommission = order.total - (order.shippingCost || 0);
-        const affiliateCommissionAmount = baseAmountForCommission * rules.AFFILIATE_FIXED_PERCENTAGE;
+          const baseAmountForCommission = order.total - (order.shippingCost || 0);
+          const affiliateCommissionAmount = baseAmountForCommission * rules.AFFILIATE_FIXED_PERCENTAGE;
 
-        newCommissions.push({
-          id: `com_d_${Math.random().toString(36).substr(2, 9)}`,
-          orderId: order.id,
-          userId: order.affiliateId,
-          amount: affiliateCommissionAmount,
-          type: 'DIRECT',
-          status: 'PENDING',
-          releaseDate: releaseDate.toISOString(),
-          paymentDate: formattedPaymentDate
-        });
-
-        const affiliateUser = users.find(u => u.id === order.affiliateId);
-        // Só sobe comissão indireta se o vendedor for um AFILIADO (Gestores não sobem comissão para seus antigos gestores)
-        if (affiliateUser?.managerId && affiliateUser.role !== UserRole.MANAGER) {
-          const managerId = affiliateUser.managerId;
-          const today = new Date();
-          const currentMonth = today.getMonth();
-          const currentYear = today.getFullYear();
-
-          const teamMembers = users.filter(u => u.managerId === managerId);
-          const teamMemberIds = new Set(teamMembers.map(m => m.id));
-          // Inclui o próprio gestor no faturamento para cálculo de metas dele
-          teamMemberIds.add(managerId);
-
-          // Cálculo do faturamento do mês do gestor (para cumulativo)
-          const teamOrders = orders.map(o => o.id === orderId ? updatedOrder : o).filter(o => {
-            const oDate = new Date(o.createdAt);
-            return o.status === OrderStatus.APPROVED &&
-              o.affiliateId &&
-              teamMemberIds.has(o.affiliateId) &&
-              oDate.getMonth() === currentMonth &&
-              oDate.getFullYear() === currentYear;
-          });
-
-          const teamTotalSales = teamOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
-
-          // Lógica CUMULATIVA: Ganha a base (5%) + a soma de todos os bônus dos níveis atingidos
-          let cumulativeBonusRate = 0;
-          tiers.forEach(t => {
-            if (teamTotalSales >= t.minSales) {
-              cumulativeBonusRate += t.managerBonusPercentage;
-            }
-          });
-
-          const totalManagerRate = rules.MANAGER_BASE_PERCENTAGE + cumulativeBonusRate;
-          const managerCommissionAmount = baseAmountForCommission * totalManagerRate;
           newCommissions.push({
-            id: `com_i_${Math.random().toString(36).substr(2, 9)}`,
+            id: `com_d_${Math.random().toString(36).substr(2, 9)}`,
             orderId: order.id,
-            userId: affiliateUser.managerId,
-            amount: managerCommissionAmount,
-            type: 'INDIRECT',
+            userId: order.affiliateId,
+            amount: affiliateCommissionAmount,
+            type: 'DIRECT',
             status: 'PENDING',
             releaseDate: releaseDate.toISOString(),
             paymentDate: formattedPaymentDate
           });
+
+          const affiliateUser = users.find(u => u.id === order.affiliateId);
+          if (affiliateUser?.managerId && affiliateUser.role !== UserRole.MANAGER) {
+            const managerId = affiliateUser.managerId;
+            const today = new Date();
+            const currentMonth = today.getMonth();
+            const currentYear = today.getFullYear();
+            const teamMembers = users.filter(u => u.managerId === managerId);
+            const teamMemberIds = new Set(teamMembers.map(m => m.id));
+            teamMemberIds.add(managerId);
+
+            const teamOrders = orders.map(o => o.id === orderId ? updatedOrder : o).filter(o => {
+              const oDate = new Date(o.createdAt);
+              return o.status === OrderStatus.APPROVED &&
+                o.affiliateId &&
+                teamMemberIds.has(o.affiliateId) &&
+                oDate.getMonth() === currentMonth &&
+                oDate.getFullYear() === currentYear;
+            });
+
+            const teamTotalSales = teamOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
+            let cumulativeBonusRate = 0;
+            tiers.forEach(t => {
+              if (teamTotalSales >= t.minSales) cumulativeBonusRate += t.managerBonusPercentage;
+            });
+
+            const totalManagerRate = rules.MANAGER_BASE_PERCENTAGE + cumulativeBonusRate;
+            const managerCommissionAmount = baseAmountForCommission * totalManagerRate;
+            newCommissions.push({
+              id: `com_i_${Math.random().toString(36).substr(2, 9)}`,
+              orderId: order.id,
+              userId: affiliateUser.managerId,
+              amount: managerCommissionAmount,
+              type: 'INDIRECT',
+              status: 'PENDING',
+              releaseDate: releaseDate.toISOString(),
+              paymentDate: formattedPaymentDate
+            });
+          }
+
+          // Salvar comissões no banco
+          await saveCommissionsAndMarkOrder(orderId, newCommissions);
         }
 
-        // Salvar comissões no banco
-        await saveCommissionsAndMarkOrder(orderId, newCommissions);
+        // 3.2. Notificar Parceiros (Buscando o que foi gerado pelo Trigger ou pelo Fallback)
+        // Aguardamos um pouco para o trigger terminar se necessário
+        setTimeout(async () => {
+          const { data: dbCommissions } = await supabase
+            .from('commissions')
+            .select('*')
+            .eq('order_id', orderId);
 
-        // Notificar parceiros sobre as comissões
-        newCommissions.forEach(comm => {
-          const partner = users.find(u => u.id === comm.userId);
-          if (partner) {
-            sendCommissionNotification(partner, comm, order.id);
+          if (dbCommissions && dbCommissions.length > 0) {
+            dbCommissions.forEach(comm => {
+              const partner = users.find(u => u.id === comm.user_id);
+              if (partner) {
+                sendCommissionNotification(partner, {
+                  id: comm.id,
+                  orderId: comm.order_id,
+                  userId: comm.user_id,
+                  amount: comm.amount,
+                  type: comm.type,
+                  status: comm.status,
+                  releaseDate: comm.release_date,
+                  paymentDate: comm.payment_date
+                }, order.id);
+              }
+            });
           }
-        });
+        }, 1000);
       }
 
-      // 4. Lógica de Cancelamento
-      if (status === OrderStatus.CANCELLED) {
+      // 4. Lógica de Cancelamento ou Estorno
+      if (status === OrderStatus.CANCELLED || status === OrderStatus.REFUNDED) {
         await supabase.from('commissions').update({ status: 'BLOCKED' }).eq('order_id', orderId);
       }
 
@@ -2065,7 +2517,7 @@ const App: React.FC = () => {
         setCommissions(prev => [...prev, ...newCommissions]);
       }
 
-      if (status === OrderStatus.CANCELLED) {
+      if (status === OrderStatus.CANCELLED || status === OrderStatus.REFUNDED) {
         setCommissions(prev => prev.map(c => c.orderId === orderId ? { ...c, status: 'BLOCKED' } : c));
       }
 
@@ -2198,6 +2650,11 @@ const App: React.FC = () => {
       itemOriginalPrice = product.originalPrice || product.price;
     }
 
+    // Se houver um desconto ativo (itemDiscountPrice), garantimos que o itemPrice seja esse valor
+    if (itemDiscountPrice !== undefined && itemDiscountPrice > 0) {
+      itemPrice = itemDiscountPrice;
+    }
+
     setCart(prev => {
       const existing = prev.find(item =>
         item.id === product.id &&
@@ -2305,6 +2762,10 @@ const App: React.FC = () => {
       return;
     }
 
+    // Redirecionamento e liberação final do estado de reset
+    isResettingPasswordRef.current = false;
+    setForcePasswordReset(false);
+
     const targetView = u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'store' : 'dashboard');
     console.log('[Auth] Redirecionamento final após login:', targetView);
 
@@ -2388,7 +2849,8 @@ const App: React.FC = () => {
         icon_name: c.iconName,
         affiliate_discount_percentage: c.affiliateDiscountPercentage,
         is_featured: c.isFeatured,
-        featured_order: c.featuredOrder || 0
+        featured_order: c.featuredOrder || 0,
+        is_enabled: c.is_enabled
       }));
 
       const { error } = await supabase.from('categories').upsert(payload);
@@ -2585,7 +3047,8 @@ const App: React.FC = () => {
         new_config: {
           superfrete_token: newConfig.superFreteToken,
           origin_zip_code: newConfig.originZipCode,
-          enabled: newConfig.enabled
+          enabled: newConfig.enabled,
+          is_sandbox: newConfig.isSandbox
         }
       });
       if (error) throw error;
@@ -2747,7 +3210,8 @@ const App: React.FC = () => {
         variation_dimensions: product.variationDimensions,
         usage_instructions: product.usageInstructions,
         important_info: product.importantInfo,
-        included_items: product.includedItems
+        included_items: product.includedItems,
+        is_enabled: product.is_enabled
       });
 
       const { error } = await supabase.from('products').insert(payload);
@@ -2794,7 +3258,8 @@ const App: React.FC = () => {
         variation_dimensions: updatedProduct.variationDimensions,
         usage_instructions: updatedProduct.usageInstructions,
         important_info: updatedProduct.importantInfo,
-        included_items: updatedProduct.includedItems
+        included_items: updatedProduct.includedItems,
+        is_enabled: updatedProduct.is_enabled
       });
 
       const { error } = await supabase.from('products').update(payload).eq('id', updatedProduct.id);
@@ -2966,8 +3431,8 @@ const App: React.FC = () => {
             selectedSize: item.selected_size
           })),
           total: parseFloat(o.total),
-          shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : undefined,
-          platform_commission: o.platform_commission !== null ? parseFloat(o.platform_commission) : undefined,
+          shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : 0,
+          platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
           discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
           couponCode: o.coupon_code,
           status: o.status,
@@ -2985,7 +3450,9 @@ const App: React.FC = () => {
           trackingHistory: o.tracking_history,
           paymentId: o.payment_id,
           paymentStatus: o.payment_status,
-          paymentStatusDetail: o.payment_status_detail
+          paymentStatusDetail: o.payment_status_detail,
+          customerName: o.customer_name,
+          customerEmail: o.customer_email
         })));
       }
 
@@ -3038,7 +3505,7 @@ const App: React.FC = () => {
     Object.keys(sessionStorage).forEach(key => {
       if (key.startsWith('cart_loaded_')) sessionStorage.removeItem(key);
     });
-    // View redirect is handled by listener but explicit support doesn't hurt
+    hasLoadedDeferredRef.current = false;
     setView('store');
     window.scrollTo(0, 0);
   };
@@ -3087,8 +3554,26 @@ const App: React.FC = () => {
           <div className="w-12 h-12 border-4 border-slate-100 border-t-[#002b5c] rounded-full animate-spin"></div>
         </div>
       ) : (
-        <main className={`${view === 'store' ? 'w-full' : 'container mx-auto px-4'} py-8 transition-all duration-300 flex-grow`}>
-          {view === 'login' && (
+        <main className={`${(view === 'store' || view === 'admin') ? 'w-full' : 'container mx-auto px-4'} py-8 transition-all duration-300 flex-grow relative`}>
+          {/* Só mostramos o spinner de bloqueio total se NÃO tivermos um usuário carregado ou se for o primeiro carregamento */}
+          {isCheckingContract && !currentUser ? (
+            <div className="flex flex-col items-center justify-center min-h-[60vh]">
+              <div className="w-12 h-12 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin"></div>
+              <p className="mt-4 text-slate-500 font-medium">Autenticando segurança...</p>
+            </div>
+          ) : mustAcceptContract && activeContract ? (
+            <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-10">
+              <div className="w-20 h-20 bg-blue-50 text-blue-600 rounded-3xl flex items-center justify-center mb-6 animate-bounce">
+                <ShieldCheck size={40} />
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 mb-2 uppercase tracking-tight">Assinatura Obrigatória</h2>
+              <p className="text-slate-500 max-w-md mx-auto font-medium leading-relaxed">
+                Detectamos uma atualização nos termos de parceria. Para sua segurança e conformidade, é necessário ler e aceitar o novo contrato antes de prosseguir.
+              </p>
+            </div>
+          ) : (
+            <>
+              {view === 'login' && (
             <LoginView
               forceReset={forcePasswordReset}
               onResetStart={() => { isResettingPasswordRef.current = true; }}
@@ -3228,6 +3713,7 @@ const App: React.FC = () => {
           {view === 'product-detail' && selectedProduct && (
             <ProductDetailView
               product={productsWithDiscounts.find(p => p.id === selectedProduct?.id) || selectedProduct!}
+              categoryName={categories.find(c => c.id === (productsWithDiscounts.find(p => p.id === selectedProduct?.id) || selectedProduct!).categoryId)?.name}
               onAddToCart={handleAddToCart}
               onBack={() => setView('store')}
               currentUser={currentUser}
@@ -3247,9 +3733,12 @@ const App: React.FC = () => {
               onToggleSelectAll={(selected) => setCart(prev => prev.map(i => ({ ...i, selected })))}
               activeAffiliate={activeAffiliate}
               onPlaceOrder={handlePlaceOrder}
-              onCheckoutSuccess={(shouldRedirect = true) => {
+              onCheckoutSuccess={(shouldRedirect = true, tab?: string) => {
                 setCart(prev => prev.filter(i => i.selected === false));
                 if (shouldRedirect) {
+                  if (tab === 'orders') {
+                    setDashboardInitialTab('pedidos');
+                  }
                   setView(currentUser ? 'customer-dashboard' : 'store');
                   window.scrollTo(0, 0);
                 }
@@ -3261,6 +3750,7 @@ const App: React.FC = () => {
               onBack={() => { setView('store'); window.scrollTo(0, 0); }}
               originAddress={{ zipCode: logisticsConfig.originZipCode } as any}
               superFreteToken={logisticsConfig.superFreteToken}
+              isSandbox={logisticsConfig.isSandbox}
               paymentConfig={paymentConfig}
               products={products}
             />
@@ -3278,6 +3768,7 @@ const App: React.FC = () => {
                 logisticsConfig={logisticsConfig}
                 paymentConfig={paymentConfig}
                 onSubmitTestimonial={handleAddTestimonial}
+                initialTab={dashboardInitialTab}
               />
             </Suspense>
           )}
@@ -3355,8 +3846,12 @@ const App: React.FC = () => {
                 onRefreshBlingQueue={handleRefreshBlingQueue}
                 onReprocessBlingOrder={handleReprocessBlingOrder}
                 onForceSyncBling={handleForceSyncBling}
+                currentUser={currentUser}
+                onWithdrawalRequest={handleWithdrawalRequest}
               />
             </Suspense>
+          )}
+            </>
           )}
         </main>
       )}
@@ -3370,6 +3865,14 @@ const App: React.FC = () => {
         onAccept={() => console.log('Cookies accepted')}
         onViewPrivacy={() => { setView('security'); window.scrollTo(0, 0); }}
       />
+
+      {mustAcceptContract && activeContract && (
+        <ContractModal
+          contract={activeContract}
+          onAccept={handleAcceptContract}
+          isMandatory={true}
+        />
+      )}
     </div>
   );
 };

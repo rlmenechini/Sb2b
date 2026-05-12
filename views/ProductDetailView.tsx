@@ -10,6 +10,7 @@ import { Alert } from '../components/Alert';
 
 interface ProductDetailViewProps {
   product: Product;
+  categoryName?: string;
   onAddToCart: (p: Product, qty: number, variation?: string, size?: string) => void;
   onBack: () => void;
   currentUser: User | null;
@@ -18,13 +19,18 @@ interface ProductDetailViewProps {
 }
 
 const ProductDetailView: React.FC<ProductDetailViewProps> = ({
-  product, onAddToCart, onBack, currentUser, testimonials, onAddTestimonial
+  product, categoryName, onAddToCart, onBack, currentUser, testimonials, onAddTestimonial
 }) => {
   const [quantity, setQuantity] = useState(1);
   const [selectedSize, setSelectedSize] = useState('');
   const [mainImage, setMainImage] = useState(product.images[0]);
   const [openSection, setOpenSection] = useState<'eval' | null>(null);
+  const [sizeError, setSizeError] = useState(false);
   const [activeInfoTab, setActiveInfoTab] = useState<'desc' | 'usage' | 'info' | 'items'>('desc');
+
+  const isAromaCategory = categoryName?.toLowerCase() === 'kits premium dia das mães' || 
+                          categoryName?.toLowerCase() === 'kits essenciais dia das mães';
+
 
   // Review form state
   const [rating, setRating] = useState(5);
@@ -227,9 +233,19 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-6 space-y-3">
-            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-              <Plus size={12} className="text-blue-500" /> Escolha o tamanho
+          <div
+            id="size-selector"
+            className={`border-t pt-6 space-y-3 transition-all duration-300 ${
+              sizeError ? 'border-red-400' : 'border-slate-100'
+            } ${sizeError ? 'animate-shake' : ''}`}
+          >
+            <p className={`text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 ${
+              sizeError ? 'text-red-500' : 'text-slate-400'
+            }`}>
+              <Plus size={12} className={sizeError ? 'text-red-500' : 'text-blue-500'} />
+              {sizeError 
+                ? (isAromaCategory ? '⚠ Selecione um aroma para continuar' : '⚠ Selecione um tamanho para continuar') 
+                : (isAromaCategory ? 'Escolha o Aroma' : 'Escolha o tamanho')}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {product.sizes?.map((size, idx) => {
@@ -244,10 +260,17 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   key={size}
                   onClick={() => { 
                     setSelectedSize(size); 
+                    setSizeError(false);
                     setQuantity(1); 
                     if (targetImg) setMainImage(targetImg);
                   }}
-                  className={`px-4 py-2 rounded-lg text-[10px] font-black transition-all border ${selectedSize === size ? 'bg-[#002b5c] text-white border-[#002b5c]' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}
+                  className={`px-4 py-2 rounded-lg text-[10px] font-black transition-all border ${
+                    selectedSize === size
+                      ? 'bg-[#002b5c] text-white border-[#002b5c]'
+                      : sizeError
+                        ? 'bg-white text-red-500 border-red-300 hover:border-red-500'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+                  }`}
                 >
                   {size}
                 </button>
@@ -281,31 +304,52 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           </div>
 
           <div className="flex flex-wrap gap-4 pt-4 items-center">
-            <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white h-14">
-              <button onClick={() => setQuantity(prev => Math.max(1, prev - 1))} className="w-12 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-r border-slate-100 transition-colors">
+            <div className={`flex items-center border rounded-lg overflow-hidden bg-white h-14 ${product.stock <= 0 ? 'opacity-50 border-slate-100' : 'border-slate-200'}`}>
+              <button 
+                disabled={product.stock <= 0}
+                onClick={() => setQuantity(prev => Math.max(1, prev - 1))} 
+                className="w-12 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-r border-slate-100 transition-colors disabled:cursor-not-allowed"
+              >
                 <Minus size={16} />
               </button>
               <input
                 type="number"
                 min="1"
+                disabled={product.stock <= 0}
                 value={quantity}
                 onChange={handleQuantityChange}
-                className="w-12 text-center font-black text-slate-900 outline-none h-full bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-12 text-center font-black text-slate-900 outline-none h-full bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:cursor-not-allowed"
               />
-              <button onClick={() => setQuantity(prev => prev + 1)} className="w-12 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-l border-slate-100 transition-colors">
+              <button 
+                disabled={product.stock <= 0}
+                onClick={() => setQuantity(prev => prev + 1)} 
+                className="w-12 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-l border-slate-100 transition-colors disabled:cursor-not-allowed"
+              >
                 <Plus size={16} />
               </button>
             </div>
 
             <button
+              disabled={product.stock <= 0}
               onClick={() => {
+                const hasSizes = product.sizes && product.sizes.length > 0;
+                if (hasSizes && !selectedSize) {
+                  setSizeError(true);
+                  setTimeout(() => setSizeError(false), 3000);
+                  document.getElementById('size-selector')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  return;
+                }
                 onAddToCart(product, quantity, '', selectedSize);
                 setSuccessMessage('Item adicionado ao carrinho!');
                 setTimeout(() => setSuccessMessage(null), 3000);
               }}
-              className="flex-1 bg-[#00a859] hover:bg-[#008f4b] text-white h-14 rounded-lg font-black text-lg uppercase tracking-widest transition-all shadow-lg active:scale-[0.98] flex items-center justify-center gap-3"
+              className={`flex-1 h-14 rounded-lg font-black text-lg uppercase tracking-widest transition-all shadow-lg flex items-center justify-center gap-3 ${
+                product.stock <= 0 
+                ? 'bg-slate-200 text-slate-400 cursor-not-allowed border-2 border-slate-100 shadow-none' 
+                : 'bg-[#00a859] hover:bg-[#008f4b] text-white active:scale-[0.98]'
+              }`}
             >
-              Comprar
+              {product.stock <= 0 ? 'Produto Esgotado' : 'Comprar'}
             </button>
           </div>
 

@@ -54,7 +54,11 @@ const Navbar: React.FC<NavbarProps> = ({
           <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-5 pointer-events-none"></div>
           <div className="flex items-center gap-2 relative z-10">
             <Link2 size={14} className="text-blue-300" />
-            <span>Você está comprando com <span className="text-blue-300">indicação especial</span> de:</span>
+            {activeAffiliate.id === currentUser?.id ? (
+              <span>Seu <span className="text-blue-300">benefício de parceiro</span> está ativo:</span>
+            ) : (
+              <span>Você está comprando com <span className="text-blue-300">indicação especial</span> de:</span>
+            )}
             <span className="bg-white/10 px-3 py-1 rounded-lg border border-white/10 shadow-sm ml-1 text-white/90">
               {activeAffiliate.name}
             </span>
@@ -62,7 +66,9 @@ const Navbar: React.FC<NavbarProps> = ({
           <div className="h-4 w-px bg-white/10 hidden sm:block relative z-10"></div>
           <div className="flex items-center gap-2 text-emerald-400 font-black relative z-10">
             <Sparkles size={14} className="animate-pulse" />
-            <span className="animate-pulse">Descontos de Afiliado Ativados em várias categorias!</span>
+            <span className="animate-pulse">
+              Descontos de {currentUser?.role === 'MANAGER' ? 'Gestor' : 'Afiliado'} Ativados em várias categorias!
+            </span>
           </div>
 
           <button

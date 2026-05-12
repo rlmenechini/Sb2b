@@ -10,12 +10,13 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle, AlertCircle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
 import { compressImage } from '../src/utils/imageUtils';
 import { Alert } from '../components/Alert';
+import { contractService } from '../src/services/contractService';
 
 interface AdminViewProps {
   users: User[];
@@ -63,6 +64,8 @@ interface AdminViewProps {
   onRefreshBlingQueue: () => void;
   onReprocessBlingOrder: (id: string) => void;
   onForceSyncBling: () => void;
+  currentUser: User | null;
+  onWithdrawalRequest: (req: WithdrawalRequest) => Promise<void>;
 }
 
 const AdminView: React.FC<AdminViewProps> = ({
@@ -74,9 +77,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder,
   paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers,
   blingConfig, onUpdateBlingConfig, blingQueue, onRefreshBlingQueue,
-  onReprocessBlingOrder, onForceSyncBling
+  onReprocessBlingOrder, onForceSyncBling,
+  currentUser, onWithdrawalRequest
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance'>('orders');
 
   // Filtros de Pedidos
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
@@ -109,6 +113,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [newCategoryDiscount, setNewCategoryDiscount] = useState('0');
   const [newCategoryOrder, setNewCategoryOrder] = useState('0');
   const [newCategoryIsFeatured, setNewCategoryIsFeatured] = useState(false);
+  const [newCategoryIsEnabled, setNewCategoryIsEnabled] = useState(true);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
   // Estados para Produtos
@@ -120,7 +125,8 @@ const AdminView: React.FC<AdminViewProps> = ({
     sizes: [] as string[], sizePrices: [] as string[],
     weight: '', width: '', height: '', length: '',
     variationDimensions: {} as { [key: string]: { weight: number, height: number, width: number, length: number } },
-    variationSkus: {} as { [key: string]: string }
+    variationSkus: {} as { [key: string]: string },
+    is_enabled: true
   });
 
   // Estados para Cupons
@@ -145,6 +151,29 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [tierForm, setTierForm] = useState({
     name: '', minSales: '', managerBonusPercentage: ''
   });
+
+  const [generatingContractUserId, setGeneratingContractUserId] = useState<string | null>(null);
+
+  const handleGenerateContractToken = async (userId: string) => {
+    try {
+      setGeneratingContractUserId(userId);
+      const result = await contractService.generateToken(userId);
+      
+      // Build the URL
+      const baseUrl = window.location.origin;
+      const contractUrl = `${baseUrl}?contract_token=${result.token}`;
+      
+      await navigator.clipboard.writeText(contractUrl);
+      setSuccessMessage('Link do contrato copiado para o clipboard!');
+      setTimeout(() => setSuccessMessage(null), 5000);
+    } catch (err: any) {
+      console.error('Erro ao gerar token de contrato:', err);
+      setErrorMessage('Erro ao gerar token: ' + err.message);
+      setTimeout(() => setErrorMessage(null), 5000);
+    } finally {
+      setGeneratingContractUserId(null);
+    }
+  };
 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -174,6 +203,113 @@ const AdminView: React.FC<AdminViewProps> = ({
   const ITEMS_PER_PAGE = 10;
   const [usersPage, setUsersPage] = useState(1);
   const [commissionsPage, setCommissionsPage] = useState(1);
+
+  // Estados para Gestão de Contratos
+  const [contracts, setContracts] = useState<any[]>([]);
+  const [showContractForm, setShowContractForm] = useState(false);
+  const [newContract, setNewContract] = useState({ version: '', content: '' });
+
+  const loadContracts = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('contracts')
+        .select('*')
+        .order('created_at', { ascending: false });
+      
+      if (error) throw error;
+      setContracts(data || []);
+    } catch (err: any) {
+      console.error('Erro ao carregar contratos:', err);
+    }
+  };
+
+  const handleCreateContract = async (publishNow: boolean) => {
+    if (!newContract.version || !newContract.content) {
+      alert('Preencha os campos obrigatórios.');
+      return;
+    }
+
+    try {
+      // If publishing, deactivate all other active contracts
+      if (publishNow) {
+        await supabase.from('contracts').update({ is_active: false }).eq('is_active', true);
+      }
+
+      let hashHex = '';
+      
+      // Robust check for WebCrypto API (available in HTTPS or localhost)
+      const cryptoObj = typeof window !== 'undefined' ? (window.crypto || (window as any).msCrypto) : null;
+      const subtle = cryptoObj?.subtle || (cryptoObj as any)?.webkitSubtle;
+
+      if (subtle && typeof subtle.digest === 'function') {
+        try {
+          // Generate a simple hash (for UI verification)
+          const encoder = new TextEncoder();
+          const data = encoder.encode(newContract.content);
+          const hashBuffer = await subtle.digest('SHA-256', data);
+          const hashArray = Array.from(new Uint8Array(hashBuffer));
+          hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+        } catch (e) {
+          console.warn('[Contract] WebCrypto digest failed, using fallback:', e);
+          const h = newContract.content.split('').reduce((a, b) => {
+            const h = ((a << 5) - a) + b.charCodeAt(0);
+            return h & h;
+          }, 0);
+          hashHex = 'fb_' + Math.abs(h).toString(16) + '_' + Date.now().toString(16);
+        }
+      } else {
+        // Fallback para ambientes HTTP/Inseguros ou navegadores sem suporte
+        let h = 0;
+        const str = newContract.content || '';
+        for (let i = 0; i < str.length; i++) {
+          h = Math.imul(31, h) + str.charCodeAt(i) | 0;
+        }
+        hashHex = 'fb_' + Math.abs(h).toString(16) + '_' + Date.now().toString(16);
+      }
+
+      const { error } = await supabase.from('contracts').insert({
+        version: newContract.version,
+        content: newContract.content,
+        content_hash: hashHex,
+        is_active: publishNow
+      });
+
+      if (error) throw error;
+
+      setSuccessMessage(publishNow ? 'Contrato publicado com sucesso!' : 'Rascunho salvo com sucesso!');
+      setTimeout(() => setSuccessMessage(null), 5000);
+      setShowContractForm(false);
+      setNewContract({ version: '', content: '' });
+      loadContracts();
+    } catch (err: any) {
+      alert('Erro ao salvar contrato: ' + err.message);
+    }
+  };
+
+  const handlePublishContract = async (contractId: string) => {
+    if (!window.confirm('Publicar este contrato? Todos os afiliados e gestores deverão re-aceitar os termos.')) return;
+    try {
+      await supabase.from('contracts').update({ is_active: false }).eq('is_active', true);
+      const { error } = await supabase.from('contracts').update({ is_active: true }).eq('id', contractId);
+      if (error) throw error;
+      setSuccessMessage('Contrato publicado com sucesso!');
+      setTimeout(() => setSuccessMessage(null), 5000);
+      loadContracts();
+    } catch (err: any) {
+      alert('Erro ao publicar contrato: ' + err.message);
+    }
+  };
+
+  const handleDeleteContract = async (contractId: string) => {
+    if (!window.confirm('Excluir este rascunho permanentemente?')) return;
+    try {
+      const { error } = await supabase.from('contracts').delete().eq('id', contractId);
+      if (error) throw error;
+      loadContracts();
+    } catch (err: any) {
+      alert('Erro ao excluir: ' + err.message);
+    }
+  };
   const [withdrawalsPage, setWithdrawalsPage] = useState(1);
   const [ordersPage, setOrdersPage] = useState(1);
   const [productsPage, setProductsPage] = useState(1);
@@ -197,6 +333,12 @@ const AdminView: React.FC<AdminViewProps> = ({
   React.useEffect(() => { setCouponsPage(1); }, [couponSearchTerm]);
 
   React.useEffect(() => {
+    if (activeTab === 'contracts') {
+      loadContracts();
+    }
+  }, [activeTab]);
+
+  React.useEffect(() => {
     setTempLogistics(logisticsConfig);
   }, [logisticsConfig]);
 
@@ -211,6 +353,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [withdrawalLimitStr, setWithdrawalLimitStr] = useState(
     (rules.WITHDRAWAL_LIMIT)?.toString().replace('.', ',') || '3000,00'
   );
+  const [releaseDaysStr, setReleaseDaysStr] = useState((rules.RELEASE_DAYS || 7).toString());
 
   // Sincronizar tempRules se as props mudarem
   React.useEffect(() => {
@@ -224,6 +367,7 @@ const AdminView: React.FC<AdminViewProps> = ({
     setWithdrawalLimitStr(
       (rules.WITHDRAWAL_LIMIT)?.toString().replace('.', ',') || '3000,00'
     );
+    setReleaseDaysStr((rules.RELEASE_DAYS || 7).toString());
   }, [rules]);
 
   // Estados para Config Mercado Pago
@@ -259,8 +403,78 @@ const AdminView: React.FC<AdminViewProps> = ({
     }
   }, [activeTab, onLoadUsers]);
 
-  const formatCurrency = (value: number) => {
-    return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatCurrency = (value: number | string | undefined | null) => {
+    const num = typeof value === 'string' ? parseFloat(value) : value;
+    if (num === undefined || num === null || isNaN(num as number)) return '0,00';
+    return (num as number).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const platformStats = useMemo(() => {
+    const safeOrders = orders || [];
+    const safeWithdrawals = withdrawalRequests || [];
+    
+    const today = new Date();
+    const sevenDaysAgo = new Date(today);
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+    // Consider only paid orders
+    const paidOrders = safeOrders.filter(o => 
+      o.status === OrderStatus.APPROVED || 
+      o.status === OrderStatus.LABEL_GENERATED || 
+      o.status === OrderStatus.PRINT_LABEL
+    );
+
+    const totalComission = paidOrders.reduce((acc, o) => acc + (o.platform_commission || 0), 0);
+    
+    // Withdrawals by Admin
+    const adminWithdrawals = safeWithdrawals.filter(w => w && w.userId === currentUser?.id);
+    const totalWithdrawn = adminWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + (Number(w.amount) || 0), 0);
+    const withdrawRequestsProcessing = adminWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + (Number(w.amount) || 0), 0);
+    
+    // Quarantined commissions (last 7 days)
+    const quarantined = paidOrders
+      .filter(o => new Date(o.createdAt) > sevenDaysAgo)
+      .reduce((acc, o) => acc + (o.platform_commission || 0), 0);
+
+    const available = Math.max(0, totalComission - totalWithdrawn - withdrawRequestsProcessing - quarantined);
+
+    return {
+      total: totalComission,
+      withdrawn: totalWithdrawn,
+      pending: quarantined,
+      processing: withdrawRequestsProcessing,
+      available: available
+    };
+  }, [orders, withdrawalRequests, currentUser]);
+
+  const [showPlatformWithdrawModal, setShowPlatformWithdrawModal] = useState(false);
+  const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
+  const [withdrawalAmount, setWithdrawalAmount] = useState(0);
+  const [withdrawalAmountStr, setWithdrawalAmountStr] = useState('');
+
+  const handlePlatformWithdrawal = async () => {
+    if (!currentUser || withdrawalAmount <= 0) return;
+    setIsSubmittingWithdrawal(true);
+    try {
+      const req: WithdrawalRequest = {
+        id: `w_${Date.now()}`,
+        userId: currentUser.id,
+        amount: withdrawalAmount,
+        status: 'PENDING',
+        pixKey: currentUser.bankAccount?.pixKey || '',
+        bankName: currentUser.bankAccount?.bankName || '',
+        createdAt: new Date().toISOString(),
+        declarationCommissions: true,
+        declarationTaxes: true,
+        declarationNoEmployment: true
+      };
+      await onWithdrawalRequest(req);
+      setShowPlatformWithdrawModal(false);
+      setWithdrawalAmount(0);
+      setWithdrawalAmountStr('');
+    } finally {
+      setIsSubmittingWithdrawal(false);
+    }
   };
 
   // --- MÁSCARAS E UTILITÁRIOS ---
@@ -378,10 +592,10 @@ const AdminView: React.FC<AdminViewProps> = ({
       }
 
       // Mapear serviço (Priorizar o ID exato salvo no checkout)
-      let serviceId = order.shippingServiceId;
+      let serviceId = Number(order.shippingServiceId);
 
       // Fallback para pedidos antigos sem o ID salvo
-      if (!serviceId) {
+      if (!serviceId || isNaN(serviceId)) {
         serviceId = 1; // PAC default
         if (order.carrier?.toUpperCase().includes('SEDEX') || order.carrier?.toUpperCase().includes('EXPRESSO')) {
           serviceId = 2;
@@ -394,38 +608,25 @@ const AdminView: React.FC<AdminViewProps> = ({
       const mappedProducts = order.items.map(item => {
         const product = products.find(p => p.id === item.productId);
         if (product) {
-          // BUGFIX: Case-insensitive size matching for variation dimensions
-          const searchSize = (item.selectedSize || '').toLowerCase();
+          // BUGFIX: Case-insensitive and space-robust size matching
+          const searchSize = (item.selectedSize || '').toLowerCase().trim();
           let vDim = null;
           
           if (product.variationDimensions) {
-            const foundKey = Object.keys(product.variationDimensions).find(k => k.toLowerCase() === searchSize);
+            const foundKey = Object.keys(product.variationDimensions).find(k => k.toLowerCase().trim() === searchSize);
             if (foundKey) {
               vDim = product.variationDimensions[foundKey];
             }
           }
 
-          // BUGFIX: Use catalog price (not order-time discounted price) for declared value
-          // Case-insensitive size matching to avoid "2 Litros" vs "2 litros" mismatch
-          let catalogUnitPrice = 0;
-          if (item.selectedSize && product.sizes && product.sizePrices) {
-            const sizeIdx = product.sizes.findIndex(s => s.toLowerCase() === (item.selectedSize || '').toLowerCase());
-            if (sizeIdx !== -1 && Number(product.sizePrices![sizeIdx]) > 0) {
-              catalogUnitPrice = Number(product.sizePrices![sizeIdx]);
-            }
-          }
-          if (catalogUnitPrice === 0 && Number(product.price) > 0) {
-            catalogUnitPrice = Number(product.price);
-          }
-          // Fallback: use order-time price if catalog price is unavailable
-          if (catalogUnitPrice === 0) {
-            catalogUnitPrice = Number(item.price) || 1;
-          }
+          // BUGFIX: Use the PRICE PAID in the order (item.price) for insurance calculation
+          // This ensures the insurance value during label emission matches the value during checkout
+          const insuranceUnitPrice = Number(item.price) || Number(product.price) || 1;
 
           // SKU LOGIC: Pick variation SKU or main product SKU
           let itemSKU = product.sku || '';
           if (item.selectedSize && product.variationSkus) {
-            const foundSkuKey = Object.keys(product.variationSkus).find(k => k.toLowerCase() === (item.selectedSize || '').toLowerCase());
+            const foundSkuKey = Object.keys(product.variationSkus).find(k => k.toLowerCase().trim() === searchSize);
             if (foundSkuKey && product.variationSkus[foundSkuKey]) {
               itemSKU = product.variationSkus[foundSkuKey];
             }
@@ -436,7 +637,7 @@ const AdminView: React.FC<AdminViewProps> = ({
           return {
             name: displayName,
             quantity: Number(item.quantity) || 1,
-            unitary_value: Number(catalogUnitPrice.toFixed(2)),
+            unitary_value: Number(insuranceUnitPrice.toFixed(2)),
             weight: Math.max(0.1, Number(vDim?.weight || product.weight || 0.1)),
             height: Math.ceil(Math.max(2, Number(vDim?.height || product.height || 2))),
             width: Math.ceil(Math.max(11, Number(vDim?.width || product.width || 11))),
@@ -452,25 +653,45 @@ const AdminView: React.FC<AdminViewProps> = ({
       const exactProductsSubtotal = Number(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0).toFixed(2));
 
       let totalWeight = 0;
-      let maxLen = 16;
-      let maxWid = 11;
-      let totalHeight = 0;
+      let totalVolume = 0;
+      let maxHeight = 2;
+      let maxWidth = 11;
+      let maxLength = 16;
 
       mappedProducts.forEach(p => {
-        totalWeight += p.weight * p.quantity;
-        maxLen = Math.max(maxLen, p.length);
-        maxWid = Math.max(maxWid, p.width);
-        totalHeight += (p.height * p.quantity);
+        const qty = Number(p.quantity) || 1;
+        totalWeight += p.weight * qty;
+        totalVolume += (p.height * p.width * p.length) * qty;
+        maxHeight = Math.max(maxHeight, p.height);
+        maxWidth = Math.max(maxWidth, p.width);
+        maxLength = Math.max(maxLength, p.length);
       });
+
+      // Cálculo de dimensões otimizado para evitar pacotes "infinitos" verticalmente
+      // Prioriza manter a altura dos produtos (ex: garrafas 30cm) e expandir largura/comprimento
+      let finalHeight = maxHeight;
+      let requiredArea = totalVolume / finalHeight;
+      let side = Math.sqrt(requiredArea);
+      
+      let finalWidth = Math.max(maxWidth, Math.ceil(side));
+      let finalLength = Math.max(maxLength, Math.ceil(side));
+
+      // Ajuste de segurança: Se a soma H+W+L ou alguma dimensão exceder limites típicos (100cm / 200cm total)
+      if (finalHeight > 94 || finalWidth > 94 || finalLength > 94 || (finalHeight + finalWidth + finalLength) > 195) {
+        const cubicSide = Math.ceil(Math.pow(totalVolume, 1/3));
+        finalHeight = Math.max(maxHeight, cubicSide);
+        finalWidth = Math.max(maxWidth, cubicSide);
+        finalLength = Math.max(maxLength, cubicSide);
+      }
 
       const orderData: any = {
         from: {
           name: customization.logo ? "Onbio Oficial" : (admin.name.trim().includes(' ') ? admin.name : `Loja ${admin.name}`),
           document: admin.cpf || '00000000000',
           email: admin.email || 'contato@onbio.eco.br',
-          phone: admin.phone || '11999999999',
+          phone: (admin.phone || '11999999999').replace(/\D/g, ''),
           address: admin.address.street,
-          number: admin.address.number || '0',
+          number: (admin.address.number || '0').toString().substring(0, 10),
           district: admin.address.neighborhood || 'Centro',
           city: admin.address.city,
           state_abbr: (admin.address.state || 'SP').substring(0, 2).toUpperCase(),
@@ -480,23 +701,23 @@ const AdminView: React.FC<AdminViewProps> = ({
           name: customer?.name || 'Cliente Final',
           document: (customer?.cpf || '00000000000').replace(/\D/g, ''),
           email: customer?.email || 'cliente@email.com',
-          phone: customer?.phone || '11999999999',
+          phone: (customer?.phone || '11999999999').replace(/\D/g, ''),
           address: order.shippingAddress?.street || '',
-          number: order.shippingAddress?.number || '0',
+          // Limitando a 10 caracteres e apenas números para evitar erro na Super Frete. Se vazio, envia '0'.
+          number: ((order.shippingAddress?.number || '0').toString().replace(/\D/g, '') || '0').substring(0, 10),
           district: order.shippingAddress?.neighborhood || 'Bairro',
           city: order.shippingAddress?.city || '',
           state_abbr: (order.shippingAddress?.state || 'SP').substring(0, 2).toUpperCase(),
           postal_code: (order.shippingAddress?.zipCode || '').replace(/\D/g, '') || ''
         },
         service: serviceId,
-        // Minimal safe outer volume, exact item details inside products
+        // Pacote calculado para respeitar limites de transportadora
         volumes: [
           {
-            height: Math.ceil(Math.max(2, totalHeight)),
-            width: Math.ceil(Math.max(11, maxWid)),
-            length: Math.ceil(Math.max(16, maxLen)),
-            weight: Math.max(0.1, Number(totalWeight.toFixed(3))),
-            products: mappedProducts
+            height: Math.ceil(Math.max(2, finalHeight)),
+            width: Math.ceil(Math.max(11, finalWidth)),
+            length: Math.ceil(Math.max(16, finalLength)),
+            weight: Math.max(0.1, Number(totalWeight.toFixed(3)))
           }
         ],
         // BUGFIX: SuperFrete v0 API requires products at the root to properly display the content declaration names and values
@@ -516,19 +737,69 @@ const AdminView: React.FC<AdminViewProps> = ({
       console.log("=== [ADMIN] Gerando Etiqueta ===");
       console.log("OrderData completo:", JSON.stringify(orderData, null, 2));
 
-      const result = await emitShippingLabel(orderData, logisticsConfig.superFreteToken);
+      // Fallback chain: tenta o serviço original e, em caso de "no_result", testa alternativas
+      const FALLBACK_SERVICES: Array<{ id: number; name: string }> = [
+        { id: 31, name: 'loggi (LOGGI)' },
+        { id: 3,  name: 'Jadlog (PACKAGE)' },
+        { id: 4,  name: 'Jadlog (COM)' },
+        { id: 1,  name: 'Correios (PAC)' },
+        { id: 2,  name: 'Correios (SEDEX)' },
+        { id: 17, name: 'Correios (MINI ENVIOS)' },
+      ];
+
+      let result: Awaited<ReturnType<typeof emitShippingLabel>>;
+      let usedServiceId = serviceId;
+      let usedCarrierName = order.carrier || '';
+
+      const isNoResultError = (err: any) => {
+        const msg: string = (err?.message || '').toLowerCase();
+        return msg.includes('no_result') || 
+               msg.includes('nenhum frete válido') || 
+               msg.includes('não encontrado') ||
+               msg.includes('erro no carrinho');
+      };
+
+      try {
+        result = await emitShippingLabel({ ...orderData, service: serviceId }, logisticsConfig.superFreteToken, logisticsConfig.isSandbox);
+      } catch (primaryErr: any) {
+        if (!isNoResultError(primaryErr)) throw primaryErr;
+
+        console.warn(`[AdminView] Serviço ${serviceId} retornou no_result. Tentando fallbacks...`);
+
+        let fallbackResult: typeof result | null = null;
+        for (const fallback of FALLBACK_SERVICES) {
+          if (fallback.id === serviceId) continue; // já tentou
+          try {
+            console.log(`[AdminView] Tentando fallback: ${fallback.name} (ID ${fallback.id})`);
+            fallbackResult = await emitShippingLabel({ ...orderData, service: fallback.id }, logisticsConfig.superFreteToken, logisticsConfig.isSandbox);
+            usedServiceId = fallback.id;
+            usedCarrierName = fallback.name;
+            console.log(`[AdminView] Fallback bem-sucedido com ${fallback.name}`);
+            break;
+          } catch (fallbackErr: any) {
+            if (!isNoResultError(fallbackErr)) throw fallbackErr;
+            console.warn(`[AdminView] Fallback ${fallback.name} também falhou.`);
+          }
+        }
+
+        if (!fallbackResult) {
+          throw new Error(`Nenhuma transportadora disponível para este CEP. Serviços tentados: ${serviceId}, ${FALLBACK_SERVICES.map(f => f.id).join(', ')}.`);
+        }
+        result = fallbackResult;
+      }
 
       const updates: Partial<Order> = {
         status: OrderStatus.LABEL_GENERATED,
         shippingLabelUrl: result.labelUrl,
         trackingCode: result.tracking,
         labelId: result.labelId,
+        carrier: usedCarrierName,
         trackingHistory: [
           {
             status: "ETIQUETA GERADA",
             location: "Onbio - Guarulhos/SP",
             date: new Date().toLocaleString('pt-BR'),
-            description: "Etiqueta emitida com sucesso via Super Frete."
+            description: `Etiqueta emitida via Super Frete (${usedCarrierName}).`
           }
         ]
       };
@@ -540,6 +811,8 @@ const AdminView: React.FC<AdminViewProps> = ({
           shipping_label_url: result.labelUrl || null,
           superfrete_label_id: result.labelId || null,
           tracking_code: result.tracking || null,
+          carrier: usedCarrierName,
+          shipping_service_id: usedServiceId,
           status: OrderStatus.LABEL_GENERATED
         })
         .eq('id', orderId);
@@ -569,7 +842,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         setSelectedOrderForView({ ...selectedOrderForView, ...updates });
       }
 
-      setSuccessMessage("Etiqueta gerada com sucesso!");
+      setSuccessMessage(`Etiqueta gerada com sucesso! (${usedCarrierName})`);
       
       // Delay to ensure Supabase consistency before refresh
       setTimeout(() => {
@@ -592,16 +865,17 @@ const AdminView: React.FC<AdminViewProps> = ({
     }
   };
 
+
   const [isSyncingTracking, setIsSyncingTracking] = useState(false);
-  const handleSyncTracking = async (order: Order) => {
+  const handleSyncTracking = async (order: Order, silent = false) => {
     if (!order.labelId) {
-      alert("Este pedido não possui uma etiqueta emitida pelo sistema.");
+      if (!silent) alert("Este pedido não possui uma etiqueta emitida pelo sistema.");
       return;
     }
 
     try {
       setIsSyncingTracking(true);
-      const result = await syncTrackingInfo(order.labelId, logisticsConfig.superFreteToken);
+      const result = await syncTrackingInfo(order.labelId, logisticsConfig.superFreteToken, logisticsConfig.isSandbox, order.createdAt);
 
       const updates: Partial<Order> = {
         trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
@@ -629,14 +903,27 @@ const AdminView: React.FC<AdminViewProps> = ({
       if (selectedOrderForView?.id === order.id) {
         setSelectedOrderForView({ ...selectedOrderForView, ...updates });
       }
-      alert('Rastreio sincronizado com sucesso!');
+      if (!silent) alert('Rastreio sincronizado com sucesso!');
     } catch (err: any) {
       console.error(err);
-      alert(`Erro ao sincronizar rastreio: ${err.message}`);
+      if (!silent) alert(`Erro ao sincronizar rastreio: ${err.message}`);
     } finally {
       setIsSyncingTracking(false);
     }
   };
+
+  // Auto-sync silencioso quando o admin abre o modal de um pedido ativo
+  React.useEffect(() => {
+    if (selectedOrderForView?.labelId) {
+      const order = selectedOrderForView;
+      if (!order.trackingHistory || order.trackingHistory.length === 0 || !order.trackingHistory.some(h => h.status.toLowerCase().includes('entregue'))) {
+        if (!(window as any)[`__admin_synced_${order.id}`]) {
+          (window as any)[`__admin_synced_${order.id}`] = true;
+          handleSyncTracking(order, true).catch(console.error);
+        }
+      }
+    }
+  }, [selectedOrderForView?.id]);
 
 
 
@@ -680,7 +967,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       iconName: 'Droplets',
       affiliateDiscountPercentage: discount,
       isFeatured: newCategoryIsFeatured,
-      featuredOrder: parseInt(newCategoryOrder) || 0
+      featuredOrder: parseInt(newCategoryOrder) || 0,
+      is_enabled: newCategoryIsEnabled
     };
 
     if (editingCategory) {
@@ -694,6 +982,7 @@ const AdminView: React.FC<AdminViewProps> = ({
     setNewCategoryDiscount('0');
     setNewCategoryOrder('0');
     setNewCategoryIsFeatured(false);
+    setNewCategoryIsEnabled(true);
     setEditingCategory(null);
     alert(editingCategory ? 'Categoria atualizada!' : 'Categoria adicionada com sucesso!');
   };
@@ -873,7 +1162,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       height: parseFloat(productForm.height) || undefined,
       length: parseFloat(productForm.length) || undefined,
       variationDimensions: productForm.variationDimensions,
-      variationSkus: Object.keys(productForm.variationSkus).length > 0 ? productForm.variationSkus : undefined
+      variationSkus: Object.keys(productForm.variationSkus).length > 0 ? productForm.variationSkus : undefined,
+      is_enabled: productForm.is_enabled
     };
     if (editingProduct) onUpdateProduct(data);
     else onAddProduct(data);
@@ -1015,7 +1305,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
     return orders.filter(o => {
       const customerName = userMap.get(o.customerId) || '';
-      const matchesSearch = o.id.toLowerCase().includes(searchStr) || customerName.toLowerCase().includes(searchStr);
+      const matchesSearch = (o.id || '').toLowerCase().includes(searchStr) || (customerName || '').toLowerCase().includes(searchStr);
 
       const matchesStatus = orderStatusFilter === 'ALL' || 
         (orderStatusFilter === OrderStatus.PENDING && o.status === OrderStatus.PENDING) ||
@@ -1299,15 +1589,15 @@ const AdminView: React.FC<AdminViewProps> = ({
     }
   };
 
-  const filteredTotalSales = useMemo(() => filteredOrders.reduce((acc, o) => acc + o.total, 0), [filteredOrders]);
-  const filteredTotalShipping = useMemo(() => filteredOrders.reduce((acc, o) => acc + (o.shippingCost || 0), 0), [filteredOrders]);
-  const filteredTotalNet = useMemo(() => filteredOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0), [filteredOrders]);
-  const filteredTotalPlatform = useMemo(() => filteredOrders.reduce((acc, o) => acc + (o.platform_commission || 0), 0), [filteredOrders]);
+  const filteredTotalSales = useMemo(() => filteredOrders.filter(o => o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REFUNDED).reduce((acc, o) => acc + o.total, 0), [filteredOrders]);
+  const filteredTotalShipping = useMemo(() => filteredOrders.filter(o => o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REFUNDED).reduce((acc, o) => acc + (o.shippingCost || 0), 0), [filteredOrders]);
+  const filteredTotalNet = useMemo(() => filteredOrders.filter(o => o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REFUNDED).reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0), [filteredOrders]);
+  const filteredTotalPlatform = useMemo(() => filteredOrders.filter(o => o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REFUNDED).reduce((acc, o) => acc + (o.platform_commission || 0), 0), [filteredOrders]);
 
   const filteredTotalCommissions = useMemo(() => {
-    const orderIds = new Set(filteredOrders.map(o => o.id));
+    const orderIds = new Set(filteredOrders.filter(o => o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REFUNDED).map(o => o.id));
     return commissions
-      .filter(c => orderIds.has(c.orderId))
+      .filter(c => orderIds.has(c.orderId) && c.status !== 'BLOCKED')
       .reduce((acc, c) => acc + c.amount, 0);
   }, [filteredOrders, commissions]);
 
@@ -1350,14 +1640,15 @@ const AdminView: React.FC<AdminViewProps> = ({
   );
 
   return (
-    <div className="flex bg-slate-50 -m-8 min-h-[calc(100vh-5rem)] animate-in fade-in">
+    <div className="flex bg-slate-50 min-h-[calc(100vh-5rem)] animate-in fade-in">
       <aside className="w-80 bg-white border-r border-slate-100 flex flex-col p-10 space-y-12 sticky top-20 h-[calc(100vh-5rem)] overflow-y-auto">
         <div>
           <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-8 ml-2">GESTÃO DE OPERAÇÕES</p>
           <nav className="space-y-2">
             <SidebarItem id="orders" label="Pedidos" badge={orders.filter(o => o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)).length} icon={<ShoppingBag size={18} />} />
             <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />
-            <SidebarItem id="withdrawals" label="Saques" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
+            <SidebarItem id="withdrawals" label="Saques Parceiros" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
+            <SidebarItem id="finance" label="Saque Plataforma" icon={<Banknote size={18} />} />
             <SidebarItem id="users" label="Usuários" icon={<Users size={18} />} />
             <SidebarItem id="products" label="Produtos" icon={<Package size={18} />} />
             <SidebarItem id="categories" label="Categorias" icon={<LayoutList size={18} />} />
@@ -1372,6 +1663,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <SidebarItem id="payments" label="Comissões" icon={<DollarSign size={18} />} />
             <SidebarItem id="config" label="Configurações" icon={<Settings size={18} />} />
             <SidebarItem id="design" label="Identidade Visual" icon={<Palette size={18} />} />
+            <SidebarItem id="contracts" label="Contratos" icon={<ShieldCheck size={18} />} />
             <div className="pt-4 mt-4 border-t border-indigo-500/30">
               <SidebarItem id="bling" label="Integração Bling" badge={blingQueue.filter(q => q.status === 'error').length} icon={<Database size={18} />} />
             </div>
@@ -1379,7 +1671,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </aside>
 
-      <main className="flex-1 p-12 space-y-10 relative">
+      <main className="flex-1 px-8 py-12 space-y-10 relative">
         {(successMessage || errorMessage) && (
           <div className="fixed top-8 right-8 z-[200] w-full max-w-sm pointer-events-none">
             <div className="pointer-events-auto">
@@ -1521,7 +1813,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <Zap size={20} className="xl:w-4 xl:h-4 2xl:w-6 2xl:h-6" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total da Plataforma</p>
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Plataforma</p>
                     <p className="text-lg xl:text-base 2xl:text-xl font-black text-amber-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalPlatform)}</p>
                   </div>
                 </div>
@@ -1646,7 +1938,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               )}
 
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-x-auto shadow-sm">
                 {(() => {
                   const paginated = filteredOrders.slice((ordersPage - 1) * ITEMS_PER_PAGE, ordersPage * ITEMS_PER_PAGE);
                   const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
@@ -1675,6 +1967,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           </th>
                           <th className="px-8 py-5">Código / Data</th>
                           <th className="px-8 py-5">Cliente</th>
+                          <th className="px-8 py-5">Gestor/Afiliado</th>
                           <th className="px-8 py-5 text-right">Preço</th>
                           <th className="px-8 py-5 text-center">Status</th>
                           <th className="px-8 py-5 text-right">Logística</th>
@@ -1704,6 +1997,29 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <td className="px-8 py-5">
                                 <p className={`${(o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)) ? 'font-black text-[#002b5c]' : 'font-bold text-slate-900'} group-hover:text-[#002b5c] transition-colors`}>{customer?.name || 'Visitante'}</p>
                                 <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email}</p>
+                              </td>
+                              <td className="px-8 py-5">
+                                {(() => {
+                                  const manager = users.find(u => u.id === o.managerId);
+                                  const affiliate = users.find(u => u.id === o.affiliateId);
+                                  if (!manager && !affiliate) return <span className="text-[9px] font-bold text-slate-300 uppercase italic">Venda Direta</span>;
+                                  return (
+                                    <div className="space-y-1">
+                                      {manager && (
+                                        <div className="flex items-center gap-1">
+                                          <span className="text-[8px] font-black bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded uppercase tracking-tighter">Gestor</span>
+                                          <span className="text-[10px] font-bold text-slate-700 truncate max-w-[100px]" title={manager.name}>{manager.name}</span>
+                                        </div>
+                                      )}
+                                      {affiliate && (
+                                        <div className="flex items-center gap-1">
+                                          <span className="text-[8px] font-black bg-emerald-50 text-emerald-600 px-1.5 py-0.5 rounded uppercase tracking-tighter">Afiliado</span>
+                                          <span className="text-[10px] font-bold text-slate-700 truncate max-w-[100px]" title={affiliate.name}>{affiliate.name}</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </td>
                                <td className="px-8 py-5 text-right whitespace-nowrap">
                                 <div className="space-y-0.5">
@@ -1746,6 +2062,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       <Truck size={10} />
                                       <span className="text-[9px] font-black uppercase tracking-tighter">{o.trackingCode}</span>
                                     </div>
+                                    {logisticsConfig.isSandbox && (
+                                      <span className="text-[7px] font-black uppercase tracking-widest text-amber-600 bg-amber-50 px-1 py-0.5 rounded border border-amber-200">
+                                        Test
+                                      </span>
+                                    )}
                                     {o.shippingLabelUrl && (
                                       <a href={o.shippingLabelUrl} target="_blank" rel="noopener noreferrer" className="text-[8px] font-black text-indigo-400 hover:text-indigo-600 uppercase tracking-widest flex items-center gap-1" onClick={e => e.stopPropagation()}>
                                         <Printer size={10} /> Imprimir
@@ -1857,14 +2178,24 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     <Check size={10} /> {selectedOrderForView.shippingLabelUrl ? 'Etiqueta Pronta' : 'Etiqueta Emitida'}
                                   </span>
                                   {selectedOrderForView.shippingLabelUrl ? (
-                                    <a
-                                      href={selectedOrderForView.shippingLabelUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="bg-emerald-600 text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:bg-emerald-700 shadow-xl shadow-emerald-200 transition-all"
-                                    >
-                                      <Printer size={18} /> Imprimir Agora
-                                    </a>
+                                    <div className="flex items-center gap-2">
+                                      <a
+                                        href={selectedOrderForView.shippingLabelUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="bg-emerald-600 text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:bg-emerald-700 shadow-xl shadow-emerald-200 transition-all"
+                                      >
+                                        <Printer size={18} /> Imprimir Agora
+                                      </a>
+                                      <button
+                                        onClick={() => handleSyncTracking(selectedOrderForView)}
+                                        disabled={isSyncingTracking}
+                                        className="bg-amber-500 text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:brightness-110 shadow-xl shadow-amber-200"
+                                      >
+                                        {isSyncingTracking ? <RefreshCw size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+                                        Atualizar Rastreio
+                                      </button>
+                                    </div>
                                   ) : selectedOrderForView.labelId ? (
                                     <button
                                       onClick={() => handleSyncTracking(selectedOrderForView)}
@@ -1901,7 +2232,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       <div className="w-10 h-10 bg-green-50 text-green-600 rounded-lg flex items-center justify-center"><Check size={20} strokeWidth={3} /></div>
                                       <div className="flex-1">
                                         <p className="text-[10px] font-black text-slate-400 uppercase leading-none mb-1">Rastreio</p>
-                                        <p className="text-base font-black text-slate-900 tracking-widest">{selectedOrderForView.trackingCode}</p>
+                                        <p className="text-base font-black text-slate-900 tracking-widest">
+                                          {selectedOrderForView.trackingCode}
+                                          {logisticsConfig.isSandbox && (
+                                            <span className="ml-2 text-[10px] text-amber-600 bg-amber-50 px-2 py-1 rounded-md border border-amber-200 uppercase tracking-widest">Homologação</span>
+                                          )}
+                                        </p>
                                       </div>
                                       <button
                                         onClick={() => handleSyncTracking(selectedOrderForView)}
@@ -1955,7 +2291,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">REF: {item.productId.toUpperCase()} {item.selectedSize && `• TAM: ${item.selectedSize}`}</p>
                                     </div>
                                     <div className="text-right">
-                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{item.quantity} un x R$ {formatCurrency(item.price * item.quantity)}</p>
+                                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{item.quantity} un x R$ {formatCurrency(item.price)}</p>
                                       <p className="text-base font-black text-[#002b5c]">R$ {formatCurrency(item.price * item.quantity)}</p>
                                     </div>
                                   </div>
@@ -1965,6 +2301,48 @@ const AdminView: React.FC<AdminViewProps> = ({
                           </section>
                         </div>
                         <div className="lg:col-span-4 space-y-8">
+                          <section className="bg-white border border-slate-200 p-8 rounded-[2.5rem] shadow-sm">
+                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-6 flex items-center gap-2"><Layers size={14} /> Informações de Origem</p>
+                            {(() => {
+                              const manager = users.find(u => u.id === selectedOrderForView.managerId);
+                              const affiliate = users.find(u => u.id === selectedOrderForView.affiliateId);
+                              
+                              return (
+                                <div className="space-y-4">
+                                  <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                      <p className="text-[9px] font-black text-slate-400 uppercase">Gestor do Pedido</p>
+                                      {manager ? (
+                                        <div>
+                                          <p className="font-black text-slate-900 tracking-tight italic uppercase">{manager.name}</p>
+                                          <p className="text-[9px] text-slate-400 font-bold">{manager.email}</p>
+                                        </div>
+                                      ) : (
+                                        <p className="text-xs font-bold text-slate-300 italic">Sem Gestor</p>
+                                      )}
+                                    </div>
+                                    <div>
+                                      <p className="text-[9px] font-black text-slate-400 uppercase">Afiliado Responsável</p>
+                                      {affiliate ? (
+                                        <div>
+                                          <p className="font-black text-slate-900 tracking-tight italic uppercase">{affiliate.name}</p>
+                                          <p className="text-[9px] text-slate-400 font-bold">{affiliate.email}</p>
+                                        </div>
+                                      ) : (
+                                        <p className="text-xs font-bold text-slate-300 italic">Sem Afiliado</p>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {!manager && !affiliate && (
+                                    <div className="bg-slate-50 p-4 rounded-2xl border border-dashed border-slate-200 text-center">
+                                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Venda Direta (Sem Indicação)</p>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </section>
+
                           <section className="bg-white border border-slate-200 p-8 rounded-[2.5rem] shadow-sm">
                             <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-6 flex items-center gap-2"><UserIcon size={14} /> Dados do Comprador</p>
                             {(() => {
@@ -2428,7 +2806,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </div>
                               <div className="col-span-12 md:col-span-3 space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nº *</label>
-                                <input value={userForm.address?.number} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, number: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                                <input value={userForm.address?.number} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, number: e.target.value.replace(/\D/g, '') } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                               </div>
                             </div>
                             <div className="space-y-2">
@@ -2487,7 +2865,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               )}
 
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-x-auto shadow-sm">
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
                     <tr>
@@ -2546,6 +2924,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 </td>
                                 <td className="px-8 py-5 text-right">
                                   <div className="flex justify-end gap-2">
+                                    {/* {(u.role === UserRole.AFFILIATE || u.role === UserRole.MANAGER) && (
+                                      <button
+                                        onClick={() => handleGenerateContractToken(u.id)}
+                                        disabled={generatingContractUserId === u.id}
+                                        className={`p-2.5 rounded-xl transition-all ${generatingContractUserId === u.id ? 'bg-blue-100 text-blue-600' : 'text-slate-400 hover:text-blue-600 hover:bg-blue-50'}`}
+                                        title="Gerar Link de Contrato (Token)"
+                                      >
+                                        {generatingContractUserId === u.id ? (
+                                          <RefreshCw size={18} className="animate-spin" />
+                                        ) : (
+                                          <Link2 size={20} />
+                                        )}
+                                      </button>
+                                    )} */}
                                     <button
                                       onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
                                       className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
@@ -2699,7 +3091,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-x-auto shadow-sm">
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
                     <tr><th className="px-8 py-6">Afiliado / Gestor</th><th className="px-8 py-6">Total de Vendas</th><th className="px-8 py-6">Comissões Pendentes</th><th className="px-8 py-6">Disponível p/ Saque</th><th className="px-8 py-6">Próxima Liberação</th></tr>
@@ -2721,7 +3113,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const uniqueOrderIds = Array.from(new Set<string>(userStats.myCommissions.map((c: any) => c.orderId)));
                         const totalSales = uniqueOrderIds.reduce((acc, id) => {
                           const order = orders.find(o => o.id === id);
-                          if (order && order.status === OrderStatus.APPROVED) {
+                          if (order && (order.status === OrderStatus.APPROVED || order.status === OrderStatus.LABEL_GENERATED || order.status === OrderStatus.PRINT_LABEL)) {
                             return acc + (order.total - (order.shippingCost || 0));
                           }
                           return acc;
@@ -2820,7 +3212,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <div className="space-y-6">
               <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
                 <div className="relative w-full max-w-md"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} /><input type="text" placeholder="Pesquisar produtos..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-12 py-3.5 rounded-2xl font-medium outline-none focus:border-[#002b5c] transition-all" /></div>
-                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
+                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, is_enabled: true }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
               </div>
               {showAddProduct && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -2832,7 +3224,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       ))}
                     </div>
                     <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-10 space-y-8">
-                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div></div>}
+                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2 flex items-center pt-6"><label className="flex items-center gap-3 cursor-pointer group"><div className="relative"><input type="checkbox" className="sr-only peer" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} /><div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div></div><div className="flex flex-col"><span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Produto Ativo</span><span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Disponível para venda na loja</span></div></label></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div></div>}
                       {productFormTab === 'tech' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-8"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 border-t border-slate-50"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div></div>}
                       {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300">
                         <div className="space-y-6">
@@ -2959,14 +3351,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
               )}
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-x-auto shadow-sm">
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                    <tr><th className="px-8 py-5">Produto</th><th className="px-8 py-5">Categoria</th><th className="px-8 py-5">Preço Base</th><th className="px-8 py-5">Estoque</th><th className="px-8 py-5 text-right">Ação</th></tr>
+                    <tr><th className="px-8 py-5">Produto</th><th className="px-8 py-5">Categoria</th><th className="px-8 py-5">Preço Base</th><th className="px-8 py-5">Estoque</th><th className="px-8 py-5">Status</th><th className="px-8 py-5 text-right">Ação</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
-                      const filtered = products.filter(p => p.name.toLowerCase().includes(searchTerm.toLowerCase()));
+                      const filtered = products.filter(p => (p.name || '').toLowerCase().includes((searchTerm || '').toLowerCase()));
                       const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
                       const paginated = filtered.slice((productsPage - 1) * ITEMS_PER_PAGE, productsPage * ITEMS_PER_PAGE);
 
@@ -2997,9 +3389,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   <p className="font-black">{p.stock} un</p>
                                 </div>
                               </td>
+                              <td className="px-8 py-5">
+                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${p.is_enabled !== false ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-slate-50 border-slate-100 text-slate-400'}`}>
+                                  {p.is_enabled !== false ? 'Ativo' : 'Inativo'}
+                                </span>
+                              </td>
                               <td className="px-8 py-5 text-right">
                                 <div className="flex justify-end gap-2">
-                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {} }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button>
+                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, is_enabled: p.is_enabled !== false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button>
                                   <button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button>
                                 </div>
                               </td>
@@ -3065,6 +3462,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <input 
                             type="checkbox" 
                             className="sr-only peer" 
+                            checked={newCategoryIsEnabled}
+                            onChange={e => setNewCategoryIsEnabled(e.target.checked)}
+                          />
+                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                        </div>
+                        <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Categoria Ativa</span>
+                      </label>
+                    </div>
+                    <div className="col-span-1 flex items-center pt-6">
+                      <label className="flex items-center gap-3 cursor-pointer group">
+                        <div className="relative">
+                          <input 
+                            type="checkbox" 
+                            className="sr-only peer" 
                             checked={newCategoryIsFeatured}
                             onChange={e => setNewCategoryIsFeatured(e.target.checked)}
                           />
@@ -3089,6 +3500,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryDiscount('0');
                           setNewCategoryOrder('0');
                           setNewCategoryIsFeatured(false);
+                          setNewCategoryIsEnabled(true);
                         }}
                         className="flex-1 bg-slate-100 text-slate-400 py-4 rounded-xl font-black uppercase"
                       >
@@ -3120,6 +3532,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <Star size={8} fill="currentColor" /> Destaque #{cat.featuredOrder || 0}
                           </span>
                         )}
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest mt-1 border ${cat.is_enabled !== false ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-slate-50 text-slate-400 border-slate-100'}`}>
+                          {cat.is_enabled !== false ? 'Visível' : 'Oculto'}
+                        </span>
                       </div>
                     </div>
                     <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-all">
@@ -3131,6 +3546,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryDiscount(((cat.affiliateDiscountPercentage || 0) * 100).toString());
                           setNewCategoryOrder((cat.featuredOrder || 0).toString());
                           setNewCategoryIsFeatured(cat.isFeatured || false);
+                          setNewCategoryIsEnabled(cat.is_enabled !== false);
                         }}
                         className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all"
                       >
@@ -3262,7 +3678,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               )}
 
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-x-auto shadow-sm">
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
                     <tr>
@@ -3276,7 +3692,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
-                      const filtered = coupons.filter(c => c.code.toLowerCase().includes(couponSearchTerm.toLowerCase()));
+                      const filtered = coupons.filter(c => (c.code || '').toLowerCase().includes((couponSearchTerm || '').toLowerCase()));
                       const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
                       const paginated = filtered.slice((couponsPage - 1) * ITEMS_PER_PAGE, couponsPage * ITEMS_PER_PAGE);
 
@@ -3455,8 +3871,231 @@ const AdminView: React.FC<AdminViewProps> = ({
             )
           }
 
+          {
+            activeTab === 'finance' && (
+              <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                <div className="flex justify-between items-center bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                  <div>
+                    <h3 className="text-3xl font-black text-[#002b5c] italic tracking-tight">Saque Plataforma</h3>
+                    <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-1">Gestão financeira e solicitações de saque da plataforma</p>
+                  </div>
+                  <button
+                    onClick={() => setShowPlatformWithdrawModal(true)}
+                    disabled={platformStats.available <= 0}
+                    className="flex items-center gap-3 bg-[#002b5c] text-white px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-[#003d82] transition-all shadow-lg shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed group"
+                  >
+                    <Wallet size={18} className="group-hover:scale-110 transition-transform" />
+                    Solicitar Saque
+                  </button>
+                </div>
 
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                  <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-4 group hover:border-[#002b5c]/20 transition-all">
+                    <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-[#002b5c] group-hover:scale-110 transition-transform">
+                      <TrendingUp size={24} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Comissões</p>
+                      <p className="text-2xl font-black text-slate-900 italic">R$ {formatCurrency(platformStats.total)}</p>
+                    </div>
+                  </div>
 
+                  <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-4 group hover:border-[#002b5c]/20 transition-all">
+                    <div className="w-12 h-12 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
+                      <CheckCircle size={24} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Recebido</p>
+                      <p className="text-2xl font-black text-slate-900 italic">R$ {formatCurrency(platformStats.withdrawn)}</p>
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-4 group hover:border-[#002b5c]/20 transition-all">
+                    <div className="w-12 h-12 bg-amber-50 rounded-2xl flex items-center justify-center text-amber-600 group-hover:scale-110 transition-transform">
+                      <Clock size={24} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Em Quarentena (7 dias)</p>
+                      <p className="text-2xl font-black text-slate-900 italic">R$ {formatCurrency(platformStats.pending)}</p>
+                    </div>
+                  </div>
+
+                  <div className="bg-[#002b5c] p-8 rounded-[2.5rem] shadow-xl shadow-blue-900/10 space-y-4 relative overflow-hidden group">
+                    <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center text-white relative z-10 group-hover:scale-110 transition-transform">
+                      <DollarSign size={24} />
+                    </div>
+                    <div className="relative z-10">
+                      <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Disponível p/ Saque</p>
+                      <p className="text-2xl font-black text-white italic">R$ {formatCurrency(platformStats.available)}</p>
+                    </div>
+                    <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-white/5 rounded-full blur-2xl group-hover:bg-white/10 transition-all"></div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                    <div className="p-8 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+                      <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
+                        <ClipboardList size={18} /> Detalhamento por Pedido
+                      </h4>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left">
+                        <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                          <tr>
+                            <th className="px-8 py-5">Pedido</th>
+                            <th className="px-8 py-5">Data</th>
+                            <th className="px-8 py-5">Cliente</th>
+                            <th className="px-8 py-5 text-right">Comissão</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(orders || []).filter(o => (o.platform_commission || 0) > 0).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).slice(0, 10).map(order => (
+                            <tr key={order.id} className="hover:bg-slate-50/50 transition-colors group">
+                              <td className="px-8 py-6 font-black text-[#002b5c] italic text-xs">#{order.id.slice(-6).toUpperCase()}</td>
+                              <td className="px-8 py-6 text-[10px] font-bold text-slate-500">
+                                {order.createdAt ? new Date(order.createdAt).toLocaleDateString('pt-BR') : '---'}
+                              </td>
+                              <td className="px-8 py-6">
+                                <p className="text-[10px] font-black text-slate-700 leading-none">{order.customerName?.split(' ')[0]}</p>
+                              </td>
+                              <td className="px-8 py-6 text-right font-black text-[#002b5c] italic text-xs">R$ {formatCurrency(order.platform_commission || 0)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="p-4 bg-slate-50 border-t border-slate-100 text-center">
+                      <button className="text-[10px] font-black text-[#002b5c] uppercase tracking-widest hover:underline">Ver todos os pedidos</button>
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                    <div className="p-8 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+                      <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
+                        <History size={18} /> Histórico de Saques
+                      </h4>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left">
+                        <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                          <tr>
+                            <th className="px-8 py-5">Data</th>
+                            <th className="px-8 py-5">Valor</th>
+                            <th className="px-8 py-5 text-right">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(withdrawalRequests || []).filter(r => r && r.userId === currentUser?.id).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).map(req => (
+                            <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
+                              <td className="px-8 py-6 text-xs font-bold text-slate-500">
+                                {req.createdAt ? new Date(req.createdAt).toLocaleDateString('pt-BR') : '---'}
+                              </td>
+                              <td className="px-8 py-6 font-black text-slate-900 text-xs">R$ {formatCurrency(req.amount)}</td>
+                              <td className="px-8 py-6 text-right">
+                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                                  req.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-600' :
+                                  req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
+                                }`}>
+                                  {req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                          {(withdrawalRequests || []).filter(r => r && r.userId === currentUser?.id).length === 0 && (
+                            <tr>
+                              <td colSpan={3} className="px-8 py-10 text-center text-slate-400 italic text-xs">Nenhum saque solicitado.</td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Modal de Saque Plataforma */}
+                {showPlatformWithdrawModal && (
+                  <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
+                    <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden p-10 space-y-8 animate-in zoom-in-95 duration-300">
+                      <div className="flex items-center justify-between border-b border-slate-50 pb-6">
+                        <h3 className="text-xl font-black text-[#002b5c] italic">Solicitar Saque Plataforma</h3>
+                        <button 
+                          onClick={() => setShowPlatformWithdrawModal(false)} 
+                          className="text-slate-400 hover:text-red-500 transition-colors"
+                        >
+                          <X size={24} />
+                        </button>
+                      </div>
+                      <div className="text-center bg-blue-50 py-8 rounded-3xl border border-blue-100/50">
+                        <p className="text-[10px] font-black text-[#002b5c]/60 uppercase tracking-widest mb-1">Disponível para Saque</p>
+                        <h4 className="text-5xl font-black text-[#002b5c] tracking-tighter italic">R$ {formatCurrency(platformStats.available)}</h4>
+                      </div>
+                      <div className="space-y-6">
+                        <div className="space-y-3">
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2 ml-1">
+                            <DollarSign size={14} /> Valor do Saque (R$)
+                          </p>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              value={withdrawalAmountStr}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/\D/g, '');
+                                if (!val) {
+                                  setWithdrawalAmountStr('');
+                                  setWithdrawalAmount(0);
+                                  return;
+                                }
+                                const cents = parseInt(val);
+                                const amount = cents / 100;
+                                setWithdrawalAmount(amount);
+                                setWithdrawalAmountStr(amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
+                              }}
+                              className="w-full bg-slate-50 px-6 py-5 rounded-2xl font-black text-2xl text-[#002b5c] outline-none border-2 border-slate-100 focus:border-[#002b5c] focus:bg-white transition-all"
+                              placeholder="0,00"
+                            />
+                            {withdrawalAmount > platformStats.available && (
+                              <p className="text-[10px] font-black text-red-500 uppercase mt-2 ml-1">O valor excede o saldo disponível</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 space-y-4">
+                          <div className="flex items-center gap-4">
+                            <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center text-[#002b5c] shadow-sm">
+                              <Landmark size={20} />
+                            </div>
+                            <div>
+                              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Chave PIX (Admin)</p>
+                              <p className="text-sm font-black text-[#002b5c]">{currentUser?.bankAccount?.pixKey || 'Não cadastrada'}</p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={handlePlatformWithdrawal}
+                        disabled={isSubmittingWithdrawal || withdrawalAmount <= 0 || withdrawalAmount > platformStats.available}
+                        className="w-full bg-[#002b5c] text-white py-6 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-[#003d82] transition-all shadow-lg shadow-blue-900/20 disabled:opacity-50 flex items-center justify-center gap-3"
+                      >
+                        {isSubmittingWithdrawal ? (
+                          <>
+                            <RefreshCw size={18} className="animate-spin" />
+                            Processando...
+                          </>
+                        ) : (
+                          <>
+                            <Check size={18} />
+                            Confirmar Saque
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          }
 
           {
             activeTab === 'withdrawals' && (
@@ -3551,7 +4190,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                   )}
                 </div>
 
-                <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
+                <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-x-auto shadow-sm">
                   <table className="w-full text-left">
                     <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
                       <tr>
@@ -3693,6 +4332,22 @@ const AdminView: React.FC<AdminViewProps> = ({
                           className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
                         <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual fixo ao afiliado</p>
+                      </div>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Dias para Liberação</label>
+                        <input
+                          type="number"
+                          value={releaseDaysStr}
+                          onChange={e => {
+                            setReleaseDaysStr(e.target.value);
+                            const parsed = parseInt(e.target.value);
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, RELEASE_DAYS: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Carência para saque (Dias)</p>
                       </div>
                       <div className="col-span-1">
                         <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Base Gestor (%)</label>
@@ -3897,7 +4552,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <div key={t.id} className="bg-slate-50 p-6 rounded-[1.5rem] border border-slate-100 flex justify-between items-center group hover:bg-white hover:border-[#002b5c]/20 transition-all">
                           <div>
                             <p className="text-sm font-black text-slate-900 tracking-tight italic flex items-center gap-2">
-                              <span className={`w-2 h-2 rounded-full ${t.name.toLowerCase().includes('ouro') ? 'bg-amber-400' : t.name.toLowerCase().includes('prata') ? 'bg-slate-300' : 'bg-orange-400'}`}></span>
+                              <span className={`w-2 h-2 rounded-full ${((t.name || '').toLowerCase().includes('ouro')) ? 'bg-amber-400' : ((t.name || '').toLowerCase().includes('prata')) ? 'bg-slate-300' : 'bg-orange-400'}`}></span>
                               Nível {t.name}
                             </p>
                             <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">Faturamento: R$ {formatCurrency(t.minSales)}</p>
@@ -3969,6 +4624,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                             placeholder="00000-000"
                             className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-3 rounded-xl text-sm font-black text-slate-900 outline-none focus:bg-white focus:border-[#002b5c] transition-all"
                           />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 bg-indigo-50/50 p-4 rounded-2xl border border-indigo-100/50 group select-none cursor-pointer" onClick={() => setTempLogistics({ ...tempLogistics, isSandbox: !tempLogistics.isSandbox })}>
+                        <div className={`w-10 h-6 rounded-full relative transition-all duration-300 ${tempLogistics.isSandbox ? 'bg-amber-500' : 'bg-slate-300'}`}>
+                          <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all duration-300 ${tempLogistics.isSandbox ? 'left-5 shadow-sm' : 'left-1'}`} />
+                        </div>
+                        <div className="space-y-0.5">
+                          <p className="text-[10px] font-black text-slate-800 uppercase tracking-widest leading-none">Modo Homologação</p>
+                          <p className="text-[9px] font-bold text-slate-500 tracking-tight leading-tight">Usa o ambiente de testes da Super Frete (Sandbox).</p>
                         </div>
                       </div>
 
@@ -4435,6 +5100,116 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </table>
                   </div>
                 </div>
+              </div>
+            </div>
+          )}
+          {activeTab === 'contracts' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-2xl font-black text-slate-900 italic tracking-tight">Gestão de Contratos</h3>
+                  <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mt-1">Versionamento e Termos de Uso</p>
+                </div>
+                <button onClick={() => { setShowContractForm(true); loadContracts(); }} className="px-6 py-3 bg-[#002b5c] text-white rounded-xl font-black uppercase text-[10px] tracking-widest hover:brightness-110 flex items-center gap-2 shadow-xl shadow-blue-100"><Plus size={16} /> Nova Versão</button>
+              </div>
+
+              {showContractForm && (
+                <div className="bg-white p-8 rounded-[2.5rem] border-2 border-dashed border-[#002b5c]/20 animate-in slide-in-from-top-4 duration-300">
+                  <div className="space-y-6">
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">VERSÃO (Ex: v1.1)</label>
+                        <input value={newContract.version} onChange={e => setNewContract({ ...newContract, version: e.target.value })} placeholder="v1.1" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center px-1">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block">CONTEÚDO DO CONTRATO (Markdown/Texto)</label>
+                        <span className="text-[9px] font-bold text-blue-500 uppercase tracking-tighter">Dica: Use **Negrito** e ### Títulos</span>
+                      </div>
+                      <textarea rows={15} value={newContract.content} onChange={e => setNewContract({ ...newContract, content: e.target.value })} placeholder="O presente termo regula..." className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-medium text-sm leading-relaxed outline-none focus:bg-white focus:border-[#002b5c] transition-all min-h-[400px]" />
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <button
+                        onClick={() => handleCreateContract(false)}
+                        className="flex-1 py-4 bg-slate-100 text-slate-700 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-slate-200 transition-all flex items-center justify-center gap-2"
+                      >
+                        <FileText size={16} /> SALVAR RASCUNHO
+                      </button>
+                      <button
+                        onClick={() => handleCreateContract(true)}
+                        className="flex-1 py-4 bg-[#002b5c] text-white rounded-2xl font-black uppercase text-xs tracking-widest shadow-xl shadow-blue-100 hover:scale-[1.01] transition-all flex items-center justify-center gap-2"
+                      >
+                        <Send size={16} /> PUBLICAR AGORA
+                      </button>
+                      <button onClick={() => setShowContractForm(false)} className="px-10 py-4 bg-slate-50 text-slate-400 rounded-2xl font-black uppercase text-xs hover:text-slate-600 transition-all">CANCELAR</button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-6">
+                {contracts.map((c) => (
+                  <div key={c.id} className={`bg-white p-8 rounded-[2.5rem] border ${
+                    c.is_active
+                      ? 'border-blue-200 ring-2 ring-blue-50'
+                      : 'border-amber-200 ring-2 ring-amber-50/50'
+                  } shadow-sm flex flex-col md:flex-row gap-6 items-start transition-all hover:border-slate-200`}>
+                    <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${
+                      c.is_active ? 'bg-blue-600 text-white' : 'bg-amber-100 text-amber-500'
+                    }`}>
+                      {c.is_active ? <CheckCircle size={24} /> : <FileText size={24} />}
+                    </div>
+                    <div className="flex-1 space-y-4">
+                      <div className="flex justify-between items-start flex-wrap gap-4">
+                        <div>
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <h4 className="text-xl font-black text-slate-900 tracking-tight">Versão {c.version}</h4>
+                            {c.is_active
+                              ? <span className="bg-blue-50 text-blue-600 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-blue-100">Ativo</span>
+                              : <span className="bg-amber-50 text-amber-600 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-amber-200">Rascunho</span>
+                            }
+                          </div>
+                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
+                            {c.is_active ? 'Publicado' : 'Criado'} em: {new Date(c.created_at).toLocaleString('pt-BR')}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {!c.is_active && (
+                            <>
+                              <button
+                                onClick={() => handlePublishContract(c.id)}
+                                className="px-4 py-2 bg-[#002b5c] text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:brightness-110 flex items-center gap-1.5 shadow-lg shadow-blue-100"
+                              >
+                                <Send size={12} /> Publicar
+                              </button>
+                              <button
+                                onClick={() => handleDeleteContract(c.id)}
+                                className="px-4 py-2 bg-red-50 text-red-400 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-red-100 flex items-center gap-1.5"
+                              >
+                                <Trash2 size={12} /> Excluir
+                              </button>
+                            </>
+                          )}
+                          <div className="text-right">
+                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mb-1">Hash</p>
+                            <code className="text-[10px] bg-slate-50 px-2 py-1 rounded text-slate-600 border border-slate-100">{c.content_hash?.substring(0, 16)}...</code>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="p-6 bg-slate-50 rounded-2xl border border-slate-100 max-h-[150px] overflow-y-auto">
+                        <pre className="text-xs text-slate-600 font-medium whitespace-pre-wrap font-sans">{c.content.substring(0, 1000)}...</pre>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {contracts.length === 0 && (
+                  <div className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-[2.5rem] p-20 text-center">
+                    <ShieldCheck size={48} className="mx-auto text-slate-300 mb-4" />
+                    <h4 className="text-slate-400 font-black uppercase tracking-widest">Nenhum contrato encontrado</h4>
+                  </div>
+                )}
               </div>
             </div>
           )}

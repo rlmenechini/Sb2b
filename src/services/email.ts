@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseDirect } from '../lib/supabase';
 import { Order, User, Product } from '../../types';
 
 export const sendOrderConfirmationEmail = async (order: Order, customer: User, products: Product[]) => {
@@ -16,7 +16,7 @@ export const sendOrderConfirmationEmail = async (order: Order, customer: User, p
   });
 
   try {
-    const { data: result, error } = await supabase.functions.invoke('send-notification', {
+    const { data: result, error } = await supabaseDirect.functions.invoke('send-notification', {
       body: {
         type: 'new_order',
         data: {
@@ -43,7 +43,7 @@ export const sendContactEmail = async (data: { name: string, email: string, phon
   console.log(`[Email Service] Chamando Edge Function para e-mail de contato de ${data.name}`);
 
   try {
-    const { data: result, error } = await supabase.functions.invoke('send-contact-email', {
+    const { data: result, error } = await supabaseDirect.functions.invoke('send-contact-email', {
       body: data
     });
 
@@ -74,7 +74,7 @@ export const sendOrderNotification = async (order: Order, customer: User, produc
   });
 
   try {
-    const { data: result, error } = await supabase.functions.invoke('send-notification', {
+    const { data: result, error } = await supabaseDirect.functions.invoke('send-notification', {
       body: {
         type: 'new_order',
         data: {
@@ -105,7 +105,7 @@ export const sendCommissionNotification = async (user: User, commission: any, or
   console.log(`[Email Service] Enviando notificação de comissão para ${user.email}`);
 
   try {
-    const { data: result, error } = await supabase.functions.invoke('send-notification', {
+    const { data: result, error } = await supabaseDirect.functions.invoke('send-notification', {
       body: {
         type: 'commission_received',
         data: {
@@ -131,7 +131,7 @@ export const sendWelcomeEmail = async (user: User) => {
   console.log(`[Email Service] Enviando e-mail de boas-vindas para ${user.email}`);
 
   try {
-    const { data: result, error } = await supabase.functions.invoke('send-notification', {
+    const { data: result, error } = await supabaseDirect.functions.invoke('send-notification', {
       body: {
         type: 'welcome_email',
         data: {

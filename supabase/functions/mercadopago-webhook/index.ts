@@ -161,8 +161,8 @@ serve(async (req) => {
 
                 console.log(`[LOG] Order ${orderId} successfully updated to ${status} in database.`);
 
-                // 2.1. Notificar se o pagamento foi aprovado
-                if (status === 'approved') {
+                // 2.1. Notificar se o pagamento foi aprovado ou recusado
+                if (status === 'approved' || status === 'rejected' || status === 'cancelled') {
                     try {
                         const { data: orderWithItems, error: orderError } = await supabaseClient
                             .from('orders')
@@ -179,48 +179,72 @@ serve(async (req) => {
                                 .eq('id', orderWithItems.customer_id)
                                 .single();
 
-                            // Fetch only required products
-                            const productIds = orderWithItems.order_items.map((item: any) => item.product_id);
-                            const { data: products } = await supabaseClient
-                                .from('products')
-                                .select('*')
-                                .in('id', productIds);
+                            const customerName = customer?.name || orderWithItems.customer_name || 'Cliente';
+                            const customerEmail = customer?.email || orderWithItems.customer_email;
 
-                            if (products) {
-                                const customerName = customer?.name || orderWithItems.customer_name || 'Cliente';
-                                const customerEmail = customer?.email || orderWithItems.customer_email;
+                            if (status === 'approved') {
+                                // Fetch only required products for approved order details
+                                const productIds = orderWithItems.order_items.map((item: any) => item.product_id);
+                                const { data: products } = await supabaseClient
+                                    .from('products')
+                                    .select('*')
+                                    .in('id', productIds);
 
-                                const items = orderWithItems.order_items.map((item: any) => {
-                                    const product = products.find((p: any) => p.id === item.product_id);
-                                    return {
-                                        name: product?.name || 'Produto',
-                                        quantity: item.quantity,
-                                        price: item.price,
-                                        selectedSize: item.selected_size
-                                    };
-                                });
+                                if (products) {
+                                    const items = orderWithItems.order_items.map((item: any) => {
+                                        const product = products.find((p: any) => p.id === item.product_id);
+                                        return {
+                                            name: product?.name || 'Produto',
+                                            quantity: item.quantity,
+                                            price: item.price,
+                                            selectedSize: item.selected_size
+                                        };
+                                    });
 
-                                const recipients = ['contato@onbio.eco.br'];
-                                if (customerEmail) recipients.push(customerEmail);
+                                    const recipients = ['contato@onbio.eco.br'];
+                                    if (customerEmail) recipients.push(customerEmail);
 
-                                // Responst faster to MP by returning the 200 after sending the signal,
-                                // but for debugging 502s, we will await this time to see if Proxy handles it better.
-                                console.log(`[LOG] Email notifications disabled temporarily.`);
-                                /*
+                                    // Notifications for Affiliate and Manager
+                                    if (orderWithItems.affiliate_id) {
+                                        const { data: aff } = await supabaseClient.from('users').select('email').eq('id', orderWithItems.affiliate_id).single();
+                                        if (aff?.email) recipients.push(aff.email);
+                                    }
+                                    if (orderWithItems.manager_id) {
+                                        const { data: mgr } = await supabaseClient.from('users').select('email').eq('id', orderWithItems.manager_id).single();
+                                        if (mgr?.email) recipients.push(mgr.email);
+                                    }
+
+                                    console.log(`[LOG] Sending approved order notifications to: ${recipients.join(', ')}`);
+                                    
+                                    await supabaseClient.functions.invoke('send-notification', {
+                                        body: {
+                                            type: 'order_approved',
+                                            data: {
+                                                to: recipients,
+                                                orderId: orderWithItems.id,
+                                                customerName: customerName,
+                                                total: orderWithItems.total,
+                                                items,
+                                                shippingAddress: orderWithItems.shipping_address
+                                            }
+                                        }
+                                    }).catch(e => console.error('[ERROR] Background notification failed:', e));
+                                }
+                            } else if ((status === 'rejected' || status === 'cancelled') && customerEmail) {
+                                // Notification for Rejection
+                                console.log(`[LOG] Sending rejection notification for order ${orderId} to: ${customerEmail}`);
+                                
                                 await supabaseClient.functions.invoke('send-notification', {
                                     body: {
-                                        type: 'order_approved',
+                                        type: 'payment_rejected',
                                         data: {
-                                            to: recipients,
+                                            to: [customerEmail],
                                             orderId: orderWithItems.id,
                                             customerName: customerName,
-                                            total: orderWithItems.total,
-                                            items,
-                                            shippingAddress: orderWithItems.shipping_address
+                                            total: orderWithItems.total
                                         }
                                     }
-                                }).catch(e => console.error('[ERROR] Background notification failed:', e));
-                                */
+                                }).catch(e => console.error('[ERROR] Background rejection notification failed:', e));
                             }
                         }
                     } catch (innerError) {

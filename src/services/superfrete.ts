@@ -1,5 +1,5 @@
 
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseDirect } from '../lib/supabase';
 
 export interface ShippingItem {
     weight: number; // kg
@@ -46,6 +46,7 @@ export const calculateFreight = async (
     originZip: string,
     destinationZip: string,
     token: string,
+    isSandbox?: boolean,
     totalValue?: number
 ): Promise<ShippingQuoteResponse[]> => {
     try {
@@ -54,13 +55,14 @@ export const calculateFreight = async (
         console.log("Origin:", originZip, "Destination:", destinationZip);
         console.log("Total Value:", totalValue);
 
-        const { data, error } = await supabase.functions.invoke('calculate-shipping', {
+        const { data, error } = await supabaseDirect.functions.invoke('calculate-shipping', {
             body: {
                 action: 'calculate',
                 items,
                 originZip,
                 destinationZip,
                 token,
+                isSandbox,
                 totalValue
             }
         });
@@ -70,8 +72,11 @@ export const calculateFreight = async (
             throw new Error(error.message || 'Erro ao conectar com serviço de frete');
         }
 
-        if (data && data.error) {
-            throw new Error(data.error);
+        if (data && (data.error || data.message)) {
+            // Se for cotação, a API retorna um array. Se for erro, retorna objeto com error ou message.
+            if (!Array.isArray(data)) {
+                throw new Error(data.error || data.message);
+            }
         }
 
         return Array.isArray(data) ? data : (data ? [data] : []);
@@ -106,21 +111,23 @@ const findLabelUrl = (obj: any): string => {
 
 export const emitShippingLabel = async (
     orderData: any,
-    token: string
+    token: string,
+    isSandbox?: boolean
 ): Promise<{ tracking: string; labelUrl: string; labelId: string }> => {
     try {
         console.log("=== [SuperFrete] Iniciando geração de etiqueta otimizada ===");
 
-        const { data, error } = await supabase.functions.invoke('calculate-shipping', {
+        const { data, error } = await supabaseDirect.functions.invoke('calculate-shipping', {
             body: {
                 action: 'emit-label',
                 orderData,
-                token
+                token,
+                isSandbox
             }
         });
 
-        if (error || data?.error) {
-            const errorMsg = error?.message || data?.error || 'Erro desconhecido na geração da etiqueta';
+        if (error || data?.error || data?.message) {
+            const errorMsg = error?.message || data?.error || data?.message || 'Erro desconhecido na geração da etiqueta';
             const details = data?.details ? JSON.stringify(data.details) : '';
             throw new Error(`${errorMsg} ${details}`);
         }
@@ -147,18 +154,22 @@ export const emitShippingLabel = async (
 
 export const syncTrackingInfo = async (
     labelId: string,
-    token: string
-): Promise<{ tracking: string; status: string; history: any[]; labelUrl?: string }> => {
+    token: string,
+    isSandbox?: boolean,
+    orderCreatedAt?: string
+): Promise<{ tracking: string; status: string; history: any[]; labelUrl?: string; isSandboxMock?: boolean }> => {
     try {
-        const { data, error } = await supabase.functions.invoke('calculate-shipping', {
+        const { data, error } = await supabaseDirect.functions.invoke('calculate-shipping', {
             body: {
                 action: 'sync-tracking',
                 labelId,
-                token
+                token,
+                isSandbox,
+                orderCreatedAt
             }
         });
 
-        if (error || data.error) throw new Error(error?.message || data.error);
+        if (error || data.error || data.message) throw new Error(error?.message || data.error || data.message);
 
         // Mapear eventos da Super Frete para o nosso formato TrackingEvent
         // Nota: A estrutura real depende da resposta da API.
@@ -177,7 +188,8 @@ export const syncTrackingInfo = async (
             tracking: data.tracking || data.tracking_code || data.protocol || '',
             status: data.status || 'PENDENTE',
             history: formattedHistory,
-            labelUrl
+            labelUrl,
+            isSandboxMock: data.is_sandbox_mock
         };
     } catch (err) {
         console.error("Erro ao sincronizar rastreio:", err);

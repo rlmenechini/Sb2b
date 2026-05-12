@@ -84,6 +84,44 @@ serve(async (req) => {
           </div>
         </div>
       `
+    } else if (type === 'payment_rejected') {
+      const { orderId, customerName, total } = data
+      subject = `Problema com o Pagamento: Pedido #${orderId.split('_')[1] || orderId}`
+
+      html = `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+          <div style="background-color: #dc2626; padding: 30px; text-align: center; color: white;">
+            <h1 style="margin: 0;">Onbio</h1>
+            <p style="margin: 10px 0 0; opacity: 0.8; text-transform: uppercase; font-size: 12px;">Aviso de Pagamento Recusado</p>
+          </div>
+          
+          <div style="padding: 30px;">
+            <h2 style="color: #1e293b; margin-top: 0;">Olá, ${customerName}</h2>
+            <p style="color: #64748b;">Notamos que houve um problema no processamento do pagamento do seu pedido <strong>#${orderId.split('_')[1] || orderId}</strong>.</p>
+            
+            <div style="margin: 20px 0; padding: 20px; background-color: #fef2f2; border-radius: 12px; border: 1px solid #fee2e2; text-align: center;">
+              <p style="margin: 0; color: #991b1b; font-weight: bold;">O pagamento de R$ ${Number(total).toFixed(2)} não foi autorizado.</p>
+              <p style="margin: 5px 0 0; color: #b91c1c; font-size: 14px;">Geralmente isso ocorre por dados incorretos, limite insuficiente ou bloqueio preventivo do banco.</p>
+            </div>
+
+            <p style="color: #64748b; line-height: 1.6;">
+              <strong>Não se preocupe!</strong> Seu pedido continua salvo em nosso sistema. Você pode tentar realizar o pagamento novamente acessando o link abaixo:
+            </p>
+
+            <div style="text-align: center; margin: 30px 0;">
+              <a href="https://onbio.eco.br" style="background-color: #002b5c; color: white; padding: 15px 30px; text-decoration: none; border-radius: 12px; font-weight: bold;">Tentar Novamente</a>
+            </div>
+
+            <p style="color: #94a3b8; font-size: 13px; text-align: center;">
+              Se o problema persistir, sugerimos tentar outro cartão ou utilizar o PIX para uma aprovação instantânea.
+            </p>
+          </div>
+
+          <div style="background-color: #f8fafc; padding: 20px; text-align: center; border-top: 1px solid #e2e8f0;">
+            <p style="margin: 0; font-size: 12px; color: #94a3b8;">Estamos à disposição para ajudar em caso de dúvidas.</p>
+          </div>
+        </div>
+      `
     } else if (type === 'commission_received') {
       const { userName, userEmail, amount, orderId, releaseDate, commissionType } = data
       to = [userEmail]

@@ -79,14 +79,28 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 
-  // Estados para Adicionar Afiliado
-  const [showAddAffiliateModal, setShowAddAffiliateModal] = useState(false);
-  const [affiliateFormTab, setAffiliateFormTab] = useState<'ident' | 'address' | 'bank'>('ident');
-  const [affiliateForm, setAffiliateForm] = useState<Partial<User>>({
-    name: '', email: '', cpf: '', phone: '', birthDate: '', gender: '',
-    address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' },
-    bankAccount: { bankName: '', agency: '', account: '', pixKey: '' }
+  // Estados para Adicionar Afiliado com persistência em sessionStorage
+  const [showAddAffiliateModal, setShowAddAffiliateModal] = useState(() => {
+    return sessionStorage.getItem('onbio_show_add_affiliate') === 'true';
   });
+  const [affiliateFormTab, setAffiliateFormTab] = useState<'ident' | 'address' | 'bank'>(() => {
+    return (sessionStorage.getItem('onbio_affiliate_form_tab') as any) || 'ident';
+  });
+  const [affiliateForm, setAffiliateForm] = useState<Partial<User>>(() => {
+    const saved = sessionStorage.getItem('onbio_affiliate_form_data');
+    return saved ? JSON.parse(saved) : {
+      name: '', email: '', cpf: '', phone: '', birthDate: '', gender: '',
+      address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' },
+      bankAccount: { bankName: '', agency: '', account: '', pixKey: '' }
+    };
+  });
+
+  // Efeito para persistir estados do formulário de afiliado
+  useEffect(() => {
+    sessionStorage.setItem('onbio_show_add_affiliate', showAddAffiliateModal.toString());
+    sessionStorage.setItem('onbio_affiliate_form_tab', affiliateFormTab);
+    sessionStorage.setItem('onbio_affiliate_form_data', JSON.stringify(affiliateForm));
+  }, [showAddAffiliateModal, affiliateFormTab, affiliateForm]);
 
   // --- Estados de Compras Pessoais ---
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
@@ -345,7 +359,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       .filter(o => {
         const orderDate = new Date(o.createdAt);
         return directOrderIds.has(o.id) &&
-          o.status === OrderStatus.APPROVED &&
+          [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
           orderDate.getMonth() === currentMonth &&
           orderDate.getFullYear() === currentYear;
       })
@@ -358,7 +372,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         const orderDate = new Date(o.createdAt);
         return o.affiliateId &&
           teamMemberIds.has(o.affiliateId) &&
-          o.status === OrderStatus.APPROVED &&
+          [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
           orderDate.getMonth() === currentMonth &&
           orderDate.getFullYear() === currentYear;
       })
@@ -391,7 +405,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     });
 
     orders
-      .filter(o => o.status === OrderStatus.APPROVED && (o.affiliateId === user.id || (o.affiliateId && teamMemberIds.has(o.affiliateId))))
+      .filter(o => [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) && (o.affiliateId === user.id || (o.affiliateId && teamMemberIds.has(o.affiliateId))))
       .forEach(o => {
         const orderDate = new Date(o.createdAt);
         const m = orderDate.getMonth();
@@ -412,8 +426,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     orders
       .filter(o => {
         const orderDate = new Date(o.createdAt);
-        return o.status === OrderStatus.APPROVED &&
+        return [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
                o.affiliateId &&
+               teamMemberIds.has(o.affiliateId) &&
                orderDate.getMonth() === currentMonth &&
                orderDate.getFullYear() === currentYear;
       })
@@ -561,7 +576,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       .map(comm => {
         const order = orders.find(o => o.id === comm.orderId);
         const customer = order ? allUsers.find(u => u.id === order.customerId) : null;
-        return { commission: comm, order, customer };
+        const affiliate = order ? allUsers.find(u => u.id === order.affiliateId) : null;
+        return { commission: comm, order, customer, affiliate };
       })
       .filter(item => {
         const customerName = item.customer?.name || 'Venda Direta';
@@ -723,12 +739,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     if (!order.labelId) return;
     try {
       setIsSyncing(order.id);
-      const result = await syncTrackingInfo(order.labelId, logisticsConfig?.superFreteToken || '');
+      const result = await syncTrackingInfo(order.labelId, logisticsConfig?.superFreteToken || '', logisticsConfig?.isSandbox);
       onUpdateOrder(order.id, { trackingHistory: result.history, trackingCode: result.tracking });
       setSuccessMessage('Rastreio atualizado com sucesso!');
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (err) {
-      setErrorMessage('Erro ao atualizar rastreio.');
+      // Silencioso — rastreio ainda não configurado em produção
+      console.error('[Tracking] Erro ao atualizar rastreio:', err);
     } finally {
       setIsSyncing(null);
     }
@@ -759,11 +776,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     switch (status) {
       case OrderStatus.APPROVED: 
         return shippingLabelUrl 
-          ? { label: 'Imprimir Etiqueta', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
-          : { label: 'Pendente (etiqueta)', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
+          ? { label: 'Etiqueta Gerada', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
+          : { label: 'Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
       case OrderStatus.PENDING: return { label: 'Pendente (Pagamento)', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
-      case OrderStatus.LABEL_GENERATED: return { label: 'Imprimir Etiqueta', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
-      case OrderStatus.PRINT_LABEL: return { label: 'Imprimir Etiqueta', icon: <Truck className="text-indigo-500" size={18} />, color: 'text-indigo-600' };
+      case OrderStatus.LABEL_GENERATED: return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
+      case OrderStatus.PRINT_LABEL: return { label: 'Pronto p/ Envio', icon: <Truck className="text-indigo-500" size={18} />, color: 'text-indigo-600' };
       case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
       default: return { label: 'Estornado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
     }
@@ -775,7 +792,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       .filter(o => {
         const orderDate = new Date(o.createdAt);
         return o.affiliateId === memberId &&
-          o.status === OrderStatus.APPROVED &&
+          [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
           orderDate.getMonth() === filterMonth &&
           orderDate.getFullYear() === filterYear;
       })
@@ -1609,7 +1626,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       <div className="flex items-center gap-2 mt-1">
                         <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
                         {item.commission.type === 'INDIRECT' ? (
-                          <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100">Equipe</span>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100 shrink-0">Equipe</span>
+                            <span className="text-[10px] font-bold text-slate-500 italic max-w-[100px] truncate" title={item.affiliate?.name}>{item.affiliate?.name}</span>
+                          </div>
                         ) : (
                           <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold uppercase tracking-wider border border-slate-100">Própria</span>
                         )}
@@ -1967,13 +1987,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               </div>
                             </div>
                             {order.trackingHistory ? (
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {order.trackingHistory.slice(0, 2).map((event, idx) => (
-                                  <div key={idx} className="bg-white p-4 rounded-2xl border border-slate-100/50 flex gap-4">
-                                    <div className={`w-3 h-3 rounded-full mt-1 shrink-0 ${idx === 0 ? 'bg-blue-500 shadow-lg shadow-blue-100 ring-4 ring-blue-50' : 'bg-slate-300'}`} />
-                                    <div>
-                                      <p className="text-[10px] font-black uppercase text-slate-900 leading-none mb-1">{event.status}</p>
-                                      <p className="text-[9px] text-slate-400 font-medium leading-tight">{event.description}</p>
+                              <div className="space-y-4 pl-2 mt-4">
+                                {order.trackingHistory.map((event, idx) => (
+                                  <div key={idx} className="flex gap-4 relative group">
+                                    {(idx < order.trackingHistory!.length - 1) && <div className="absolute left-1.5 top-5 w-px h-[calc(100%+8px)] bg-slate-200 group-hover:bg-blue-200 transition-colors" />}
+                                    <div className={`w-3.5 h-3.5 rounded-full mt-1 shrink-0 border-2 border-white relative z-10 ${idx === 0 ? 'bg-blue-500 shadow-md shadow-blue-100 ring-4 ring-blue-50' : 'bg-slate-300'}`} />
+                                    <div className="min-w-0 bg-white p-4 rounded-2xl border border-slate-100 w-full hover:border-blue-100 hover:shadow-sm transition-all">
+                                      <div className="flex items-center justify-between mb-1.5 gap-2">
+                                        <p className={`text-[11px] font-black uppercase tracking-widest leading-none ${idx === 0 ? 'text-blue-600' : 'text-slate-500'}`}>{event.status}</p>
+                                        <span className="text-[9px] font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-md shrink-0">{event.date}</span>
+                                      </div>
+                                      <p className="text-[11px] text-slate-500 font-medium leading-relaxed">{event.description}</p>
+                                      {event.location && <p className="text-[9px] font-bold text-slate-400 uppercase mt-2 flex items-center gap-1"><MapPin size={10} /> {event.location}</p>}
                                     </div>
                                   </div>
                                 ))}

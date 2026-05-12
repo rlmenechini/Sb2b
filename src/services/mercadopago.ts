@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseDirect } from '../lib/supabase';
 import { Order, CartItem, PaymentResponse } from '../../types';
 
 export interface MercadoPagoPreferenceResponse {
@@ -11,7 +11,7 @@ export interface MercadoPagoPreferenceResponse {
  * Calls the Supabase Edge Function to create a Mercado Pago preference.
  */
 export async function createMercadoPagoPreference(order: Order, items: CartItem[]): Promise<MercadoPagoPreferenceResponse> {
-    const { data, error } = await supabase.functions.invoke('process-payment', {
+    const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
         body: {
             action: 'create-preference',
             siteUrl: window.location.origin,
@@ -25,7 +25,7 @@ export async function createMercadoPagoPreference(order: Order, items: CartItem[
                 id: item.id,
                 title: item.name,
                 quantity: item.quantity,
-                unit_price: item.price,
+                unit_price: item.discountPrice || item.price,
                 description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim()
             }))
         }
@@ -33,7 +33,21 @@ export async function createMercadoPagoPreference(order: Order, items: CartItem[
 
     if (error) {
         console.error('Error invoking Mercado Pago function:', error);
-        throw new Error('Erro ao processar pagamento com Mercado Pago.');
+        
+        let errorData: any = null;
+        try {
+            if ((error as any).context?.json) {
+                errorData = await (error as any).context.json();
+            } else if ((error as any).message && (error as any).message.includes('{')) {
+                const jsonMatch = (error as any).message.match(/\{.*\}/);
+                if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
+            }
+        } catch (parseErr) {
+            console.error('[MP Debug] Could not parse error body:', parseErr);
+        }
+
+        const msg = errorData?.error || errorData?.message || error.message;
+        throw new Error(`Erro ao processar pagamento com Mercado Pago: ${msg}`);
     }
 
     if (data.error) {
@@ -106,7 +120,7 @@ export async function processDirectPayment(
 
     console.log('[MP Service] Invoking process-payment with payload:', JSON.stringify(payload, null, 2));
 
-    const { data, error } = await supabase.functions.invoke('process-payment', {
+    const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
         body: payload
     });
 

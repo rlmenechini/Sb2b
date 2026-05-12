@@ -73,7 +73,7 @@ serve(async (req) => {
         const { data: queueItems, error: queryError } = await supabase
             .from('bling_order_queue')
             .select(`
-        id, order_id, attempts, status,
+        id, order_id, attempts, status, bling_order_id,
         orders!bling_order_queue_order_id_fkey (
           id, total, shipping_cost, discount_applied, created_at, payment_method,
           customer:users!orders_customer_id_fkey (id, name, cpf, rg, email, phone, address),
@@ -158,19 +158,32 @@ serve(async (req) => {
 
                 for (const it of orderItems) {
                     // Resolve variation SKU
-                    let itemSku = it.product?.sku || '';
-                    const variationSkus = it.product?.variation_skus;
-                    if (variationSkus && typeof variationSkus === 'object') {
-                        if (it.selected_size && variationSkus[it.selected_size]) {
-                            itemSku = variationSkus[it.selected_size];
-                        } else if (it.selected_variation && variationSkus[it.selected_variation]) {
-                            itemSku = variationSkus[it.selected_variation];
+                    let itemSku = (it.product?.sku || '').trim();
+                    const variationSkus = it.product?.variation_skus || {};
+                    const variationNames = Object.keys(variationSkus);
+                    
+                    // Priority 1: Specific variation from order
+                    let foundVariationSku = false;
+                    if (it.selected_size && variationSkus[it.selected_size]) {
+                        itemSku = variationSkus[it.selected_size].trim();
+                        foundVariationSku = true;
+                    } else if (it.selected_variation && variationSkus[it.selected_variation]) {
+                        itemSku = variationSkus[it.selected_variation].trim();
+                        foundVariationSku = true;
+                    }
+                    
+                    // Priority 2: Smart fallback - if there's only ONE variation, use its SKU
+                    if (!foundVariationSku && variationNames.length === 1) {
+                        const soloSku = variationSkus[variationNames[0]];
+                        if (soloSku) {
+                            console.log(`[Sync] Smart Fallback: Using solo variation SKU (${soloSku}) for product ${it.product?.name}`);
+                            itemSku = soloSku.trim();
                         }
                     }
 
                     // Search for product in Bling by code/SKU
                     let blingProductId = null;
-                    if (itemSku) {
+                    if (itemSku && itemSku !== 'SEM-SKU') {
                         const prodSearch = await fetch(`https://www.bling.com.br/Api/v3/produtos?codigo=${encodeURIComponent(itemSku)}`, {
                             headers: { 'Authorization': `Bearer ${BLING_API_KEY}` }
                         });
@@ -180,6 +193,9 @@ serve(async (req) => {
                         }
                     }
 
+                    // Add delay to prevent Bling rate limit (3 req/sec)
+                    await delay(400);
+
                     const saleItem: any = {
                         quantidade: Number(it.quantity),
                         valor: Number(Number(it.price).toFixed(2))
@@ -188,9 +204,12 @@ serve(async (req) => {
                     if (blingProductId) {
                         // Use Bling product ID (existing product)
                         saleItem.produto = { id: Number(blingProductId) };
+                    } else if (itemSku && itemSku !== 'SEM-SKU') {
+                        // FIX: Se temos SKU, enviamos APENAS o codigo. 
+                        // Bling V3 faz o vínculo automático. Enviar 'descricao' aqui causa erro de "Item já existe".
+                        saleItem.codigo = itemSku;
                     } else {
-                        // Fallback: use codigo + descricao for new products
-                        saleItem.codigo = itemSku || 'SEM-SKU';
+                        // Total fallback: item sem SKU algum
                         saleItem.descricao = it.product?.name || 'Produto Onbio';
                     }
 
@@ -272,10 +291,14 @@ serve(async (req) => {
 
                 const saleResult = await saleRes.json();
                 if (saleRes.ok) {
-                    await supabase.from('bling_order_queue').update({
+                    const { error: finalUpdateErr } = await supabase.from('bling_order_queue').update({
                         status: 'success', bling_order_id: saleResult.data?.id?.toString(),
                         last_error: null, updated_at: new Date().toISOString()
                     }).eq('id', item.id);
+
+                    if (finalUpdateErr) {
+                        throw new Error(`DB_UPDATE_ERR: Não foi possível marcar como sucesso, mas o pedido subiu para o Bling.`);
+                    }
                     processedCount++;
                 } else {
                     throw new Error(`SALE_ERR: ${JSON.stringify(saleResult)}`);

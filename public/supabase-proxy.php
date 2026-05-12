@@ -1,0 +1,112 @@
+<?php
+/**
+ * Supabase Reverse Proxy for Onbio
+ * Purpose: Bypass ISP domain blocking by proxying all Supabase
+ * requests through onbio.eco.br.
+ */
+
+// 1. CONFIGURATION
+$SUPABASE_URL = 'https://kvidtdqphevzxbpbkadq.supabase.co';
+
+// 2. CORS HEADERS
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS");
+header("Access-Control-Max-Age: 86400");
+
+if (isset($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'])) {
+    header("Access-Control-Allow-Headers: {$_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS']}");
+} else {
+    header("Access-Control-Allow-Headers: Content-Type, Authorization, apikey, X-Client-Info, Prefer, accept-profile, x-supabase-api-version");
+}
+
+if ($_SERVER['REQUEST_METHOD'] == 'OPTIONS') {
+    exit;
+}
+
+// 3. CAPTURE REQUEST DETAILS
+$method = $_SERVER['REQUEST_METHOD'];
+$path = isset($_SERVER['PATH_INFO']) ? $_SERVER['PATH_INFO'] : (isset($_SERVER['ORIG_PATH_INFO']) ? $_SERVER['ORIG_PATH_INFO'] : '');
+if (!$path) {
+    $uri_parts = explode('?', $_SERVER['REQUEST_URI'], 2);
+    $path = str_replace('/supabase-proxy.php', '', $uri_parts[0]);
+}
+
+$queryString = $_SERVER['QUERY_STRING'] ? '?' . $_SERVER['QUERY_STRING'] : '';
+$targetUrl = $SUPABASE_URL . $path . $queryString;
+$inputBody = file_get_contents('php://input');
+
+// 4. PREPARE FORWARDING HEADERS
+$forwardHeaders = [];
+$incomingHeaders = function_exists('getallheaders') ? getallheaders() : [];
+
+if (empty($incomingHeaders)) {
+    foreach ($_SERVER as $name => $value) {
+        if (substr($name, 0, 5) == 'HTTP_') {
+            $incomingHeaders[str_replace(' ', '-', ucwords(strtolower(str_replace('_', ' ', substr($name, 5)))))] = $value;
+        }
+    }
+}
+
+if (!isset($incomingHeaders['Authorization']) && !isset($incomingHeaders['authorization'])) {
+    if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
+        $incomingHeaders['Authorization'] = $_SERVER['HTTP_AUTHORIZATION'];
+    } elseif (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        $incomingHeaders['Authorization'] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+    }
+}
+
+$headersToForward = ['Authorization', 'apikey', 'Content-Type', 'Prefer', 'X-Client-Info', 'accept-profile', 'x-supabase-api-version'];
+
+foreach ($incomingHeaders as $name => $value) {
+    $lowerName = strtolower($name);
+    $shouldForward = false;
+    foreach ($headersToForward as $whiteName) {
+        if (strtolower($whiteName) === $lowerName) { $shouldForward = true; break; }
+    }
+    if (strpos($lowerName, 'x-supabase-') === 0 || $shouldForward) {
+        $forwardHeaders[] = "$name: $value";
+    }
+}
+
+// 5. SHIP IT VIA CURL
+$ch = curl_init($targetUrl);
+$ch_options = [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CUSTOMREQUEST => $method,
+    CURLOPT_HTTPHEADER => $forwardHeaders,
+    CURLOPT_FOLLOWLOCATION => true,
+    CURLOPT_HEADER => true,
+    CURLOPT_CONNECTTIMEOUT => 10,
+    CURLOPT_TIMEOUT => 30
+];
+curl_setopt_array($ch, $ch_options);
+
+if ($method !== 'GET' && $method !== 'OPTIONS' && !empty($inputBody)) {
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $inputBody);
+}
+
+$response = curl_exec($ch);
+$headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+if (curl_errno($ch)) {
+    http_response_code(502);
+    echo json_encode(['error' => 'Proxy Error']);
+} else {
+    $responseHeaders = substr($response, 0, $headerSize);
+    $responseBody = substr($response, $headerSize);
+    http_response_code($httpCode);
+    
+    $headersLines = explode("\r\n", $responseHeaders);
+    foreach ($headersLines as $line) {
+        $lowerLine = strtolower($line);
+        if (stripos($lowerLine, 'content-type:') === 0 || 
+            stripos($lowerLine, 'content-range:') === 0 ||
+            stripos($lowerLine, 'cache-control:') === 0 ||
+            stripos($lowerLine, 'x-supabase-') === 0) {
+            header($line);
+        }
+    }
+    echo $responseBody;
+}
+curl_close($ch);

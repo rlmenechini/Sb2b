@@ -42,12 +42,13 @@ interface CheckoutViewProps {
   originAddress?: UserAddress;
   superFreteToken?: string;
   paymentConfig: PaymentConfig;
-  onCheckoutSuccess?: (shouldRedirect?: boolean) => void;
+  onCheckoutSuccess?: (shouldRedirect?: boolean, tab?: string) => void;
   products?: Product[];
+  isSandbox?: boolean;
 }
 
 const CheckoutView: React.FC<CheckoutViewProps> = ({
-  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess, products
+  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess, products, isSandbox
 }) => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.MERCADO_PAGO);
   const [couponInput, setCouponInput] = useState('');
@@ -86,6 +87,45 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [marketingAccepted, setMarketingAccepted] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // REALTIME PAYMENT DETECTION (PIX)
+  useEffect(() => {
+    if (!pixData?.orderId) return;
+
+    console.log(`[Realtime] Subscribing to order updates for: ${pixData.orderId}`);
+    
+    const channel = supabase
+      .channel(`payment-status-${pixData.orderId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'orders',
+          filter: `id=eq.${pixData.orderId}`
+        },
+        (payload) => {
+          console.log('[Realtime] Order update received:', payload.new);
+          const newStatus = payload.new.status;
+          
+          if (newStatus === 'APPROVED' || newStatus === 'approved') {
+            setPixData(null); // Close QR Code modal
+            setSuccessMessage("✓ Pagamento realizado com sucesso!");
+            
+            // Auto-redirect to My Orders after a short celebration
+            setTimeout(() => {
+              if (onCheckoutSuccess) onCheckoutSuccess(true, 'orders');
+            }, 2500);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      console.log(`[Realtime] Unsubscribing from order updates for: ${pixData.orderId}`);
+      supabase.removeChannel(channel);
+    };
+  }, [pixData?.orderId, onCheckoutSuccess]);
   const [shippingError, setShippingError] = useState<string | null>(null);
   const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
   const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
@@ -537,7 +577,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             });
 
             const originZip = logData.origin_zip_code || ORIGIN_ZIP;
-            const quotes2 = await calculateFreight(itemsForFreight2, originZip, cleanZip, freshedToken, realSubtotal);
+            const quotes2 = await calculateFreight(itemsForFreight2, originZip, cleanZip, freshedToken, isSandbox, realSubtotal);
 
             if (quotes2 && quotes2.length > 0) {
               const options2: ShippingOption[] = quotes2.map((q: any) => {
@@ -627,12 +667,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       console.log("[DEBUG] Cart received in handleCalculateShipping:", JSON.stringify(cart, null, 2));
 
       const itemsForFreight = cart.map(item => {
-        // Busca de dimensões insensível a maiúsculas/minúsculas
+        // Busca de dimensões insensível a maiúsculas/minúsculas e espaços
         // Prioridade: Dimensões da variação selecionada -> Dimensões globais do produto
         let vDim = null;
         if (item.selectedSize && item.variationDimensions) {
-          const searchSize = item.selectedSize.toLowerCase();
-          const foundKey = Object.keys(item.variationDimensions).find(k => k.toLowerCase() === searchSize);
+          const searchSize = item.selectedSize.toLowerCase().trim();
+          const foundKey = Object.keys(item.variationDimensions).find(k => k.toLowerCase().trim() === searchSize);
           if (foundKey) {
             vDim = item.variationDimensions[foundKey];
           }
@@ -649,7 +689,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
       console.log("[DEBUG] itemsForFreight mapped:", JSON.stringify(itemsForFreight, null, 2));
 
-      const quotes = await calculateFreight(itemsForFreight, ORIGIN_ZIP, cleanZip, superFreteToken, realSubtotal);
+      const quotes = await calculateFreight(itemsForFreight, ORIGIN_ZIP, cleanZip, superFreteToken, isSandbox, realSubtotal);
 
       if (!quotes || quotes.length === 0) {
         throw new Error('Nenhuma opção de frete disponível.');
@@ -802,8 +842,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     processingRef.current = true;
     (window as any).__onbio_checkout_lock = true;
     
-    const orderId = `ord_${Math.random().toString(36).substr(2, 9)}_${Date.now().toString().slice(-4)}`;
-    setCurrentOrderId(orderId);
+    // Maintain a stable orderId to prevent duplicates across multiple payment attempts for the same checkout session
+    let orderId = currentOrderId;
+    if (!orderId) {
+      orderId = `ord_${Math.random().toString(36).substr(2, 9)}_${Date.now().toString().slice(-4)}`;
+      setCurrentOrderId(orderId);
+    }
 
     // EXTRA DEFENSIVE: Check sessionStorage lock
     const sessionLock = sessionStorage.getItem(`onbio_pay_lock_global`);
@@ -816,7 +860,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     const orderData: Order = {
       id: orderId,
       customerId: currentUser.id,
-      items: selectedItems.map(i => ({ productId: i.id, quantity: i.quantity, price: i.price, selectedSize: i.selectedSize, selectedVariation: i.selectedVariation })),
+      items: selectedItems.map(i => ({ productId: i.id, quantity: i.quantity, price: i.discountPrice || i.price, selectedSize: i.selectedSize, selectedVariation: i.selectedVariation })),
       total,
       shippingCost: selectedShipping?.price,
       status: OrderStatus.PENDING,
@@ -975,7 +1019,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               id: item.id,
               title: item.name,
               quantity: item.quantity,
-              unit_price: item.price,
+              unit_price: item.discountPrice || item.price,
               category_id: 'others',
               description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
             })),
@@ -1014,11 +1058,15 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               }
             }
 
-            // 3. Finalize UI via prop (Clear and Navigate)
+            // 3. Finalize UI via prop (Clear and Navigate to My Orders)
+            releaseLock();
+            setSuccessMessage("✓ Pagamento aprovado! Redirecionando para seus pedidos...");
+            
             if (onCheckoutSuccess) {
-              onCheckoutSuccess();
-              setSuccessMessage("✓ Pedido realizado e pagamento aprovado!");
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setTimeout(() => {
+                onCheckoutSuccess(true, 'orders');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }, 1500);
             }
           } else if (paymentResult.status === 'pending' || paymentResult.status === 'in_process') {
             console.log('[MP] Payment pending/in-process! Saving order...');
@@ -1033,26 +1081,44 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             };
             await onPlaceOrder(finalOrder, { silent: true });
 
+            // Redirect to My Orders so user can track payment status
+            releaseLock();
+            setSuccessMessage("✓ Pagamento em processamento. Redirecionando para acompanhamento...");
+            
             if (onCheckoutSuccess) {
-              onCheckoutSuccess();
-              setSuccessMessage('⏳ Pagamento em análise. Você será notificado quando for aprovado.');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              setTimeout(() => {
+                onCheckoutSuccess(true, 'orders');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }, 1500);
             }
           } else {
             const friendlyMsg = getFriendlyErrorMessage(paymentResult.status_detail);
-            // DO NOT SAVE ORDER ON FAILURE (as requested)
-            setErrorMessage(`❌ ${friendlyMsg}. O pagamento foi recusado e o pedido não foi salvo.`);
+            setErrorMessage(`❌ ${friendlyMsg}. O pagamento foi recusado. Redirecionando para seus pedidos...`);
             setShowValidationAlert(true);
             window.scrollTo({ top: 0, behavior: 'smooth' });
-            // onCheckoutSuccess(false) // Not needed as we stay in checkout
+            
+            // Redirect and clear cart on failure because order was already created at line 1002
+            if (onCheckoutSuccess) {
+              setTimeout(() => {
+                onCheckoutSuccess(true, 'orders');
+              }, 4000);
+            }
             releaseLock();
           }
         } catch (err: any) {
           console.error('[MP] Major process error:', err);
-          setErrorMessage(err.message || 'Erro inesperado ao processar pagamento.');
+          const msg = err.message || 'Erro inesperado ao processar pagamento.';
+          setErrorMessage(`❌ ${msg}. Redirecionando para acompanhamento...`);
           setShowValidationAlert(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
           sessionStorage.removeItem(`onbio_pay_lock_global`);
+          
+          // Redirect on major error too if order was already created
+          if (onCheckoutSuccess) {
+            setTimeout(() => {
+              onCheckoutSuccess(true, 'orders');
+            }, 4000);
+          }
           releaseLock();
         }
       });
@@ -1092,7 +1158,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               id: item.id,
               title: item.name,
               quantity: item.quantity,
-              unit_price: item.price,
+              unit_price: item.discountPrice || item.price,
               category_id: 'others',
               description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
             }))
@@ -1109,7 +1175,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               status: OrderStatus.PENDING,
               paymentId: String(paymentResult.id || ''),
               paymentStatus: 'pending',
-              paymentStatusDetail: 'pending_waiting_transfer'
+              paymentStatusDetail: 'pending_waiting_transfer',
+              payment_data: {
+                qr_code,
+                qr_code_base64,
+                transaction_amount: total
+              }
             };
             await onPlaceOrder(finalOrder, { silent: true });
 
@@ -1119,9 +1190,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               orderId: finalOrder.id
             });
             
-            // DO NOT auto-redirect! Show the UI overlay!
-            setSuccessMessage("✓ Pedido salvo! Escaneie o QR Code abaixo para pagar.");
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            // CLEAR CART IMMEDIATELY (to prevent duplicates) but DO NOT redirect yet
+            if (onCheckoutSuccess) {
+              onCheckoutSuccess(false); // false = don't redirect
+            }
+            
             releaseLock();
           } else {
             throw new Error('QR Code não gerado pelo Mercado Pago');
@@ -1247,7 +1320,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
             <div className="w-full pt-6 border-t border-slate-100 mt-4">
               <button
-                onClick={() => onCheckoutSuccess && onCheckoutSuccess()}
+                onClick={() => onCheckoutSuccess && onCheckoutSuccess(true, 'orders')}
                 className="w-full bg-green-500 text-white px-8 py-4 rounded-2xl font-black uppercase tracking-widest hover:bg-green-600 transition-all shadow-xl shadow-green-900/20 flex justify-center items-center gap-3 text-sm active:scale-95"
               >
                 IR PARA MEUS PEDIDOS <ArrowRight size={20} />
@@ -1732,7 +1805,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <div className="flex justify-between items-center text-emerald-400">
                   <div className="flex items-center gap-2">
                     <Sparkles size={12} />
-                    <span>Desconto Afiliado</span>
+                    <span>Desconto {currentUser?.role === 'MANAGER' ? 'Gestor' : 'Afiliado'}</span>
                   </div>
                   <span className="text-sm">- R$ {formatCurrency(affiliateSavings)}</span>
                 </div>
@@ -1807,12 +1880,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <button
                 disabled={isProcessing || cart.length === 0 || !selectedShipping}
                 onClick={handleCheckout}
-                className={`w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${validationErrors.length > 0 && !isProcessing
-                  ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
-                  : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
-                  }`}
+                className={`w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${
+                  isProcessing
+                    ? 'bg-slate-600 text-slate-300 cursor-not-allowed opacity-80'
+                    : validationErrors.length > 0
+                    ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                    : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
+                }`}
               >
-                {isProcessing ? 'PROCESSANDO...' : 'FECHAR PEDIDO'} <ArrowRight size={14} />
+                {isProcessing ? (
+                  <><Loader2 size={14} className="animate-spin" /> PROCESSANDO...</>
+                ) : (
+                  <>FECHAR PEDIDO <ArrowRight size={14} /></>
+                )}
               </button>
             ) : (
               <button

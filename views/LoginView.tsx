@@ -61,17 +61,21 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
   // --- RESTORE PENDING USER ON REFRESH ---
   React.useEffect(() => {
     const restoreSession = async () => {
-      if (forceReset && !pendingUser) {
-        console.log('[LoginView] Restaurando contexto de reset após refresh...');
-        const { data: { user: authUser } } = await supabase.auth.getUser();
-        if (authUser?.email) {
-          const profile = await onLookupUser(authUser.email);
-          if (profile) {
-            console.log('[LoginView] Perfil restaurado:', profile.email);
-            setPendingUser(profile);
-            setIsResetting(true);
+      if (forceReset) {
+        setIsResetting(true);
+        if (!pendingUser) {
+          console.log('[LoginView] Restaurando contexto de reset após refresh...');
+          const { data: { user: authUser } } = await supabase.auth.getUser();
+          if (authUser?.email) {
+            const profile = await onLookupUser(authUser.email);
+            if (profile) {
+              console.log('[LoginView] Perfil restaurado:', profile.email);
+              setPendingUser(profile);
+            }
           }
         }
+      } else {
+        setIsResetting(false);
       }
     };
     restoreSession();
@@ -206,32 +210,59 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
     if (onResetStart) onResetStart();
 
     try {
-      // IMPORTANTE: Atualizar o banco ANTES de alterar a senha no Auth.
-      // Isso garante que quando o onAuthStateChange (TOKEN_REFRESHED) disparar e reler
-      // o usuário do banco, o campo must_reset_password já estará como false,
-      // evitando a race condition que causava o loop de reset.
-      if (pendingUser) {
+      // Verificação de segurança: garantir que existe uma sessão ativa (pelo link de recuperação ou login prévio)
+      let { data: { session } } = await supabase.auth.getSession();
+      
+      if (!session) {
+        console.warn('[Auth] Sessão não encontrada ao tentar resetar senha. Tentando recuperar silenciosamente...');
+        // Em fluxos de recuperação, o Supabase às vezes demora alguns milisegundos para processar o hash da URL
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        const { data: { session: retrySession } } = await supabase.auth.getSession();
+        session = retrySession;
+        
+        if (!session) {
+          throw new Error('Sessão de segurança não encontrada. Por favor, clique novamente no link do seu e-mail de recuperação.');
+        }
+      }
+
+      // 1. Atualizar no Banco de Dados Primeiro (para evitar race condition com must_reset_password)
+      // Buscamos o ID do usuário da sessão caso pendingUser seja null (fluxo de e-mail externo)
+      const targetUserId = pendingUser?.id || session?.user?.id;
+      
+      if (targetUserId) {
+        console.log('[Auth] Persistindo must_reset_password: false para usuário:', targetUserId);
         const { error: dbError } = await supabase
           .from('users')
           .update({ must_reset_password: false })
-          .eq('id', pendingUser.id);
-        if (dbError) throw dbError;
+          .eq('id', targetUserId);
+        
+        if (dbError) {
+          console.warn('[Auth] Aviso: Falha ao persistir status no DB (não-crítico):', dbError.message);
+        }
       }
 
+      // 2. Atualizar no Auth do Supabase
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
 
       if (pendingUser) {
         const updatedUser = { ...pendingUser, mustResetPassword: false };
-        onLogin(updatedUser);
         setSuccessMessage('Senha atualizada com sucesso!');
+        setIsResetting(false);
+        if (onResetComplete) onResetComplete();
+        onLogin(updatedUser);
       } else {
-        setSuccessMessage('Senha atualizada com sucesso! Você já pode fazer login.');
+        setSuccessMessage('Senha atualizada com sucesso! Você já pode fazer login agora.');
         setIsResetting(false);
         if (onResetComplete) onResetComplete();
       }
     } catch (error: any) {
-      setErrors({ reset: 'Erro ao atualizar senha: ' + error.message });
+      console.error('[Auth] Erro no reset de senha:', error);
+      setErrors({ reset: 'Erro ao atualizar senha: ' + (error.message || 'Erro desconhecido') });
+      // Se houver erro, garantimos que isResetting continue true para o usuário poder tentar novamente
+      setIsResetting(true);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -241,15 +272,18 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
     setErrors({});
 
     try {
-      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-      const redirectTo = isLocal ? window.location.origin : 'https://www.onbio.eco.br';
+      const emailToReset = email.trim().toLowerCase();
+      // Sanitização do redirectTo: usa a origem atual sem sub-rotas para evitar 404 em SPA
+      const redirectTo = window.location.origin;
 
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo
+      console.log('[Auth] Solicitando reset para:', emailToReset, 'Redirecionando para:', redirectTo);
+
+      const { data, error } = await supabase.functions.invoke('resend-auth', {
+        body: { email: emailToReset, redirectTo }
       });
 
-      if (error) {
-        throw error;
+      if (error || (data && data.error)) {
+        throw new Error(error?.message || data?.error || 'Erro ao processar solicitação de e-mail');
       }
 
       setSuccessMessage('Se o e-mail estiver cadastrado, um link de recuperação foi enviado.');
@@ -403,6 +437,8 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
           </div>
 
           <form onSubmit={handlePasswordReset} className="space-y-6">
+            {successMessage && <div className="animate-in fade-in slide-in-from-top-2 duration-300"><Alert type="success" message={successMessage} /></div>}
+            
             <div className="space-y-4">
               <div className="relative">
                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />

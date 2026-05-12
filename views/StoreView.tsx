@@ -31,38 +31,55 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     return () => clearInterval(interval);
   }, [banners.length]);
 
-  const sectionLimpadores = useMemo(() =>
-    products.filter(p => p.categoryId === 'cat_limpador').slice(0, 5)
-    , [products]);
-
-  const sectionGold = useMemo(() =>
-    products.filter(p => p.subCategoryId === 'sub_gold').slice(0, 5)
-    , [products]);
-
-  const sectionPrestige = useMemo(() =>
-    products.filter(p => p.subCategoryId === 'sub_prestige').slice(0, 5)
-    , [products]);
-
-  const sectionAdicionais = useMemo(() => {
-    const cat = categories.find(c => c.name.toLowerCase().includes('adicionais'));
-    const catId = cat ? cat.id : 'cat_adicionais';
-    return products.filter(p => p.categoryId === catId).slice(0, 5);
-  }, [products, categories]);
-
-  const sectionAcessorios = useMemo(() => {
-    const cat = categories.find(c => c.name.toLowerCase().includes('acessórios'));
-    const catId = cat ? cat.id : 'cat_1772118101596';
-    return products.filter(p => p.categoryId === catId).slice(0, 5);
+  const featuredSections = useMemo(() => {
+    return categories
+      .filter(c => c.is_featured && c.is_enabled !== false)
+      .sort((a, b) => (a.featured_order || 0) - (b.featured_order || 0))
+      .map(cat => ({
+        category: cat,
+        products: products
+          .filter(p => p.categoryId === cat.id && p.is_enabled !== false)
+          .sort((a, b) => {
+            // 1. Prioridade: Em estoque primeiro
+            const aOut = a.stock <= 0;
+            const bOut = b.stock <= 0;
+            if (aOut !== bOut) return aOut ? 1 : -1;
+            // 2. Secundário: Preço do menor para o maior
+            return (a.discountPrice || a.price) - (b.discountPrice || b.price);
+          })
+      }))
+      .filter(section => section.products.length > 0);
   }, [products, categories]);
 
   const filteredProducts = useMemo(() => {
     if (!selectedCategoryId) return null;
-    return products.filter(p => p.categoryId === selectedCategoryId);
+    return products.filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false);
   }, [products, selectedCategoryId]);
 
   const approvedTestimonials = useMemo(() =>
     testimonials.filter(t => t.status === 'APPROVED')
     , [testimonials]);
+
+  const getCategoryIcon = (name: string) => {
+    const lowerName = name.toLowerCase();
+    if (lowerName.includes('difusor')) return <Wind size={20} />;
+    if (lowerName.includes('limpador')) return <Droplets size={20} />;
+    if (lowerName.includes('gold')) return <Sparkles size={20} />;
+    if (lowerName.includes('prestige') || lowerName.includes('prestigie')) return <Star size={20} />;
+    if (lowerName.includes('acessórios') || lowerName.includes('acessorios')) return <ShoppingBag size={20} />;
+    if (lowerName.includes('adicionais')) return <Plus size={20} />;
+    return <LayoutGrid size={20} />;
+  };
+
+  const getCategoryColor = (name: string) => {
+    const lowerName = name.toLowerCase();
+    if (lowerName.includes('limpador')) return 'bg-[#002b5c]';
+    if (lowerName.includes('difusor')) return 'bg-blue-600';
+    if (lowerName.includes('gold')) return 'bg-amber-500';
+    if (lowerName.includes('prestige') || lowerName.includes('prestigie')) return 'bg-[#1a2b6d]';
+    if (lowerName.includes('acessórios') || lowerName.includes('acessorios')) return 'bg-slate-800';
+    return 'bg-indigo-600';
+  };
 
   const ProductCard: React.FC<{ product: Product }> = ({ product }) => (
     <div
@@ -75,7 +92,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
           alt={product.name}
           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 ease-out"
         />
-        {product.discountPrice && (
+        {product.discountPrice && product.stock > 0 && (
           <div className="absolute top-3 left-3 bg-emerald-600 text-white px-2 py-1 rounded-lg font-black text-[9px] uppercase tracking-widest shadow flex items-center gap-1 animate-pulse">
             <Sparkles size={10} /> -{Math.round((1 - product.discountPrice / (product.originalPrice || product.price)) * 100)}%
           </div>
@@ -86,9 +103,15 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         <h3 className="text-[15px] font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight uppercase italic">
           {product.name}
         </h3>
+        
         <div className="flex items-center justify-between pt-4 border-t border-slate-100 mt-auto">
           <div className="flex flex-col gap-0.5">
-            {product.discountPrice ? (
+            {product.stock <= 0 ? (
+              <div className="flex flex-col">
+                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Status</span>
+                <span className="text-xl font-black text-red-600 tracking-tighter italic uppercase leading-none">Esgotado</span>
+              </div>
+            ) : product.discountPrice ? (
               <div className="flex flex-col">
                 <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest leading-none mb-0.5">De R$ {formatCurrency(product.originalPrice || product.price)}</span>
                 <div className="flex flex-col">
@@ -103,8 +126,10 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               </div>
             )}
           </div>
-          <div className="bg-slate-50 p-2.5 rounded-xl text-[#002b5c] group-hover:bg-[#002b5c] group-hover:text-white transition-all">
-            <Plus size={20} strokeWidth={3} />
+          
+          <div className="flex items-center gap-1 text-[#002b5c] group-hover:translate-x-1 transition-transform">
+            <span className="text-[9px] font-black uppercase tracking-widest">Ver detalhes</span>
+            <ChevronRight size={14} strokeWidth={3} />
           </div>
         </div>
       </div>
@@ -166,7 +191,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       <section className="flex items-center justify-center sticky top-24 z-30 -mt-8">
         <div className="bg-white/90 backdrop-blur-md p-1.5 rounded-[1.5rem] flex gap-1 shadow-lg border border-slate-100 overflow-x-auto scrollbar-hide">
           <button onClick={() => onSelectCategory(null)} className={`px-6 py-2.5 rounded-[1rem] font-black text-xs transition-all uppercase tracking-widest ${!selectedCategoryId ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>Início</button>
-          {categories.map(cat => (
+          {categories.filter(c => c.is_enabled !== false).map(cat => (
             <button key={cat.id} onClick={() => onSelectCategory(cat.id)} className={`px-6 py-2.5 rounded-[1rem] font-black text-xs transition-all uppercase tracking-widest ${selectedCategoryId === cat.id ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>{cat.name}</button>
           ))}
         </div>
@@ -181,60 +206,33 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         </section>
       ) : (
         <div className="space-y-16">
-          <section className="px-4 md:px-8 lg:px-16">
-            <div className="flex items-center gap-4 mb-6">
-              <div className="w-10 h-10 rounded-xl bg-[#002b5c] text-white flex items-center justify-center shadow-md"><Droplets size={20} /></div>
-              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Limpadores Multi-uso Onbio</h2>
-            </div>
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-              {sectionLimpadores.map(p => <ProductCard key={p.id} product={p} />)}
-            </div>
-          </section>
-
-          <section className="px-4 md:px-8 lg:px-16">
-            <div className="flex items-center gap-4 mb-6">
-              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-md"><Sparkles size={20} /></div>
-              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente Linha Gold</h2>
-            </div>
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-              {sectionGold.map(p => <ProductCard key={p.id} product={p} />)}
-            </div>
-          </section>
-
-          <section className="px-4 md:px-8 lg:px-16">
-            <div className="flex items-center gap-4 mb-6">
-              <div className="w-10 h-10 rounded-xl bg-[#1a2b6d] text-white flex items-center justify-center shadow-md"><Star size={20} /></div>
-              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Difusores de Ambiente Linha Prestigie</h2>
-            </div>
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-              {sectionPrestige.map(p => <ProductCard key={p.id} product={p} />)}
-            </div>
-          </section>
-
-          {sectionAcessorios.length > 0 && (
+          {featuredSections.length > 0 ? (
+            featuredSections.map((section, idx) => (
+              <section key={section.category.id} className={`px-4 md:px-8 lg:px-16 ${idx > 0 ? 'pt-8' : ''}`}>
+                <div className="flex items-center gap-4 mb-6">
+                  <div className={`w-10 h-10 rounded-xl ${getCategoryColor(section.category.name)} text-white flex items-center justify-center shadow-md`}>
+                    {getCategoryIcon(section.category.name)}
+                  </div>
+                  <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">{section.category.name}</h2>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+                  {section.products.map(p => <ProductCard key={p.id} product={p} />)}
+                </div>
+              </section>
+            ))
+          ) : products.length > 0 ? (
             <section className="px-4 md:px-8 lg:px-16">
               <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 rounded-xl bg-slate-800 text-white flex items-center justify-center shadow-md"><Home size={20} /></div>
-                <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Acessórios para casa</h2>
+                <div className="w-10 h-10 rounded-xl bg-[#002b5c] text-white flex items-center justify-center shadow-md">
+                  <LayoutGrid size={20} />
+                </div>
+                <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Todos os Produtos</h2>
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-                {sectionAcessorios.map(p => <ProductCard key={p.id} product={p} />)}
+                {products.filter(p => p.is_enabled !== false).map(p => <ProductCard key={p.id} product={p} />)}
               </div>
             </section>
-          )}
-
-          {/* Grid de Depoimentos — ao final */}
-          {sectionAdicionais.length > 0 && (
-            <section className="px-4 md:px-8 lg:px-16">
-              <div className="flex items-center gap-4 mb-6">
-                <div className="w-10 h-10 rounded-xl bg-orange-600 text-white flex items-center justify-center shadow-md"><Plus size={20} /></div>
-                <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Adicionais</h2>
-              </div>
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-                {sectionAdicionais.map(p => <ProductCard key={p.id} product={p} />)}
-              </div>
-            </section>
-          )}
+          ) : null}
 
           {testimonials.length > 0 && (
             <section className="py-24 px-4 md:px-8 lg:px-16">
