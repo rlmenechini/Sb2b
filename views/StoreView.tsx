@@ -100,7 +100,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       </div>
 
       <div className="p-4 sm:p-5 flex-1 flex flex-col">
-        <h3 className="text-[13px] sm:text-[15px] font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight uppercase italic line-clamp-2 min-h-[2.5rem]">
+        <h3 className="text-[12px] sm:text-[15px] font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors leading-tight uppercase italic line-clamp-3 min-h-[2.8rem] sm:min-h-[2.5rem]">
           {product.name}
         </h3>
         
