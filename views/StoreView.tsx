@@ -99,37 +99,37 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         )}
       </div>
 
-      <div className="p-5 flex-1 flex flex-col">
-        <h3 className="text-[15px] font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight uppercase italic">
+      <div className="p-4 sm:p-5 flex-1 flex flex-col">
+        <h3 className="text-[13px] sm:text-[15px] font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors tracking-tighter leading-tight uppercase italic line-clamp-2 min-h-[2.5rem]">
           {product.name}
         </h3>
         
-        <div className="flex items-center justify-between pt-4 border-t border-slate-100 mt-auto">
-          <div className="flex flex-col gap-0.5">
+        <div className="flex items-center justify-between pt-3 sm:pt-4 border-t border-slate-100 mt-auto gap-1">
+          <div className="flex flex-col min-w-0">
             {product.stock <= 0 ? (
               <div className="flex flex-col">
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Status</span>
-                <span className="text-xl font-black text-red-600 tracking-tighter italic uppercase leading-none">Esgotado</span>
+                <span className="text-[8px] sm:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Status</span>
+                <span className="text-lg sm:text-xl font-black text-red-600 tracking-tighter italic uppercase leading-none">Esgotado</span>
               </div>
             ) : product.discountPrice ? (
-              <div className="flex flex-col">
-                <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest leading-none mb-0.5">De R$ {formatCurrency(product.originalPrice || product.price)}</span>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[7px] sm:text-[8px] font-black text-slate-400 uppercase tracking-widest leading-none mb-0.5 truncate">De R$ {formatCurrency(product.originalPrice || product.price)}</span>
                 <div className="flex flex-col">
-                  <span className="text-[9px] font-black text-emerald-600 uppercase tracking-widest leading-none">Por</span>
-                  <span className="text-xl font-black text-emerald-600 tracking-tighter">R$ {formatCurrency(product.discountPrice)}</span>
+                  <span className="text-[8px] sm:text-[9px] font-black text-emerald-600 uppercase tracking-widest leading-none">Por</span>
+                  <span className="text-lg sm:text-xl font-black text-emerald-600 tracking-tighter whitespace-nowrap">R$ {formatCurrency(product.discountPrice)}</span>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col">
-                <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Apenas</span>
-                <span className="text-xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(product.price)}</span>
+                <span className="text-[8px] sm:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Apenas</span>
+                <span className="text-lg sm:text-xl font-black text-slate-900 tracking-tighter whitespace-nowrap">R$ {formatCurrency(product.price)}</span>
               </div>
             )}
           </div>
           
-          <div className="flex items-center gap-1 text-[#002b5c] group-hover:translate-x-1 transition-transform">
-            <span className="text-[9px] font-black uppercase tracking-widest">Ver detalhes</span>
-            <ChevronRight size={14} strokeWidth={3} />
+          <div className="flex items-center gap-0.5 sm:gap-1 text-[#002b5c] group-hover:translate-x-1 transition-transform shrink-0">
+            <span className="hidden sm:inline text-[9px] font-black uppercase tracking-widest">Ver detalhes</span>
+            <ChevronRight size={16} strokeWidth={3} />
           </div>
         </div>
       </div>
