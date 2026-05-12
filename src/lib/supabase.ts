@@ -22,9 +22,9 @@ const customFetch = async (url: RequestInfo | URL, options?: RequestInit) => {
         try {
             const role = window.localStorage.getItem('onbio_role');
             
-            // Se for Administrador ou Gestor, ignoramos o proxy para evitar gargalos ou falhas de cabeçalho
-            // Mantemos o proxy apenas para clientes (CUSTOMER) para evitar bloqueios de operadoras (Vivo/Claro)
-            if (role && role !== 'CUSTOMER') {
+            // OTIMIZAÇÃO: Apenas Administradores ignoram o proxy. 
+            // Afiliados e Gestores DEVEM usar o proxy para evitar bloqueios de operadoras (Vivo/Claro) em mobile.
+            if (role === 'ADMIN') {
                 fetchUrl = fetchUrl.replace(proxyUrl, rawUrl);
             }
         } catch (e) {

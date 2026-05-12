@@ -197,7 +197,7 @@ const App: React.FC = () => {
     } catch (err: any) {
       console.error('[Contract] Erro ao verificar aceite:', err);
       // DEBUG: alert the user to understand if it's failing silently
-      alert(`Erro crítico ao verificar contrato da Edge Function: ${err?.message || 'Falha na conexão'}`);
+      alert(`Erro ao verificar termos de uso: ${err?.message || 'Falha na conexão'}. Por favor, verifique sua internet e tente novamente.`);
     } finally {
       setIsCheckingContract(false);
     }
