@@ -161,6 +161,25 @@ serve(async (req) => {
 
                 console.log(`[LOG] Order ${orderId} successfully updated to ${status} in database.`);
 
+                // 2.0. Se aprovado, enfileirar no Bling (pedidos que NÃO são kit)
+                if (status === 'approved' && !orderId.startsWith('ord_kit_req_')) {
+                    const { error: blingQueueErr } = await supabaseClient
+                        .from('bling_order_queue')
+                        .insert({
+                            order_id: orderId,
+                            status: 'pending',
+                            attempts: 0,
+                        })
+                        .select()
+                        .maybeSingle();
+
+                    if (blingQueueErr && !blingQueueErr.message?.includes('duplicate')) {
+                        console.error(`[ERROR] Failed to enqueue order ${orderId} to Bling:`, blingQueueErr.message);
+                    } else {
+                        console.log(`[LOG] Order ${orderId} enqueued to Bling queue.`);
+                    }
+                }
+
                 // 2.1. Notificar se o pagamento foi aprovado ou recusado
                 if (status === 'approved' || status === 'rejected' || status === 'cancelled') {
                     try {
@@ -204,38 +223,46 @@ serve(async (req) => {
                                     const recipients = ['contato@onbio.eco.br'];
                                     if (customerEmail) recipients.push(customerEmail);
 
-                                    // Notifications for Affiliate and Manager
-                                    if (orderWithItems.affiliate_id) {
-                                        const { data: aff } = await supabaseClient.from('users').select('email').eq('id', orderWithItems.affiliate_id).single();
-                                        if (aff?.email) recipients.push(aff.email);
-                                    }
-                                    if (orderWithItems.manager_id) {
-                                        const { data: mgr } = await supabaseClient.from('users').select('email').eq('id', orderWithItems.manager_id).single();
-                                        if (mgr?.email) recipients.push(mgr.email);
-                                    }
-
                                     console.log(`[LOG] Sending approved order notifications to: ${recipients.join(', ')}`);
                                     
-                                    await supabaseClient.functions.invoke('send-notification', {
-                                        body: {
-                                            type: 'order_approved',
-                                            data: {
-                                                to: recipients,
-                                                orderId: orderWithItems.id,
-                                                customerName: customerName,
-                                                total: orderWithItems.total,
-                                                items,
-                                                shippingAddress: orderWithItems.shipping_address
-                                            }
+                                    const notificationPayload = {
+                                        type: 'order_approved',
+                                        data: {
+                                            to: recipients,
+                                            orderId: orderWithItems.id,
+                                            customerName: customerName,
+                                            total: orderWithItems.total,
+                                            items,
+                                            shippingAddress: orderWithItems.shipping_address
                                         }
-                                    }).catch(e => console.error('[ERROR] Background notification failed:', e));
+                                    };
+
+                                    // Use direct fetch to avoid potential 401 issues with invoke in some environments
+                                    await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/send-notification`, {
+                                        method: 'POST',
+                                        headers: {
+                                            'Content-Type': 'application/json',
+                                            'Authorization': `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`
+                                        },
+                                        body: JSON.stringify(notificationPayload)
+                                    })
+                                    .then(async r => {
+                                        if (!r.ok) console.error(`[ERROR] Notification failed with status ${r.status}:`, await r.text());
+                                        else console.log('[LOG] Notification sent successfully');
+                                    })
+                                    .catch(e => console.error('[ERROR] Background notification failed:', e));
                                 }
                             } else if ((status === 'rejected' || status === 'cancelled') && customerEmail) {
                                 // Notification for Rejection
                                 console.log(`[LOG] Sending rejection notification for order ${orderId} to: ${customerEmail}`);
                                 
-                                await supabaseClient.functions.invoke('send-notification', {
-                                    body: {
+                                await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/send-notification`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Authorization': `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}`
+                                    },
+                                    body: JSON.stringify({
                                         type: 'payment_rejected',
                                         data: {
                                             to: [customerEmail],
@@ -243,8 +270,10 @@ serve(async (req) => {
                                             customerName: customerName,
                                             total: orderWithItems.total
                                         }
-                                    }
-                                }).catch(e => console.error('[ERROR] Background rejection notification failed:', e));
+                                    })
+                                })
+                                .then(r => r.ok || console.error(`[ERROR] Rejection notification failed: ${r.status}`))
+                                .catch(e => console.error('[ERROR] Background rejection notification failed:', e));
                             }
                         }
                     } catch (innerError) {

@@ -68,6 +68,64 @@ interface AdminViewProps {
   onWithdrawalRequest: (req: WithdrawalRequest) => Promise<void>;
 }
 
+const getTrackingUrl = (code: string, carrier?: string) => {
+  if (!code) return null;
+  const c = carrier?.toLowerCase() || '';
+  if (c.includes('correios')) return `https://www.linkcorreios.com.br/${code}`;
+  if (c.includes('loggi')) return `https://app.loggi.com/rastreador/${code}`;
+  if (c.includes('jadlog')) return 'https://www.jadlog.com.br/siteInstitucional/tracking.jad';
+  return `https://www.google.com/search?q=rastreio+${code}`;
+};
+
+const getDisplayTrackingHistory = (order: Order): TrackingEvent[] => {
+  if (!order) return [];
+  
+  const history = order.trackingHistory ? [...order.trackingHistory] : [];
+  
+  // Se o status principal for DELIVERED, mas não há evento de entrega no histórico:
+  const hasDeliveredEvent = history.some(h => 
+    h.status.toLowerCase().includes('entregue') || 
+    h.status.toLowerCase().includes('delivered')
+  );
+  
+  if (order.status === OrderStatus.DELIVERED && !hasDeliveredEvent) {
+    history.unshift({
+      status: 'DELIVERED',
+      description: 'Objeto entregue ao destinatário.',
+      date: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+      location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Destino'
+    });
+  }
+  
+  // Se o status principal for CANCELLED, mas não há evento de cancelamento no histórico:
+  const hasCancelledEvent = history.some(h => 
+    h.status.toLowerCase().includes('cancelado') || 
+    h.status.toLowerCase().includes('cancelled') || 
+    h.status.toLowerCase().includes('canceled')
+  );
+  
+  if (order.status === OrderStatus.CANCELLED && !hasCancelledEvent) {
+    history.unshift({
+      status: 'CANCELLED',
+      description: 'Envio cancelado ou devolvido.',
+      date: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+      location: 'Logística'
+    });
+  }
+
+  // Se o histórico estiver vazio mas temos um código de rastreio, criamos um evento de postagem como base
+  if (history.length === 0 && order.trackingCode) {
+    history.push({
+      status: 'POSTED',
+      description: 'Etiqueta de envio gerada e objeto postado.',
+      date: new Date(order.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+      location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Origem'
+    });
+  }
+  
+  return history;
+};
+
 const AdminView: React.FC<AdminViewProps> = ({
   users, onAddUser, onUpdateUser, orders, commissions, onUpdateCommission, categories, products,
   coupons, onUpdateCoupons, testimonials, onUpdateTestimonials, onUpdateTestimonialStatus, onAddProduct, onDeleteProduct, onUpdateProduct,
@@ -95,6 +153,11 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [generatingLabelOrderId, setGeneratingLabelOrderId] = useState<string | null>(null);
   // Keep legacy alias for backward compat with detail modal
   const isGeneratingLabel = generatingLabelOrderId !== null;
+
+  // Background sync tracking states
+  const syncedOrdersRef = React.useRef<Set<string>>(new Set());
+  const [backgroundSyncCount, setBackgroundSyncCount] = useState(0);
+  const [isBackgroundSyncing, setIsBackgroundSyncing] = useState(false);
 
   // Estados para Usuários
   const [showUserForm, setShowUserForm] = useState(false);
@@ -177,6 +240,17 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  React.useEffect(() => {
+    const hasRecentOrders = orders.some(o => (Date.now() - new Date(o.createdAt).getTime()) < 20000);
+    if (!hasRecentOrders) return;
+
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [orders]);
 
   const [selectedCommissionIds, setSelectedCommissionIds] = useState<Set<string>>(new Set());
 
@@ -421,7 +495,9 @@ const AdminView: React.FC<AdminViewProps> = ({
     const paidOrders = safeOrders.filter(o => 
       o.status === OrderStatus.APPROVED || 
       o.status === OrderStatus.LABEL_GENERATED || 
-      o.status === OrderStatus.PRINT_LABEL
+      o.status === OrderStatus.PRINT_LABEL ||
+      o.status === OrderStatus.IN_TRANSIT ||
+      o.status === OrderStatus.DELIVERED
     );
 
     const totalComission = paidOrders.reduce((acc, o) => acc + (o.platform_commission || 0), 0);
@@ -647,10 +723,55 @@ const AdminView: React.FC<AdminViewProps> = ({
         return null;
       }).filter((p): p is any => p !== null);
 
-      const customer = users.find(u => u.id === order.customerId);
+      // Tentar achar o cliente por ID e por e-mail caso o ID não exista ou retorne nulo
+      let customer = users.find(u => u.id === order.customerId);
+      if (!customer && order.customerEmail) {
+        customer = users.find(u => u.email?.toLowerCase() === order.customerEmail.toLowerCase());
+      }
+
+      let customerCpf = customer?.cpf || '';
+      let customerPhone = customer?.phone || '';
+      let customerName = customer?.name || order.customerName || 'Cliente Final';
+      let customerEmail = customer?.email || order.customerEmail || 'cliente@email.com';
+
+      // Se o CPF ainda estiver vazio, tentar buscar nas solicitações de afiliação pendentes
+      if (!customerCpf) {
+        const reqId = order.paymentData?.affiliate_request_id;
+        const req = affiliateRequests?.find(r => 
+          (reqId && r.id === reqId) || 
+          (order.customerEmail && (r.data as any)?.email?.toLowerCase() === order.customerEmail.toLowerCase())
+        );
+        if (req && (req.data as any)?.cpf) {
+          customerCpf = (req.data as any).cpf;
+          if (!customerPhone || customerPhone === '11999999999') {
+            customerPhone = (req.data as any).phone || customerPhone;
+          }
+          if (!customerName || customerName === 'Cliente Final') {
+            customerName = (req.data as any).name || customerName;
+          }
+        }
+      }
+
+      // Sanitizar CPF e telefone
+      customerCpf = customerCpf.replace(/\D/g, '');
+      customerPhone = customerPhone.replace(/\D/g, '') || '11999999999';
+
+      if (!customerCpf) {
+        customerCpf = '00000000000';
+      }
 
       // USE EXACT SUM OF MAPPED PRODUCTS TO PREVENT API VALIDATION ERROR
-      const exactProductsSubtotal = Number(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0).toFixed(2));
+      let exactProductsSubtotal = Number(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0).toFixed(2));
+
+      // SuperFrete requirement: Minimum insurance/declared value is R$ 25.63
+      if (exactProductsSubtotal > 0 && exactProductsSubtotal < 25.63 && mappedProducts.length > 0) {
+        console.log(`[SuperFrete] Ajustando subtotal de R$ ${exactProductsSubtotal} para o mínimo de R$ 25.63`);
+        const diff = Number((25.63 - exactProductsSubtotal).toFixed(2));
+        // Adiciona a diferença ao valor unitário do primeiro item (dividido pela quantidade)
+        mappedProducts[0].unitary_value = Number((mappedProducts[0].unitary_value + (diff / mappedProducts[0].quantity)).toFixed(2));
+        // Recalcula para garantir precisão centesimal
+        exactProductsSubtotal = Number(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0).toFixed(2));
+      }
 
       let totalWeight = 0;
       let totalVolume = 0;
@@ -698,10 +819,10 @@ const AdminView: React.FC<AdminViewProps> = ({
           postal_code: (admin.address.zipCode || logisticsConfig.originZipCode || '').replace(/\D/g, '')
         },
         to: {
-          name: customer?.name || 'Cliente Final',
-          document: (customer?.cpf || '00000000000').replace(/\D/g, ''),
-          email: customer?.email || 'cliente@email.com',
-          phone: (customer?.phone || '11999999999').replace(/\D/g, ''),
+          name: customerName,
+          document: customerCpf,
+          email: customerEmail,
+          phone: customerPhone,
           address: order.shippingAddress?.street || '',
           // Limitando a 10 caracteres e apenas números para evitar erro na Super Frete. Se vazio, envia '0'.
           number: ((order.shippingAddress?.number || '0').toString().replace(/\D/g, '') || '0').substring(0, 10),
@@ -724,7 +845,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         products: mappedProducts,
         options: {
           use_insurance_value: true,
-          insurance_value: Math.max(0.1, exactProductsSubtotal), // Must exactly match the sum of products
+          insurance_value: Math.max(25.63, exactProductsSubtotal), // SuperFrete minimum is 25.63
           receipt: false,
           own_hand: false,
           non_commercial: true
@@ -756,7 +877,11 @@ const AdminView: React.FC<AdminViewProps> = ({
         return msg.includes('no_result') || 
                msg.includes('nenhum frete válido') || 
                msg.includes('não encontrado') ||
-               msg.includes('erro no carrinho');
+               msg.includes('erro no carrinho') ||
+               msg.includes('service) é inválido') ||
+               msg.includes('(service) is invalid') ||
+               msg.includes('"service"') ||
+               msg.includes('invalid') && msg.includes('service');
       };
 
       try {
@@ -854,6 +979,19 @@ const AdminView: React.FC<AdminViewProps> = ({
         window.open(result.labelUrl, '_blank');
       }
 
+      // A SuperFrete demora alguns segundos para atribuir o código de rastreio real.
+      // Disparamos um sync silencioso após 6s para buscar o código correto automaticamente.
+      const orderAfterLabel: Order = {
+        ...orders.find(o => o.id === orderId)!,
+        ...updates,
+        labelId: result.labelId
+      };
+      if (orderAfterLabel.labelId) {
+        setTimeout(() => {
+          handleSyncTracking(orderAfterLabel, true).catch(console.error);
+        }, 6000);
+      }
+
       if (result.tracking) {
         console.log(`[AdminView] Etiqueta gerada: ${result.tracking}`);
       }
@@ -877,16 +1015,46 @@ const AdminView: React.FC<AdminViewProps> = ({
       setIsSyncingTracking(true);
       const result = await syncTrackingInfo(order.labelId, logisticsConfig.superFreteToken, logisticsConfig.isSandbox, order.createdAt);
 
+      let newOrderStatus = order.status;
+
+      // Verifica se o pacote foi entregue, postado ou cancelado baseado no histórico
+      if (result.history && result.history.length > 0) {
+        const hasDelivered = result.history.some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered');
+        const hasInTransit = result.history.some(h => h.status.toLowerCase().includes('postado') || h.status.toLowerCase().includes('trânsito') || h.status.toLowerCase() === 'posted' || h.status.toLowerCase().includes('transferência') || h.status.toLowerCase().includes('saiu para entrega'));
+        const hasCanceled = result.history.some(h => h.status.toLowerCase().includes('cancelado') || h.status.toLowerCase().includes('cancelada') || h.status.toLowerCase() === 'canceled' || h.status.toLowerCase() === 'cancelled');
+
+        if (hasCanceled && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.CANCELLED;
+        } else if (hasDelivered && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.DELIVERED;
+        } else if (hasInTransit && newOrderStatus !== OrderStatus.IN_TRANSIT && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.IN_TRANSIT;
+        }
+      }
+
+      // Também verifica o status direto do pacote (útil com a nova API da SuperFrete)
+      if (result.status) {
+        const rStatus = result.status.toLowerCase();
+        if ((rStatus === 'canceled' || rStatus === 'cancelled' || rStatus.includes('cancelado') || rStatus.includes('cancelada')) && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.CANCELLED;
+        } else if ((rStatus === 'delivered' || rStatus.includes('entregue')) && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.DELIVERED;
+        } else if ((rStatus === 'posted' || rStatus.includes('trânsito') || rStatus === 'in_transit') && newOrderStatus !== OrderStatus.IN_TRANSIT && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.IN_TRANSIT;
+        }
+      }
+
       const updates: Partial<Order> = {
         trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
         trackingCode: result.tracking || order.trackingCode,
+        status: newOrderStatus,
         ...(result.labelUrl ? { shippingLabelUrl: result.labelUrl } : {})
       };
 
-      // Persiste diretamente no banco
       const dbPayload: any = {
         tracking_history: updates.trackingHistory,
-        tracking_code: updates.trackingCode
+        tracking_code: updates.trackingCode,
+        status: updates.status === OrderStatus.IN_TRANSIT ? 'SHIPPED' : updates.status
       };
       if (result.labelUrl) dbPayload.shipping_label_url = result.labelUrl;
 
@@ -924,6 +1092,68 @@ const AdminView: React.FC<AdminViewProps> = ({
       }
     }
   }, [selectedOrderForView?.id]);
+
+  // Sincronização automática em segundo plano para todos os pedidos ativos com rastreio
+  React.useEffect(() => {
+    if (!orders || orders.length === 0 || !logisticsConfig?.superFreteToken) return;
+
+    // Statuses finais: sem necessidade de consultar a API (pedido encerrado)
+    const SKIP_SYNC_STATUSES: string[] = [
+      OrderStatus.DELIVERED,
+      OrderStatus.CANCELLED,
+      OrderStatus.REFUNDED,
+    ];
+
+    // Filtra os pedidos elegíveis que ainda não foram sincronizados nesta sessão
+    const activeOrdersToSync = orders.filter(o =>
+      o.labelId &&
+      !SKIP_SYNC_STATUSES.includes(o.status as string) &&
+      !syncedOrdersRef.current.has(o.id)
+    );
+
+    if (activeOrdersToSync.length === 0 || isBackgroundSyncing) return;
+
+    let isSubscribed = true;
+
+    const runBackgroundSync = async () => {
+      setIsBackgroundSyncing(true);
+      setBackgroundSyncCount(activeOrdersToSync.length);
+      console.log(`[Background Sync] Iniciando sincronização para ${activeOrdersToSync.length} pedidos...`);
+
+      for (let i = 0; i < activeOrdersToSync.length; i++) {
+        if (!isSubscribed) break;
+        const order = activeOrdersToSync[i];
+        
+        // Marca como sincronizado para evitar execuções redundantes
+        syncedOrdersRef.current.add(order.id);
+        setBackgroundSyncCount(activeOrdersToSync.length - i);
+
+        try {
+          console.log(`[Background Sync] Sincronizando pedido ${order.id} (Label ID: ${order.labelId})...`);
+          await handleSyncTracking(order, true);
+        } catch (err) {
+          console.error(`[Background Sync] Falha ao sincronizar pedido ${order.id}:`, err);
+        }
+
+        // Delay de 1200ms entre as requisições para evitar rate limit na API
+        if (i < activeOrdersToSync.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+        }
+      }
+
+      if (isSubscribed) {
+        setIsBackgroundSyncing(false);
+        setBackgroundSyncCount(0);
+        console.log(`[Background Sync] Sincronização automática concluída.`);
+      }
+    };
+
+    runBackgroundSync();
+
+    return () => {
+      isSubscribed = false;
+    };
+  }, [orders, logisticsConfig?.superFreteToken]);
 
 
 
@@ -1307,10 +1537,13 @@ const AdminView: React.FC<AdminViewProps> = ({
       const customerName = userMap.get(o.customerId) || '';
       const matchesSearch = (o.id || '').toLowerCase().includes(searchStr) || (customerName || '').toLowerCase().includes(searchStr);
 
-      const matchesStatus = orderStatusFilter === 'ALL' || 
+      const matchesStatus = orderStatusFilter === 'ALL' ||
         (orderStatusFilter === OrderStatus.PENDING && o.status === OrderStatus.PENDING) ||
         (orderStatusFilter === OrderStatus.APPROVED && o.status === OrderStatus.APPROVED && (!o.shippingLabelUrl || o.shippingLabelUrl === '')) ||
-        (orderStatusFilter === OrderStatus.PRINT_LABEL && (o.status === OrderStatus.PRINT_LABEL || o.status === OrderStatus.LABEL_GENERATED || (o.status === OrderStatus.APPROVED && o.shippingLabelUrl && o.shippingLabelUrl !== ''))) ||
+        (orderStatusFilter === OrderStatus.LABEL_GENERATED && (o.status === OrderStatus.LABEL_GENERATED || o.status === OrderStatus.PRINT_LABEL || (o.status === OrderStatus.APPROVED && o.shippingLabelUrl && o.shippingLabelUrl !== ''))) ||
+        (orderStatusFilter === OrderStatus.PRINT_LABEL && o.status === OrderStatus.PRINT_LABEL) ||
+        (orderStatusFilter === OrderStatus.IN_TRANSIT && (o.status === OrderStatus.IN_TRANSIT || (o.status as string) === 'SHIPPED')) ||
+        (orderStatusFilter === OrderStatus.DELIVERED && o.status === OrderStatus.DELIVERED) ||
         (orderStatusFilter === OrderStatus.CANCELLED && o.status === OrderStatus.CANCELLED) ||
         (orderStatusFilter === OrderStatus.REFUNDED && o.status === OrderStatus.REFUNDED);
 
@@ -1710,8 +1943,24 @@ const AdminView: React.FC<AdminViewProps> = ({
                 ) : (
                   affiliateRequests.map(req => {
                     const manager = users.find(u => u.id === req.managerId);
+                    const isPendingPayment = req.status === 'PENDING_PAYMENT';
                     return (
-                      <div key={req.id} className="bg-white rounded-[2rem] border border-slate-200 p-8 shadow-sm hover:border-indigo-100 transition-all group">
+                      <div key={req.id} className={`bg-white rounded-[2rem] border-2 p-8 shadow-sm transition-all group relative overflow-hidden ${
+                        isPendingPayment 
+                          ? 'border-amber-200 hover:border-amber-300 bg-amber-50/5' 
+                          : 'border-slate-200 hover:border-indigo-100'
+                      }`}>
+                        {/* Status Badge */}
+                        <div className="absolute top-0 right-0">
+                          <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${
+                            isPendingPayment 
+                              ? 'bg-amber-100 text-amber-700' 
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}>
+                            {isPendingPayment ? 'Aguardando Pagamento' : 'Aguardando Aprovação'}
+                          </span>
+                        </div>
+
                         <div className="flex flex-col lg:flex-row justify-between gap-10">
                           <div className="flex-1 space-y-8">
                             <div className="flex items-center gap-4 border-b border-slate-50 pb-6">
@@ -1752,7 +2001,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </div>
                           </div>
                           <div className="lg:w-64 flex flex-col justify-center gap-3">
-                            <button onClick={() => onApproveAffiliate(req.id)} className="w-full bg-[#002b5c] text-white py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl flex items-center justify-center gap-2 hover:brightness-125 transition-all"><CheckCircle size={16} /> Aprovar Acesso</button>
+                            <button 
+                              onClick={() => !isPendingPayment && onApproveAffiliate(req.id)} 
+                              disabled={isPendingPayment}
+                              className={`w-full py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl flex items-center justify-center gap-2 transition-all ${
+                                isPendingPayment 
+                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none' 
+                                  : 'bg-[#002b5c] text-white hover:brightness-125'
+                              }`}
+                              title={isPendingPayment ? 'Aprovação bloqueada: candidato ainda não realizou o pagamento do Kit' : 'Aprovar novo parceiro de rede'}
+                            >
+                              <CheckCircle size={16} /> {isPendingPayment ? 'Aprovação Bloqueada' : 'Aprovar Acesso'}
+                            </button>
                             <button onClick={() => onRejectAffiliate(req.id)} className="w-full bg-red-50 text-red-600 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-red-100 transition-all"><XCircle size={16} /> Recusar</button>
                           </div>
                         </div>
@@ -1821,7 +2081,15 @@ const AdminView: React.FC<AdminViewProps> = ({
               <div className="bg-white p-4 rounded-[1.5rem] border border-slate-100 shadow-sm space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Pesquisar Pedido</label>
+                    <div className="flex justify-between items-center ml-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Pesquisar Pedido</label>
+                      {isBackgroundSyncing && (
+                        <span className="text-[8px] text-indigo-600 font-black uppercase tracking-widest flex items-center gap-1 animate-pulse">
+                          <RefreshCw size={10} className="animate-spin" />
+                          Atualizando Rastreios ({backgroundSyncCount} restando)
+                        </span>
+                      )}
+                    </div>
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                       <input
@@ -1843,16 +2111,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                         className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
                       >
                         <option value="ALL">Todos os Status</option>
-                        {Object.values(OrderStatus)
-                          .filter(s => s !== OrderStatus.LABEL_GENERATED) // Remove LABEL_GENERATED from options
-                          .map(s => (
-                            <option key={s} value={s}>
-                              {s === OrderStatus.PENDING ? 'Pendente (Pagamento)' :
-                               s === OrderStatus.APPROVED ? 'Pendente (etiqueta)' :
-                               s === OrderStatus.PRINT_LABEL ? 'Imprimir Etiqueta' :
-                               s === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
-                            </option>
-                          ))}
+                        <option value={OrderStatus.PENDING}>⏳ Aguardando Pagamento</option>
+                        <option value={OrderStatus.APPROVED}>✅ Pagamento Aprovado (s/ etiqueta)</option>
+                        <option value={OrderStatus.LABEL_GENERATED}>📦 Preparando Envio (etiqueta gerada)</option>
+                        <option value={OrderStatus.PRINT_LABEL}>🖨️ Imprimir Etiqueta</option>
+                        <option value={OrderStatus.IN_TRANSIT}>🚚 Em Trânsito / Postado</option>
+                        <option value={OrderStatus.DELIVERED}>✔️ Entregue</option>
+                        <option value={OrderStatus.CANCELLED}>❌ Cancelado</option>
+                        <option value={OrderStatus.REFUNDED}>↩️ Estornado</option>
                       </select>
                       <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
                     </div>
@@ -1995,8 +2261,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')}</p>
                               </td>
                               <td className="px-8 py-5">
-                                <p className={`${(o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)) ? 'font-black text-[#002b5c]' : 'font-bold text-slate-900'} group-hover:text-[#002b5c] transition-colors`}>{customer?.name || 'Visitante'}</p>
-                                <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email}</p>
+                                <p className={`${(o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)) ? 'font-black text-[#002b5c]' : 'font-bold text-slate-900'} group-hover:text-[#002b5c] transition-colors`}>{customer?.name || o.customerName || 'Visitante'}</p>
+                                <p className="text-[9px] text-slate-400 font-bold uppercase truncate max-w-[150px]">{customer?.email || o.customerEmail || '---'}</p>
                               </td>
                               <td className="px-8 py-5">
                                 {(() => {
@@ -2042,18 +2308,46 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   </div>
                                 )}
                               </td>
-                              <td className="px-8 py-5 text-center">
-                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                                  (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
-                                  (o.status === OrderStatus.APPROVED || o.status === OrderStatus.LABEL_GENERATED || o.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
-                                  o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                  'bg-red-50 text-red-700'
-                                }`}>
-                                  {o.status === OrderStatus.APPROVED ? (o.shippingLabelUrl && o.shippingLabelUrl !== '' ? 'Imprimir Etiqueta' : 'Pendente (etiqueta)') :
-                                    o.status === OrderStatus.PENDING ? 'Pendente (Pagamento)' :
-                                    (o.status === OrderStatus.LABEL_GENERATED || o.status === OrderStatus.PRINT_LABEL) ? 'Imprimir Etiqueta' :
-                                    o.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
-                                </span>
+                              <td className="px-8 py-5 text-center font-black uppercase text-[9px] tracking-widest" onClick={(e) => e.stopPropagation()}>
+                                {(o.status === OrderStatus.LABEL_GENERATED || o.status === OrderStatus.PRINT_LABEL) ? (
+                                  // Badge estático para pedidos com etiqueta gerada (não editável diretamente)
+                                  <span className="px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-blue-50 text-blue-700">
+                                    Preparando Envio
+                                  </span>
+                                ) : (
+                                  // Dropdown interativo para demais status
+                                  <select
+                                    value={o.status}
+                                    onChange={async (e) => {
+                                      const newStatus = e.target.value as OrderStatus;
+                                      const statusText =
+                                        newStatus === OrderStatus.PENDING ? 'Aguardando Pagamento' :
+                                        newStatus === OrderStatus.APPROVED ? 'Pagamento Aprovado' :
+                                        newStatus === OrderStatus.IN_TRANSIT ? 'Postado / Em Trânsito' :
+                                        newStatus === OrderStatus.DELIVERED ? 'Entregue' :
+                                        newStatus === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado';
+                                      if (confirm(`Deseja alterar o status do pedido #${o.id.slice(-6).toUpperCase()} para "${statusText}"?`)) {
+                                        onUpdateOrderStatus(o.id, newStatus);
+                                      }
+                                    }}
+                                    className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border-0 cursor-pointer focus:ring-2 focus:ring-indigo-500/20 outline-none appearance-none text-center ${
+                                      (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
+                                      o.status === OrderStatus.APPROVED ? 'bg-blue-50 text-blue-700' :
+                                      o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                      o.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
+                                      o.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
+                                      'bg-red-50 text-red-700'
+                                    }`}
+                                    style={{ textAlignLast: 'center' }}
+                                  >
+                                    <option value={OrderStatus.PENDING} className="bg-white text-orange-700 font-bold">Aguardando Pagamento</option>
+                                    <option value={OrderStatus.APPROVED} className="bg-white text-blue-700 font-bold">Pagamento Aprovado</option>
+                                    <option value={OrderStatus.IN_TRANSIT} className="bg-white text-cyan-700 font-bold">Postado / Em Trânsito</option>
+                                    <option value={OrderStatus.DELIVERED} className="bg-white text-emerald-700 font-bold">Entregue</option>
+                                    <option value={OrderStatus.CANCELLED} className="bg-white text-red-700 font-bold">Cancelado</option>
+                                    <option value={OrderStatus.REFUNDED} className="bg-white text-slate-700 font-bold">Estornado</option>
+                                  </select>
+                                )}
                               </td>
                               <td className="px-8 py-5 text-right">
                                 {o.trackingCode ? (
@@ -2187,14 +2481,6 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       >
                                         <Printer size={18} /> Imprimir Agora
                                       </a>
-                                      <button
-                                        onClick={() => handleSyncTracking(selectedOrderForView)}
-                                        disabled={isSyncingTracking}
-                                        className="bg-amber-500 text-white px-8 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 hover:brightness-110 shadow-xl shadow-amber-200"
-                                      >
-                                        {isSyncingTracking ? <RefreshCw size={18} className="animate-spin" /> : <RefreshCw size={18} />}
-                                        Atualizar Rastreio
-                                      </button>
                                     </div>
                                   ) : selectedOrderForView.labelId ? (
                                     <button
@@ -2230,23 +2516,34 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   {(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) && (
                                     <div className="bg-white p-6 rounded-2xl border border-indigo-100 shadow-sm flex items-center gap-4">
                                       <div className="w-10 h-10 bg-green-50 text-green-600 rounded-lg flex items-center justify-center"><Check size={20} strokeWidth={3} /></div>
-                                      <div className="flex-1">
-                                        <p className="text-[10px] font-black text-slate-400 uppercase leading-none mb-1">Rastreio</p>
-                                        <p className="text-base font-black text-slate-900 tracking-widest">
-                                          {selectedOrderForView.trackingCode}
-                                          {logisticsConfig.isSandbox && (
-                                            <span className="ml-2 text-[10px] text-amber-600 bg-amber-50 px-2 py-1 rounded-md border border-amber-200 uppercase tracking-widest">Homologação</span>
+                                      <div className="flex-1 min-w-0">
+                                        <p className="text-[10px] font-black text-slate-400 uppercase leading-none mb-1">Rastreio ({selectedOrderForView.carrier || 'SuperFrete'})</p>
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          {selectedOrderForView.trackingCode ? (
+                                            <span className="text-base font-black text-slate-900 tracking-widest font-mono">
+                                              {selectedOrderForView.trackingCode}
+                                            </span>
+                                          ) : (
+                                            <span className="text-xs text-slate-400 font-bold uppercase tracking-widest">Aguardando emissão</span>
                                           )}
-                                        </p>
+                                          
+                                          {selectedOrderForView.trackingCode && getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier) && (
+                                            <a 
+                                              href={getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier)!}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-[#5c56e9] hover:text-[#5c56e9]/80 bg-indigo-50 px-2.5 py-1 rounded-lg transition-all ml-1"
+                                              title="Rastrear objeto na transportadora"
+                                            >
+                                              Rastrear <ExternalLink size={10} strokeWidth={3} />
+                                            </a>
+                                          )}
+
+                                          {logisticsConfig.isSandbox && (
+                                            <span className="text-[10px] text-amber-600 bg-amber-50 px-2 py-1 rounded-md border border-amber-200 uppercase tracking-widest font-black">Homologação</span>
+                                          )}
+                                        </div>
                                       </div>
-                                      <button
-                                        onClick={() => handleSyncTracking(selectedOrderForView)}
-                                        disabled={isSyncingTracking}
-                                        className="p-3 bg-indigo-50 text-indigo-600 rounded-xl hover:bg-indigo-100 transition-all shadow-sm"
-                                        title="Sincronizar Rastreio"
-                                      >
-                                        {isSyncingTracking ? <Clock className="animate-spin" size={16} /> : <Globe size={16} />}
-                                      </button>
                                     </div>
                                   )}
                                 </div>
@@ -2255,18 +2552,39 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <div className="space-y-4">
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Histórico de Movimentação</p>
                                 <div className="bg-white p-6 rounded-2xl border border-indigo-100 min-h-[140px] max-h-48 overflow-y-auto space-y-4">
-                                  {selectedOrderForView.trackingHistory ? (
-                                    selectedOrderForView.trackingHistory.map((event, idx) => (
-                                      <div key={idx} className="flex gap-4 relative">
-                                        {idx < selectedOrderForView.trackingHistory!.length - 1 && <div className="absolute left-1.5 top-5 w-px h-full bg-indigo-50" />}
-                                        <div className="w-3 h-3 rounded-full bg-indigo-600 mt-1 shrink-0" />
-                                        <div className="space-y-1">
-                                          <p className="text-[10px] font-black text-indigo-600 uppercase leading-none">{event.status}</p>
-                                          <p className="text-xs font-bold text-slate-700 leading-tight">{event.description}</p>
-                                          <p className="text-[9px] text-slate-400 font-medium">{event.date} • {event.location}</p>
+                                  {getDisplayTrackingHistory(selectedOrderForView).length > 0 ? (
+                                    getDisplayTrackingHistory(selectedOrderForView).map((event, idx) => {
+                                      const isDelivered = event.status.toLowerCase().includes('entregue') || event.status.toLowerCase() === 'delivered';
+                                      const isCancelled = event.status.toLowerCase().includes('cancelado') || event.status.toLowerCase().includes('cancelada') || event.status.toLowerCase() === 'cancelled' || event.status.toLowerCase() === 'canceled';
+                                      
+                                      return (
+                                        <div key={idx} className="flex gap-4 relative">
+                                          {idx < getDisplayTrackingHistory(selectedOrderForView).length - 1 && <div className="absolute left-1.5 top-5 w-px h-full bg-indigo-50" />}
+                                          <div className={`w-3 h-3 rounded-full mt-1 shrink-0 ${
+                                            idx === 0 
+                                              ? isDelivered 
+                                                ? 'bg-emerald-500 shadow-sm shadow-emerald-100' 
+                                                : isCancelled 
+                                                  ? 'bg-rose-500 shadow-sm shadow-rose-100'
+                                                  : 'bg-indigo-600 shadow-sm shadow-indigo-100' 
+                                              : 'bg-indigo-200'
+                                          }`} />
+                                          <div className="space-y-1">
+                                            <p className={`text-[10px] font-black uppercase leading-none ${
+                                              idx === 0 
+                                                ? isDelivered 
+                                                  ? 'text-emerald-600' 
+                                                  : isCancelled 
+                                                    ? 'text-rose-600'
+                                                    : 'text-indigo-600' 
+                                                : 'text-indigo-300'
+                                            }`}>{event.status}</p>
+                                            <p className="text-xs font-bold text-slate-700 leading-tight">{event.description}</p>
+                                            <p className="text-[9px] text-slate-400 font-medium">{event.date} • {event.location}</p>
+                                          </div>
                                         </div>
-                                      </div>
-                                    ))
+                                      );
+                                    })
                                   ) : (
                                     <div className="flex flex-col items-center justify-center h-full text-slate-300 opacity-60 italic py-6">
                                       <Truck size={24} className="mb-2" />
@@ -2346,13 +2664,36 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <section className="bg-white border border-slate-200 p-8 rounded-[2.5rem] shadow-sm">
                             <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-6 flex items-center gap-2"><UserIcon size={14} /> Dados do Comprador</p>
                             {(() => {
-                              const c = users.find(u => u.id === selectedOrderForView.customerId);
+                              let c = users.find(u => u.id === selectedOrderForView.customerId);
+                              if (!c && selectedOrderForView.customerEmail) {
+                                c = users.find(u => u.email?.toLowerCase() === selectedOrderForView.customerEmail.toLowerCase());
+                              }
+
+                              let customerCpf = c?.cpf || '';
+                              let customerPhone = c?.phone || '';
+                              let customerName = c?.name || selectedOrderForView.customerName || 'Visitante';
+                              let customerEmail = c?.email || selectedOrderForView.customerEmail || '---';
+
+                              if (!customerCpf) {
+                                const reqId = selectedOrderForView.paymentData?.affiliate_request_id;
+                                const req = affiliateRequests?.find(r => 
+                                  (reqId && r.id === reqId) || 
+                                  (selectedOrderForView.customerEmail && (r.data as any)?.email?.toLowerCase() === selectedOrderForView.customerEmail.toLowerCase())
+                                );
+                                if (req && (req.data as any)?.cpf) {
+                                  customerCpf = (req.data as any).cpf;
+                                  if (!customerPhone) customerPhone = (req.data as any).phone || '';
+                                  if (customerName === 'Visitante') customerName = (req.data as any).name || customerName;
+                                }
+                              }
+
                               const addr = selectedOrderForView.shippingAddress;
                               return (
                                 <div className="space-y-4">
-                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Nome Completo</p><p className="font-black text-slate-900 tracking-tight italic uppercase">{c?.name || 'Visitante'}</p></div>
-                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">E-mail</p><p className="font-bold text-slate-700">{c?.email || '---'}</p></div>
-                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Telefone</p><p className="font-bold text-slate-700">{c?.phone || '---'}</p></div>
+                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Nome Completo</p><p className="font-black text-slate-900 tracking-tight italic uppercase">{customerName}</p></div>
+                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">E-mail</p><p className="font-bold text-slate-700">{customerEmail}</p></div>
+                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Telefone</p><p className="font-bold text-slate-700">{customerPhone || '---'}</p></div>
+                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">CPF / CNPJ</p><p className="font-bold text-slate-700">{customerCpf || '---'}</p></div>
 
                                   {addr && (
                                     <div className="pt-4 mt-4 border-t border-slate-100">
@@ -2415,12 +2756,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   (selectedOrderForView.status === OrderStatus.APPROVED && !selectedOrderForView.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
                                   (selectedOrderForView.status === OrderStatus.APPROVED || selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
                                   selectedOrderForView.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                  selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
+                                  selectedOrderForView.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
                                   'bg-red-50 text-red-700'
                                 }`}>
-                                  {selectedOrderForView.status === OrderStatus.APPROVED ? (selectedOrderForView.shippingLabelUrl ? 'Imprimir Etiqueta' : 'Pendente Etiqueta') :
-                                   selectedOrderForView.status === OrderStatus.PENDING ? 'Pendente' :
-                                   selectedOrderForView.status === OrderStatus.LABEL_GENERATED ? 'Etiqueta Gerada' :
-                                   selectedOrderForView.status === OrderStatus.PRINT_LABEL ? 'Imprimir Etiqueta' :
+                                  {selectedOrderForView.status === OrderStatus.APPROVED ? (
+                                    (now - new Date(selectedOrderForView.createdAt).getTime()) / 1000 < 15 ? 'Pagamento em processamento' :
+                                    (selectedOrderForView.shippingLabelUrl ? 'Preparando Envio' : 'Pagamento Aprovado')
+                                  ) :
+                                   selectedOrderForView.status === OrderStatus.PENDING ? (selectedOrderForView.paymentStatus === 'approved' || selectedOrderForView.paymentStatus === 'in_process' || selectedOrderForView.paymentStatus === 'processing' || selectedOrderForView.paymentStatus === 'pending' ? 'Pagamento em processamento' : 'Aguardando Pagamento') :
+                                   (selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'Preparando Envio' :
+                                   selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'Postado' :
+                                   selectedOrderForView.status === OrderStatus.DELIVERED ? 'Entregue' :
                                    selectedOrderForView.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
                                 </span>
                               </div>
@@ -2429,7 +2776,17 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   <button
                                     onClick={() => {
                                       onUpdateOrderStatus(selectedOrderForView.id, OrderStatus.APPROVED);
-                                      setSelectedOrderForView({ ...selectedOrderForView, status: OrderStatus.APPROVED });
+                                      setSelectedOrderForView(prev => {
+                                        if (!prev) return prev;
+                                        const updated = { ...prev, status: OrderStatus.APPROVED };
+                                        if (prev.status === OrderStatus.CANCELLED) {
+                                          updated.labelId = undefined;
+                                          updated.trackingCode = undefined;
+                                          updated.trackingHistory = [];
+                                          updated.shippingLabelUrl = undefined;
+                                        }
+                                        return updated;
+                                      });
                                     }}
                                     className="w-full bg-green-600 text-white py-3 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-green-700 transition-all shadow-lg shadow-green-100"
                                   >
@@ -2938,6 +3295,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         )}
                                       </button>
                                     )} */}
+
                                     <button
                                       onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
                                       className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
@@ -3113,7 +3471,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const uniqueOrderIds = Array.from(new Set<string>(userStats.myCommissions.map((c: any) => c.orderId)));
                         const totalSales = uniqueOrderIds.reduce((acc, id) => {
                           const order = orders.find(o => o.id === id);
-                          if (order && (order.status === OrderStatus.APPROVED || order.status === OrderStatus.LABEL_GENERATED || order.status === OrderStatus.PRINT_LABEL)) {
+                          if (order && [
+                            OrderStatus.APPROVED, 
+                            OrderStatus.LABEL_GENERATED, 
+                            OrderStatus.PRINT_LABEL, 
+                            OrderStatus.IN_TRANSIT, 
+                            OrderStatus.DELIVERED, 
+                            'SHIPPED'
+                          ].includes(order.status as any)) {
                             return acc + (order.total - (order.shippingCost || 0));
                           }
                           return acc;
@@ -4113,48 +4478,25 @@ const AdminView: React.FC<AdminViewProps> = ({
                       Todos
                     </button>
                     <button
-                      onClick={() => setWithdrawalCycleFilter('15')}
-                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '15' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
-                    >
-                      Pgt. Dia 15
-                    </button>
-                    <button
                       onClick={() => setWithdrawalCycleFilter('30')}
                       className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '30' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
                     >
                       Pgt. Dia 30
+                    </button>
+                    <button
+                      onClick={() => setWithdrawalCycleFilter('15')}
+                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '15' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                    >
+                      Pgt. Dia 15
                     </button>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {/* Card Ciclo 15 */}
-                  {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '15') && (
-                    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-5 group hover:border-[#002b5c]/20 transition-all">
-                      <div className="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-[#002b5c] group-hover:scale-110 transition-transform">
-                        <Calendar size={28} />
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Ciclo Dia 15</p>
-                        <p className="text-2xl font-black text-slate-900 italic">
-                          R$ {formatCurrency(withdrawalRequests.filter(r => {
-                            if (r.status !== 'PENDING') return false;
-                            const d = new Date(r.createdAt);
-                            const day = d.getDate();
-                            const start = rules.CYCLE_1_START || 29;
-                            const end = rules.CYCLE_1_END || 13;
-                            if (start > end) return (day >= start || day <= end);
-                            return (day >= start && day <= end);
-                          }).reduce((acc, r) => acc + r.amount, 0))}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Card Ciclo 30 */}
                   {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '30') && (
                     <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-5 group hover:border-[#002b5c]/20 transition-all">
-                      <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
+                      <div className="w-14 h-14 bg-blue-50 rounded-2xl flex items-center justify-center text-[#002b5c] group-hover:scale-110 transition-transform">
                         <Calendar size={28} />
                       </div>
                       <div>
@@ -4164,8 +4506,31 @@ const AdminView: React.FC<AdminViewProps> = ({
                             if (r.status !== 'PENDING') return false;
                             const d = new Date(r.createdAt);
                             const day = d.getDate();
-                            const start = rules.CYCLE_2_START || 14;
-                            const end = rules.CYCLE_2_END || 28;
+                            const start = rules.CYCLE_1_START || 1;
+                            const end = rules.CYCLE_1_END || 15;
+                            if (start > end) return (day >= start || day <= end);
+                            return (day >= start && day <= end);
+                          }).reduce((acc, r) => acc + r.amount, 0))}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Card Ciclo 30 */}
+                  {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '15') && (
+                    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-5 group hover:border-[#002b5c]/20 transition-all">
+                      <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
+                        <Calendar size={28} />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Ciclo Dia 15</p>
+                        <p className="text-2xl font-black text-slate-900 italic">
+                          R$ {formatCurrency(withdrawalRequests.filter(r => {
+                            if (r.status !== 'PENDING') return false;
+                            const d = new Date(r.createdAt);
+                            const day = d.getDate();
+                            const start = rules.CYCLE_2_START || 16;
+                            const end = rules.CYCLE_2_END || 31;
                             if (start > end) return (day >= start || day <= end);
                             return (day >= start && day <= end);
                           }).reduce((acc, r) => acc + r.amount, 0))}
@@ -4211,15 +4576,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const date = new Date(req.createdAt);
                         const day = date.getDate();
 
-                        if (withdrawalCycleFilter === '15') {
-                          const start = rules.CYCLE_1_START || 29;
-                          const end = rules.CYCLE_1_END || 13;
+                        if (withdrawalCycleFilter === '30') {
+                          const start = rules.CYCLE_1_START || 1;
+                          const end = rules.CYCLE_1_END || 15;
                           if (start > end) return (day >= start || day <= end);
                           return (day >= start && day <= end);
                         }
-                        if (withdrawalCycleFilter === '30') {
-                          const start = rules.CYCLE_2_START || 14;
-                          const end = rules.CYCLE_2_END || 28;
+                        if (withdrawalCycleFilter === '15') {
+                          const start = rules.CYCLE_2_START || 16;
+                          const end = rules.CYCLE_2_END || 31;
                           if (start > end) return (day >= start || day <= end);
                           return (day >= start && day <= end);
                         }
@@ -4427,7 +4792,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                       <div className="col-span-1 space-y-4">
                         <div className="bg-blue-50/30 p-4 rounded-2xl border border-blue-100/50 space-y-4">
-                          <p className="text-[9px] font-black uppercase text-blue-600 tracking-widest">Ciclo 01 (Dezesseis/Dia 15)</p>
+                          <p className="text-[9px] font-black uppercase text-blue-600 tracking-widest">Ciclo 01 (Dia 01 ao 15 / Pgt Dia 30)</p>
                           <div className="grid grid-cols-2 gap-3">
                             <div>
                               <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Inicia Dia</label>
@@ -4462,7 +4827,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                       <div className="col-span-1 space-y-4">
                         <div className="bg-emerald-50/30 p-4 rounded-2xl border border-emerald-100/50 space-y-4">
-                          <p className="text-[9px] font-black uppercase text-emerald-600 tracking-widest">Ciclo 02 (Trinta/Fim de Mês)</p>
+                          <p className="text-[9px] font-black uppercase text-emerald-600 tracking-widest">Ciclo 02 (Dia 16 ao Fim / Pgt Dia 15)</p>
                           <div className="grid grid-cols-2 gap-3">
                             <div>
                               <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Inicia Dia</label>
