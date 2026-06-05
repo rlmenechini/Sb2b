@@ -823,10 +823,11 @@ const AdminView: React.FC<AdminViewProps> = ({
           document: customerCpf,
           email: customerEmail,
           phone: customerPhone,
-          address: order.shippingAddress?.street || '',
+          // SuperFrete limita a 50 caracteres
+          address: (order.shippingAddress?.street || '').substring(0, 50),
           // Limitando a 10 caracteres e apenas números para evitar erro na Super Frete. Se vazio, envia '0'.
           number: ((order.shippingAddress?.number || '0').toString().replace(/\D/g, '') || '0').substring(0, 10),
-          district: order.shippingAddress?.neighborhood || 'Bairro',
+          district: (order.shippingAddress?.neighborhood || 'Bairro').substring(0, 50),
           city: order.shippingAddress?.city || '',
           state_abbr: (order.shippingAddress?.state || 'SP').substring(0, 2).toUpperCase(),
           postal_code: (order.shippingAddress?.zipCode || '').replace(/\D/g, '') || ''
