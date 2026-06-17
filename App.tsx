@@ -8,6 +8,7 @@ import StoreView from './views/StoreView';
 const DashboardView = lazy(() => import('./views/DashboardView'));
 const AdminView = lazy(() => import('./views/AdminView'));
 const CustomerDashboardView = lazy(() => import('./views/CustomerDashboardView'));
+const HomeComercialView = lazy(() => import('./views/HomeComercialView'));
 import CheckoutView from './views/CheckoutView';
 import ProductDetailView from './views/ProductDetailView';
 import LoginView from './views/LoginView';
@@ -17,6 +18,7 @@ import SecurityView from './views/SecurityView';
 import PaymentView from './views/PaymentView';
 import ShippingView from './views/ShippingView';
 import ReturnsView from './views/ReturnsView';
+import PreCadastroView from './views/PreCadastroView';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import { CookieBanner } from './components/LGPDConsent';
@@ -118,6 +120,13 @@ const App: React.FC = () => {
       });
     }, 4000);
 
+    // Detectar preview da Home Comercial
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('view') === 'home-comercial') {
+      console.log('[App] Rota de preview Home Comercial detectada');
+      setView('home-comercial');
+    }
+
     return () => clearTimeout(timer);
   }, []);
 
@@ -141,11 +150,46 @@ const App: React.FC = () => {
       return [];
     }
   });
-  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'product-detail' | 'customer-dashboard' | 'login' | 'about' | 'security' | 'contact'>('store');
+  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'product-detail' | 'customer-dashboard' | 'login' | 'about' | 'security' | 'contact' | 'pre-cadastro' | 'home-comercial'>('home-comercial');
+  const [homeComercialConfig, setHomeComercialConfig] = useState<any>(null);
   const [dashboardInitialTab, setDashboardInitialTab] = useState<'pedidos' | 'dados' | 'seguranca'>('pedidos');
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [isSyncingBling, setIsSyncingBling] = useState(false);
   const [isCartLoading, setIsCartLoading] = useState(false);
+
+  // Buscar configuração ativa da Home Comercial se estiver na visualização dela
+  useEffect(() => {
+    if (view === 'home-comercial') {
+      const fetchHomeConfig = async () => {
+        try {
+          const { data, error } = await supabase
+            .from('home_comercial_versions')
+            .select('config')
+            .eq('is_active', true)
+            .maybeSingle();
+          if (error) {
+            console.warn('[HomeComercial] Falha ao consultar banco, usando fallback local:', error.message);
+            return;
+          }
+          if (data && data.config) {
+            console.log('[HomeComercial] Configuração ativa carregada com sucesso do banco.');
+            setHomeComercialConfig(data.config);
+          }
+        } catch (err) {
+          console.warn('[HomeComercial] Não foi possível obter configuração do banco:', err);
+        }
+      };
+      fetchHomeConfig();
+    }
+  }, [view]);
+
+  // Pre-cadastro States
+  const [referredManager, setReferredManager] = useState<User | null>(null);
+  const [isValidManagerLink, setIsValidManagerLink] = useState<boolean | null>(null);
+  const [isValidatingManager, setIsValidatingManager] = useState(false);
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteTokenError, setInviteTokenError] = useState<'USED' | 'INVALID' | null>(null);
+  const [usedByEmail, setUsedByEmail] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [mustAcceptContract, setMustAcceptContract] = useState(false);
   const [activeContract, setActiveContract] = useState<Contract | null>(null);
@@ -165,6 +209,102 @@ const App: React.FC = () => {
       console.warn('[App] LocalStorage erro ao salvar role', e);
     }
   }, [currentUser]);
+
+  // Validação de link de convite (token) para Pré-Cadastro
+  useEffect(() => {
+    const checkInviteToken = async () => {
+      const searchParams = new URLSearchParams(window.location.search);
+      const token = searchParams.get('token');
+      
+      if (token) {
+        console.log('[Invite Token] Token detectado na URL:', token);
+        setIsValidatingManager(true);
+        setView('pre-cadastro'); // Transiciona para a tela de pré-cadastro imediatamente
+
+        try {
+          // 1. Buscar token na tabela invitation_links
+          const { data: linkData, error: linkError } = await supabase
+            .from('invitation_links')
+            .select('*')
+            .eq('code', token)
+            .maybeSingle();
+
+          if (linkError) throw linkError;
+
+          if (!linkData) {
+            console.warn('[Invite Token] Token inválido ou inexistente.');
+            setIsValidManagerLink(false);
+            setInviteTokenError('INVALID');
+            return;
+          }
+
+          if (linkData.used) {
+            console.warn('[Invite Token] Token já utilizado por:', linkData.used_by_email);
+            
+            if (linkData.used_by_email) {
+              const { data: reqData } = await supabase
+                .from('affiliate_requests')
+                .select('id, status')
+                .eq('status', 'PENDING_PAYMENT')
+                .ilike('data->>email', linkData.used_by_email.trim())
+                .maybeSingle();
+
+              if (reqData) {
+                console.log('[Invite Token] Token usado mas possui pré-cadastro pendente de pagamento. Permitindo acesso.');
+                setInviteToken(token);
+                setIsValidManagerLink(true);
+                setInviteTokenError(null);
+
+                if (linkData.manager_id) {
+                  const { data: managerData } = await supabase
+                    .from('users')
+                    .select('*')
+                    .eq('id', linkData.manager_id)
+                    .maybeSingle();
+                  if (managerData) setReferredManager(formatUserData(managerData));
+                }
+                return;
+              }
+            }
+
+            setIsValidManagerLink(false);
+            setInviteTokenError('USED');
+            setUsedByEmail(linkData.used_by_email);
+            return;
+          }
+
+          // 2. Buscar informações do Gestor (manager_id)
+          if (linkData.manager_id) {
+            const { data: managerData, error: managerError } = await supabase
+              .from('users')
+              .select('*')
+              .eq('id', linkData.manager_id)
+              .maybeSingle();
+
+            if (managerError) {
+              console.error('[Invite Token] Erro ao buscar gestor:', managerError);
+            } else if (managerData) {
+              setReferredManager(formatUserData(managerData));
+            }
+          }
+
+          // Token válido!
+          setInviteToken(token);
+          setIsValidManagerLink(true);
+          setInviteTokenError(null);
+          console.log('[Invite Token] Token validado com sucesso.');
+        } catch (err) {
+          console.error('[Invite Token] Erro crítico ao validar token:', err);
+          setIsValidManagerLink(false);
+          setInviteTokenError('INVALID');
+        } finally {
+          setIsValidatingManager(false);
+        }
+      }
+    };
+
+    checkInviteToken();
+  }, []);
 
   const [isCheckingContract, setIsCheckingContract] = useState(false);
 
@@ -426,7 +566,7 @@ const App: React.FC = () => {
           productId: item.product_id, quantity: item.quantity, price: parseFloat(item.price),
           selectedVariation: item.selected_variation, selectedSize: item.selected_size
         })),
-        total: parseFloat(o.total), status: o.status, paymentMethod: o.payment_method,
+        total: parseFloat(o.total), status: o.status === 'SHIPPED' ? OrderStatus.IN_TRANSIT : o.status, paymentMethod: o.payment_method,
         affiliateId: o.affiliate_id, managerId: o.manager_id, createdAt: o.created_at,
         commissionCalculated: o.commission_calculated, trackingCode: o.tracking_code,
         carrier: o.carrier, shippingAddress: o.shipping_address, shippingLabelUrl: o.shipping_label_url,
@@ -1136,7 +1276,7 @@ const App: React.FC = () => {
               platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
               discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
               couponCode: o.coupon_code,
-              status: o.status,
+              status: o.status === 'SHIPPED' ? OrderStatus.IN_TRANSIT : o.status,
               paymentMethod: o.payment_method,
               affiliateId: o.affiliate_id,
               managerId: o.manager_id,
@@ -1949,7 +2089,88 @@ const App: React.FC = () => {
       };
 
       try {
-        // 1. Criar Usuário no Supabase Auth (usando cliente temporário para não deslogar o admin)
+        const emailLower = newUser.email?.trim().toLowerCase();
+
+        // 1. Verificar se o usuário já existe na tabela de users (pelo email)
+        let dbUser = users.find(u => u.email?.trim().toLowerCase() === emailLower);
+        if (!dbUser) {
+          const { data: foundUser } = await supabase
+            .from('users')
+            .select('*')
+            .eq('email', emailLower)
+            .maybeSingle();
+          if (foundUser) {
+            dbUser = formatUserData(foundUser);
+          }
+        }
+
+        if (dbUser) {
+          console.log('[ApproveAffiliate] Usuário existente encontrado, convertendo para afiliado:', dbUser.email);
+          const finalAffiliateCode = dbUser.affiliateCode || registrationNumber;
+
+          const payload = sanitizeForSupabase({
+            role: UserRole.AFFILIATE,
+            affiliate_code: finalAffiliateCode,
+            manager_id: request.managerId,
+            updated_at: new Date().toISOString()
+          });
+
+          const { error: updateError } = await supabase
+            .from('users')
+            .update(payload)
+            .eq('id', dbUser.id);
+
+          if (updateError) {
+            console.error("Erro ao atualizar usuário existente para afiliado:", updateError);
+            alert(`Erro ao atualizar perfil do usuário: ${updateError.message}`);
+            throw updateError;
+          }
+
+          // Vincular pedidos anteriores (como o kit de adesão) a este ID de usuário
+          if (dbUser.email) {
+            const { error: linkError } = await supabase
+              .from('orders')
+              .update({ customer_id: dbUser.id })
+              .eq('customer_email', dbUser.email.trim().toLowerCase());
+            if (linkError) {
+              console.warn('[ApproveAffiliate] Erro ao vincular pedidos antigos:', linkError);
+            }
+          }
+
+          // Remover Request
+          await supabase.from('affiliate_requests').delete().eq('id', requestId);
+
+          // Atualizar estado local
+          setUsers(prev => {
+            const exists = prev.some(u => u.id === dbUser.id);
+            if (exists) {
+              return prev.map(u => u.id === dbUser.id ? {
+                ...u,
+                role: UserRole.AFFILIATE,
+                affiliateCode: finalAffiliateCode,
+                managerId: request.managerId
+              } : u);
+            } else {
+              return [...prev, {
+                ...dbUser,
+                role: UserRole.AFFILIATE,
+                affiliateCode: finalAffiliateCode,
+                managerId: request.managerId
+              }];
+            }
+          });
+          setAffiliateRequests(prev => prev.filter(r => r.id !== requestId));
+
+          // Enviar email de boas-vindas (assíncrono)
+          import('./src/services/email').then(({ sendWelcomeEmail }) => {
+            sendWelcomeEmail({ email: dbUser.email!, name: dbUser.name! } as any);
+          }).catch(err => console.error('Erro ao enviar email de boas-vindas:', err));
+
+          alert(`Usuário existente convertido para Afiliado com sucesso!\n\nLogin: ${dbUser.email}`);
+          return;
+        }
+
+        // 2. Criar Usuário no Supabase Auth (usando cliente temporário para não deslogar o admin)
         const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
         const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
@@ -1989,17 +2210,17 @@ const App: React.FC = () => {
         const authId = authData.user?.id;
         if (!authId) throw new Error("Auth ID não retornado após criação.");
 
-        // 2. AGUARDAR o trigger criar o registro básico (pequeno delay)
+        // 3. AGUARDAR o trigger criar o registro básico (pequeno delay)
         await new Promise(resolve => setTimeout(resolve, 1000));
 
-        // 3. Buscar o registro criado pelo trigger
+        // 4. Buscar o registro criado pelo trigger
         const { data: existingUser } = await supabase
           .from('users')
           .select('id')
           .eq('auth_id', authId)
           .single();
 
-        // 4. Preparar payload completo para ATUALIZAR o registro do trigger
+        // 5. Preparar payload completo para ATUALIZAR o registro do trigger
         const payload = sanitizeForSupabase({
           name: newUser.name,
           email: newUser.email,
@@ -2030,7 +2251,18 @@ const App: React.FC = () => {
             throw userError;
           }
 
-          // 3. Remover Request SOMENTE se tudo deu certo
+          // Vincular pedidos anteriores (como o kit de adesão) a este novo ID de usuário
+          if (newUser.email) {
+            const { error: linkError } = await supabase
+              .from('orders')
+              .update({ customer_id: existingUser.id })
+              .eq('customer_email', newUser.email.trim().toLowerCase());
+            if (linkError) {
+              console.warn('[ApproveAffiliate] Erro ao vincular pedidos antigos:', linkError);
+            }
+          }
+
+          // Remover Request SOMENTE se tudo deu certo
           await supabase.from('affiliate_requests').delete().eq('id', requestId);
 
           setUsers(prev => [...prev, { ...newUser, id: existingUser.id, auth_id: authId }]);
@@ -2056,6 +2288,17 @@ const App: React.FC = () => {
             console.error("Erro ao inserir na tabela users:", userError);
             alert(`Erro ao criar registro base no banco: ${userError.message}`);
             throw userError;
+          }
+
+          // Vincular pedidos anteriores (como o kit de adesão) a este novo ID de usuário
+          if (newUser.email) {
+            const { error: linkError } = await supabase
+              .from('orders')
+              .update({ customer_id: newUser.id })
+              .eq('customer_email', newUser.email.trim().toLowerCase());
+            if (linkError) {
+              console.warn('[ApproveAffiliate] Erro ao vincular pedidos antigos (manual):', linkError);
+            }
           }
 
           await supabase.from('affiliate_requests').delete().eq('id', requestId);
@@ -3435,7 +3678,7 @@ const App: React.FC = () => {
           platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
           discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
           couponCode: o.coupon_code,
-          status: o.status,
+          status: o.status === 'SHIPPED' ? OrderStatus.IN_TRANSIT : o.status,
           paymentMethod: o.payment_method,
           affiliateId: o.affiliate_id,
           managerId: o.manager_id,
@@ -3538,6 +3781,7 @@ const App: React.FC = () => {
         logo={customization.logo}
         categories={categories}
         onSelectCategory={handleSelectCategory}
+        currentView={view}
       />
 
       {globalAlert && (
@@ -3554,7 +3798,7 @@ const App: React.FC = () => {
           <div className="w-12 h-12 border-4 border-slate-100 border-t-[#002b5c] rounded-full animate-spin"></div>
         </div>
       ) : (
-        <main className={`${(view === 'store' || view === 'admin') ? 'w-full' : 'container mx-auto px-4'} py-8 transition-all duration-300 flex-grow relative`}>
+        <main className={`${(view === 'store' || view === 'admin' || view === 'home-comercial') ? 'w-full' : 'container mx-auto px-4'} pt-8 ${(view === 'store' || view === 'home-comercial') ? 'pb-0' : 'pb-8'} transition-all duration-300 flex-grow relative`}>
           {/* Só mostramos o spinner de bloqueio total se NÃO tivermos um usuário carregado ou se for o primeiro carregamento */}
           {isCheckingContract && !currentUser ? (
             <div className="flex flex-col items-center justify-center min-h-[60vh]">
@@ -3686,6 +3930,33 @@ const App: React.FC = () => {
             />
           )}
 
+          {view === 'home-comercial' && (
+            <Suspense fallback={
+              <div className="flex-grow flex flex-col items-center justify-center py-20 bg-white">
+                <div className="w-12 h-12 border-4 border-slate-100 border-t-[#002b5c] rounded-full animate-spin"></div>
+                <p className="mt-4 text-xs font-black uppercase text-slate-400 tracking-widest">Carregando Nova Home...</p>
+              </div>
+            }>
+              <HomeComercialView
+                products={productsWithDiscounts}
+                testimonials={testimonials}
+                onAddToCart={(p) => handleAddToCart(p, 1)}
+                onProductClick={handleOpenProduct}
+                onCheckout={() => { 
+                  if (!currentUser) {
+                    setRedirectAfterLogin('checkout');
+                    setView('login');
+                  } else {
+                    setView('checkout'); 
+                  }
+                  window.scrollTo(0, 0); 
+                }}
+                onNavigate={(v) => { setView(v); window.scrollTo(0, 0); }}
+                config={homeComercialConfig || undefined}
+              />
+            </Suspense>
+          )}
+
           {view === 'about' && (
             <AboutView onBack={() => { setView('store'); window.scrollTo(0, 0); }} />
           )}
@@ -3708,6 +3979,20 @@ const App: React.FC = () => {
 
           {view === 'returns' && (
             <ReturnsView onBack={() => { setView('store'); window.scrollTo(0, 0); }} />
+          )}
+
+          {view === 'pre-cadastro' && (
+            <PreCadastroView
+              referredManager={referredManager}
+              isValidLink={isValidManagerLink}
+              isLoadingValidation={isValidatingManager}
+              inviteToken={inviteToken}
+              inviteTokenError={inviteTokenError}
+              usedByEmail={usedByEmail}
+              onBack={() => { setView('store'); window.scrollTo(0, 0); }}
+              logisticsConfig={logisticsConfig}
+              paymentConfig={paymentConfig}
+            />
           )}
 
           {view === 'product-detail' && selectedProduct && (

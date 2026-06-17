@@ -1,0 +1,735 @@
+import React, { useState, useEffect } from 'react';
+import { Product, Testimonial } from '../types';
+import { 
+  Play, Shield, Leaf, Activity, Sparkles, Star, ChevronRight, ChevronLeft, 
+  ArrowRight, Clock, DollarSign, Heart, Award, CheckCircle2, MessageSquare, 
+  Instagram, Facebook, Flame, Zap, CheckSquare, BookOpen, Headphones, Users, ChevronDown,
+  Home, Bath, ChefHat, Shirt, Car, Trees, Pipette, ShieldCheck, GlassWater
+} from 'lucide-react';
+
+export interface HomeComercialConfig {
+  hero: {
+    banners: {
+      id: string;
+      title: string;
+      subtitle: string;
+      description: string;
+      imageUrl: string;
+      buttonText: string;
+      buttonLink: string;
+      isActive: boolean;
+    }[];
+    benefits: { id: string; icon: string; text: string }[];
+  };
+  about: {
+    title: string;
+    headline: string;
+    description: string;
+    imageUrl: string;
+    linkText: string;
+    linkUrl: string;
+    items: { icon: string; title: string; description: string }[];
+  };
+  lines: {
+    id: string;
+    name: string;
+    description: string;
+    imageUrl: string;
+    buttonLink: string;
+    order: number;
+  }[];
+  videoSection: {
+    title: string;
+    headline: string;
+    description: string;
+    buttonText: string;
+    youtubeUrl: string;
+    mp4Url: string;
+    thumbnailUrl: string;
+    tabs: { name: string; videoUrl: string }[];
+  };
+  environments: {
+    title: string;
+    headline: string;
+    items: { id: string; name: string; imageUrl: string; description: string }[];
+  };
+  benefits: {
+    title: string;
+    headline: string;
+    items: { id: string; icon: string; title: string; description: string }[];
+  };
+  affiliate: {
+    title: string;
+    subtitle: string;
+    imageUrl: string;
+    buttonText: string;
+    buttonLink: string;
+    benefits: { icon: string; title: string; description: string }[];
+  };
+}
+
+export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
+  hero: {
+    banners: [
+      {
+        id: "1",
+        title: "Você merece uma casa limpa.",
+        subtitle: "E uma vida mais leve.",
+        description: "Do chão ao teto, limpeza eficiente para todos os ambientes da sua casa.",
+        imageUrl: "https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=2000",
+        buttonText: "COMPRAR AGORA",
+        buttonLink: "#produtos",
+        isActive: true
+      }
+    ],
+    benefits: [
+      { id: "1", icon: "Clock", text: "Limpa de verdade" },
+      { id: "2", icon: "Droplet", text: "Perfuma seu ambiente" },
+      { id: "3", icon: "Zap", text: "Rende até 200 litros" },
+      { id: "4", icon: "Shield", text: "Bactericida" },
+      { id: "5", icon: "Leaf", text: "Biodegradável" }
+    ]
+  },
+  about: {
+    title: "O QUE É ONBIO",
+    headline: "Menos tempo limpando. Mais tempo vivendo.",
+    description: "Um único produto para cuidar da casa inteira com praticidade, eficiência e um cheirinho que acolhe.",
+    imageUrl: "https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&q=80&w=1200",
+    linkText: "CONHEÇA MAIS SOBRE NÓS",
+    linkUrl: "#sobre-nos",
+    items: [
+      { icon: "Clock", title: "Praticidade", description: "Tudo o que você precisa em um só produto." },
+      { icon: "DollarSign", title: "Economia", description: "Rende mais e faz seu dinheiro render." },
+      { icon: "Heart", title: "Bem-estar", description: "Ambientes limpos, perfumados e acolhedores." }
+    ]
+  },
+  lines: [
+    { id: "1", name: "Limpeza", description: "Um único produto, infinitas possibilidades.", imageUrl: "https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=600", buttonLink: "#produtos", order: 1 },
+    { id: "2", name: "Aromas", description: "Fragrâncias que transformam ambientes e despertam sensações.", imageUrl: "https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&q=80&w=600", buttonLink: "#aromas", order: 2 },
+    { id: "3", name: "Itens para Casa", description: "Acessórios que facilitam sua rotina de limpeza e organização.", imageUrl: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&q=80&w=600", buttonLink: "#itens-casa", order: 3 }
+  ],
+  videoSection: {
+    title: "ONBIO EM AÇÃO",
+    headline: "Veja tudo o que o Onbio pode fazer por você.",
+    description: "Assista ao vídeo e descubra como um único produto pode transformar toda a sua rotina.",
+    buttonText: "ASSISTA AGORA",
+    youtubeUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
+    mp4Url: "",
+    thumbnailUrl: "https://images.unsplash.com/photo-1584824486509-112e4181ff6b?auto=format&fit=crop&q=80&w=1200",
+    tabs: [
+      { name: "Banheiro", videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ" },
+      { name: "Roupas", videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ" },
+      { name: "Cozinha", videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ" },
+      { name: "Quintal", videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ" }
+    ]
+  },
+  environments: {
+    title: "ONDE USAR",
+    headline: "Onbio é perfeito para todos os ambientes.",
+    items: [
+      { id: "1", name: "Casa inteira", imageUrl: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&q=80&w=200", description: "" },
+      { id: "2", name: "Banheiro", imageUrl: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&q=80&w=200", description: "" },
+      { id: "3", name: "Cozinha", imageUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=200", description: "" },
+      { id: "4", name: "Roupas", imageUrl: "https://images.unsplash.com/photo-1545173159-bb19fc6502f8?auto=format&fit=crop&q=80&w=200", description: "" },
+      { id: "5", name: "Carro", imageUrl: "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&q=80&w=200", description: "" },
+      { id: "6", name: "Quintal", imageUrl: "https://images.unsplash.com/photo-1558904541-efa8c3a30fc9?auto=format&fit=crop&q=80&w=200", description: "" }
+    ]
+  },
+  benefits: {
+    title: "POR QUE ESCOLHER ONBIO?",
+    headline: "Muito mais que limpeza. É cuidado com o que importa para você.",
+    items: [
+      { id: "1", icon: "Shield", title: "Bactericida", description: "Elimina 99,9% das bactérias" },
+      { id: "2", icon: "Leaf", title: "Biodegradável", description: "Fórmula que cuida do meio ambiente" },
+      { id: "3", icon: "Zap", title: "Concentrado", description: "Alto rendimento e mais economia" },
+      { id: "4", icon: "CheckSquare", title: "Registro Anvisa", description: "Segurança e qualidade comprovadas" },
+      { id: "5", icon: "Droplet", title: "Rende até 200 litros", description: "Mais limpeza por muito mais tempo" }
+    ]
+  },
+  affiliate: {
+    title: "Seja um afiliado Onbio",
+    subtitle: "Indique, venda e ganhe dinheiro com produtos que todo mundo ama e usa todos os dias.",
+    imageUrl: "https://images.unsplash.com/photo-1552581230-c01bc0d4842d?auto=format&fit=crop&q=80&w=600",
+    buttonText: "QUERO SER AFILIADO",
+    buttonLink: "#pre-cadastro",
+    benefits: [
+      { icon: "DollarSign", title: "Comissão atrativa", description: "Ganhe indicando" },
+      { icon: "BookOpen", title: "Material de apoio", description: "Apoio completo" },
+      { icon: "Headphones", title: "Suporte dedicado", description: "Tire suas dúvidas" },
+      { icon: "Users", title: "Mais de 100", description: "Consultores ativos" }
+    ]
+  }
+};
+
+interface HomeComercialViewProps {
+  products: Product[];
+  testimonials?: Testimonial[];
+  onAddToCart: (p: Product) => void;
+  onProductClick: (p: Product) => void;
+  onCheckout: () => void;
+  onNavigate: (view: any) => void;
+  config?: HomeComercialConfig;
+}
+
+const HomeComercialView: React.FC<HomeComercialViewProps> = ({
+  products,
+  testimonials = [],
+  onAddToCart,
+  onProductClick,
+  onCheckout,
+  onNavigate,
+  config = DEFAULT_HOME_COMERCIAL_CONFIG
+}) => {
+  const [currentBanner, setCurrentBanner] = useState(0);
+  const [activeVideoTab, setActiveVideoTab] = useState(0);
+  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+  const [currentTestimonialIndex, setCurrentTestimonialIndex] = useState(0);
+
+  const activeBanners = config.hero.banners.filter(b => b.isActive !== false);
+
+  // Banner carrossel autoplay
+  useEffect(() => {
+    if (activeBanners.length <= 1) return;
+    const interval = setInterval(() => {
+      setCurrentBanner(prev => (prev + 1) % activeBanners.length);
+    }, 6000);
+    return () => clearInterval(interval);
+  }, [activeBanners.length]);
+
+  const nextBanner = () => {
+    setCurrentBanner(prev => (prev + 1) % activeBanners.length);
+  };
+
+  const prevBanner = () => {
+    setCurrentBanner(prev => (prev - 1 + activeBanners.length) % activeBanners.length);
+  };
+
+  const DEFAULT_TESTIMONIALS = [
+    {
+      id: "t1",
+      name: "Juliana S.",
+      content: "Onbio facilitou minha vida! Limpa tudo, perfuma e ainda me sobra tempo pra minha família.",
+      rating: 5,
+      role: "São Paulo - SP",
+      avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=150",
+      status: "APPROVED"
+    },
+    {
+      id: "t2",
+      name: "Carla M.",
+      content: "O cheirinho de lavanda é o meu favorito! A casa fica sempre limpa e acolhedora.",
+      rating: 5,
+      role: "Curitiba - PR",
+      avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150",
+      status: "APPROVED"
+    },
+    {
+      id: "t3",
+      name: "Marcos A.",
+      content: "Rende muito e realmente limpa de verdade. Uso em todos os ambientes!",
+      rating: 5,
+      role: "Belo Horizonte - MG",
+      avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150",
+      status: "APPROVED"
+    }
+  ];
+
+  // Depoimentos filtrados
+  const approvedTestimonials = testimonials && testimonials.length > 0
+    ? testimonials.filter(t => t.status === 'APPROVED')
+    : [];
+
+  const displayTestimonials = approvedTestimonials.length > 0 
+    ? approvedTestimonials 
+    : DEFAULT_TESTIMONIALS;
+
+  const nextTestimonial = () => {
+    if (displayTestimonials.length === 0) return;
+    setCurrentTestimonialIndex(prev => (prev + 1) % displayTestimonials.length);
+  };
+
+  const prevTestimonial = () => {
+    if (displayTestimonials.length === 0) return;
+    setCurrentTestimonialIndex(prev => (prev - 1 + displayTestimonials.length) % displayTestimonials.length);
+  };
+
+  // Utilitário de mapeamento de ícones
+  const renderIcon = (name: string, className = "w-6 h-6") => {
+    switch (name) {
+      case 'Shield': return <ShieldCheck className={className} />;
+      case 'Leaf': return <Leaf className={className} />;
+      case 'Zap': return <Pipette className={className} />;
+      case 'Clock': return <Clock className={className} />;
+      case 'DollarSign': return <DollarSign className={className} />;
+      case 'Heart': return <Heart className={className} />;
+      case 'Award': return <Award className={className} />;
+      case 'CheckSquare': return <ShieldCheck className={className} />;
+      case 'BookOpen': return <BookOpen className={className} />;
+      case 'Headphones': return <Headphones className={className} />;
+      case 'Users': return <Users className={className} />;
+      case 'Droplet': return <GlassWater className={className} />;
+      default: return <Sparkles className={className} />;
+    }
+  };
+
+  const renderEnvironmentIcon = (name: string, className = "w-5 h-5") => {
+    const norm = name.toLowerCase();
+    if (norm.includes('casa')) return <Home className={className} />;
+    if (norm.includes('banheiro')) return <Bath className={className} />;
+    if (norm.includes('cozinha')) return <ChefHat className={className} />;
+    if (norm.includes('roupa')) return <Shirt className={className} />;
+    if (norm.includes('carro')) return <Car className={className} />;
+    if (norm.includes('quintal') || norm.includes('jardim')) return <Trees className={className} />;
+    return <Sparkles className={className} />;
+  };
+
+  const getEmbedUrl = (url: string) => {
+    if (!url) return '';
+    let videoId = '';
+    
+    if (url.includes('/shorts/')) {
+      const parts = url.split('/shorts/');
+      if (parts[1]) {
+        videoId = parts[1].split(/[?#&]/)[0];
+      }
+    } else {
+      const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+      const match = url.match(regExp);
+      if (match && match[2].length === 11) {
+        videoId = match[2];
+      }
+    }
+    
+    return videoId ? `https://www.youtube.com/embed/${videoId}` : url;
+  };
+
+  // Depoimentos visíveis para o carrossel de 3 colunas
+  const visibleCount = Math.min(3, displayTestimonials.length);
+  const visibleTestimonials = [];
+  for (let i = 0; i < visibleCount; i++) {
+    const idx = (currentTestimonialIndex + i) % displayTestimonials.length;
+    visibleTestimonials.push(displayTestimonials[idx]);
+  }
+
+  return (
+    <div className="space-y-6 pb-10 bg-white overflow-hidden text-slate-900 selection:bg-indigo-100">
+      
+      {/* 1. HERO SLIDER */}
+      <section className="relative w-full bg-slate-900 overflow-hidden">
+        {activeBanners.length > 0 ? (
+          activeBanners.map((banner, index) => (
+            <div
+              key={banner.id}
+              className={`transition-opacity duration-1000 ease-in-out cursor-pointer ${
+                index === currentBanner ? 'relative z-10 opacity-100' : 'absolute inset-0 z-0 opacity-0 pointer-events-none'
+              }`}
+              onClick={() => {
+                if (banner.buttonLink) {
+                  if (banner.buttonLink.startsWith('#')) {
+                    const el = document.getElementById(banner.buttonLink.substring(1));
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                    else onNavigate('store');
+                  } else if (banner.buttonLink === '#pre-cadastro') {
+                    onNavigate('pre-cadastro');
+                  } else {
+                    window.location.href = banner.buttonLink;
+                  }
+                }
+              }}
+            >
+              <img
+                src={banner.imageUrl}
+                alt="Banner"
+                loading="eager"
+                className="w-full h-auto"
+              />
+            </div>
+          ))
+        ) : (
+          <div className="flex items-center justify-center py-20 text-white">Nenhum banner cadastrado.</div>
+        )}
+
+        {/* Carousel controls */}
+        {activeBanners.length > 1 && (
+          <>
+            <button
+              onClick={prevBanner}
+              className="absolute left-4 top-1/2 -translate-y-1/2 z-30 bg-white/20 hover:bg-white/40 text-white p-3 rounded-full backdrop-blur-sm transition-all"
+            >
+              <ChevronLeft size={24} />
+            </button>
+            <button
+              onClick={nextBanner}
+              className="absolute right-4 top-1/2 -translate-y-1/2 z-30 bg-white/20 hover:bg-white/40 text-white p-3 rounded-full backdrop-blur-sm transition-all"
+            >
+              <ChevronRight size={24} />
+            </button>
+          </>
+        )}
+      </section>
+
+
+      {/* 3. O QUE É ONBIO */}
+      <section id="sobre-nos" className="max-w-[92%] mx-auto px-2 py-0">
+        <div className="w-full">
+          {config.about.linkUrl ? (
+            <a
+              href={config.about.linkUrl}
+              onClick={(e) => {
+                const url = config.about.linkUrl;
+                if (url.startsWith('#')) {
+                  if (url === '#pre-cadastro') {
+                    e.preventDefault();
+                    onNavigate('pre-cadastro');
+                  } else if (url === '#sobre-nos' || url === '#sobre') {
+                    e.preventDefault();
+                    onNavigate('about');
+                  } else {
+                    e.preventDefault();
+                    const el = document.getElementById(url.substring(1));
+                    if (el) el.scrollIntoView({ behavior: 'smooth' });
+                    else onNavigate('store');
+                  }
+                }
+              }}
+              className="block cursor-pointer transition-transform hover:scale-[1.01]"
+            >
+              <img
+                src={config.about.imageUrl}
+                alt="O que é Onbio"
+                className="w-full h-auto rounded-2xl"
+              />
+            </a>
+          ) : (
+            <img
+              src={config.about.imageUrl}
+              alt="O que é Onbio"
+              className="w-full h-auto rounded-2xl"
+            />
+          )}
+        </div>
+      </section>
+
+      {/* 4. LINHAS DE PRODUTOS */}
+      <section className="bg-slate-50 py-6 border-y border-slate-100">
+        <div className="max-w-[92%] mx-auto px-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {config.lines.sort((a,b) => a.order - b.order).map((line) => (
+              <div
+                key={line.id}
+                onClick={() => {
+                  if (line.buttonLink) {
+                    if (line.buttonLink.startsWith('#')) {
+                      const el = document.getElementById(line.buttonLink.substring(1));
+                      if (el) el.scrollIntoView({ behavior: 'smooth' });
+                      else onNavigate('store');
+                    } else if (line.buttonLink === '#pre-cadastro') {
+                      onNavigate('pre-cadastro');
+                    } else {
+                      window.location.href = line.buttonLink;
+                    }
+                  } else {
+                    onNavigate('store');
+                  }
+                }}
+                className="group bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer border border-slate-200"
+              >
+                <div className="relative overflow-hidden aspect-[4/3] bg-slate-100">
+                  <img
+                    src={line.imageUrl}
+                    alt={line.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. ONBIO EM AÇÃO (VIDEO SECTION) */}
+      <section className="max-w-[92%] mx-auto px-6 py-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          
+          {/* Informações à esquerda */}
+          <div className="lg:col-span-5 space-y-6">
+            <div className="space-y-3">
+              <span className="text-xs font-black uppercase tracking-widest text-indigo-600">{config.videoSection.title}</span>
+              <h2 className="text-3xl md:text-5xl font-black text-slate-900 leading-tight uppercase tracking-tight italic">
+                {config.videoSection.headline}
+              </h2>
+              <p className="text-slate-500 font-medium leading-relaxed">
+                {config.videoSection.description}
+              </p>
+            </div>
+            
+            <button
+              onClick={() => setIsPlayingVideo(true)}
+              className="inline-flex items-center gap-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-8 py-4 rounded-full shadow-lg shadow-indigo-600/30 transition-all"
+            >
+              <Play size={18} fill="currentColor" />
+              {config.videoSection.buttonText}
+            </button>
+          </div>
+
+          {/* Vídeo e Abas à direita */}
+          <div className="lg:col-span-7 space-y-4">
+            {/* Abas */}
+            <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-2">
+              {config.videoSection.tabs.map((tab, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    setActiveVideoTab(idx);
+                    setIsPlayingVideo(false);
+                  }}
+                  className={`px-5 py-2.5 rounded-full text-xs font-black uppercase tracking-wider transition-all ${
+                    idx === activeVideoTab
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-500'
+                  }`}
+                >
+                  {tab.name}
+                </button>
+              ))}
+            </div>
+
+            {/* Video Player */}
+            <div className="relative rounded-[2rem] overflow-hidden aspect-video shadow-lg bg-slate-950 border border-slate-200 group">
+              {isPlayingVideo ? (
+                (() => {
+                  const videoUrl = config.videoSection.tabs[activeVideoTab]?.videoUrl || config.videoSection.youtubeUrl;
+                  const isYouTube = videoUrl.includes('youtube.com') || videoUrl.includes('youtu.be');
+                  
+                  if (isYouTube) {
+                    const embedUrl = getEmbedUrl(videoUrl);
+                    const finalUrl = embedUrl.includes('?') ? `${embedUrl}&autoplay=1&controls=1` : `${embedUrl}?autoplay=1&controls=1`;
+                    return (
+                      <iframe
+                        className="w-full h-full"
+                        src={finalUrl}
+                        title="YouTube video player"
+                        frameBorder="0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                        allowFullScreen
+                      ></iframe>
+                    );
+                  } else {
+                    return (
+                      <video
+                        className="w-full h-full bg-black"
+                        src={videoUrl}
+                        controls
+                        autoPlay
+                        playsInline
+                      />
+                    );
+                  }
+                })()
+              ) : (
+                <>
+                  <img
+                    src={config.videoSection.thumbnailUrl}
+                    alt="Vídeo capa"
+                    className="w-full h-full object-cover opacity-80"
+                  />
+                  <div className="absolute inset-0 bg-slate-900/30 z-10 flex items-center justify-center">
+                    <button
+                      onClick={() => setIsPlayingVideo(true)}
+                      className="bg-white text-indigo-600 p-6 rounded-full shadow-2xl hover:scale-110 transition-transform duration-300 z-20 flex items-center justify-center"
+                    >
+                      <Play size={32} fill="currentColor" className="ml-1" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. ONDE USAR */}
+      <section id="onde-usar" className="bg-[#FAF9FC] py-10 border-y border-slate-100">
+        <div className="max-w-[92%] mx-auto px-6 space-y-10">
+          <div className="text-center max-w-xl mx-auto space-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-[#8F47EB]">{config.environments.title}</span>
+            <h2 className="text-xl md:text-2xl font-bold text-[#2E1A47] tracking-tight">{config.environments.headline}</h2>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-6 justify-center">
+            {config.environments.items.map((env) => (
+              <div key={env.id} className="flex flex-col items-stretch bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-md hover:border-purple-300 transition-all duration-300 transform hover:scale-[1.02] cursor-pointer group">
+                <div className="w-full aspect-[4/3] overflow-hidden">
+                  <img
+                    src={env.imageUrl}
+                    alt={env.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                </div>
+                <div className="flex items-center justify-center gap-2 py-4 px-2">
+                  <span className="text-[#8F47EB]">
+                    {renderEnvironmentIcon(env.name, "w-5 h-5")}
+                  </span>
+                  <span className="text-sm font-bold text-[#2E1A47]">
+                    {env.name}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 7. POR QUE ESCOLHER ONBIO (BENEFÍCIOS) */}
+      <section className="max-w-[92%] mx-auto px-6 py-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          {/* Esquerda: Titulo e Chamada */}
+          <div className="lg:col-span-5 space-y-4 text-left">
+            <span className="text-[11px] font-bold uppercase tracking-widest text-[#8F47EB] block">{config.benefits.title}</span>
+            <h2 className="text-2xl md:text-3xl font-bold text-[#2E1A47] leading-tight tracking-tight">
+              {config.benefits.headline}
+            </h2>
+          </div>
+
+          {/* Direita: Grid horizontal de Benefícios */}
+          <div className="lg:col-span-7 grid grid-cols-2 md:grid-cols-5 gap-6">
+            {config.benefits.items.map((benefit) => (
+              <div
+                key={benefit.id}
+                className="flex flex-col items-center text-center space-y-3 p-2 group"
+              >
+                <div className="w-16 h-16 rounded-full border border-purple-300 flex items-center justify-center text-[#8F47EB] transition-colors duration-300 group-hover:border-purple-500 group-hover:bg-purple-50/50">
+                  {renderIcon(benefit.icon, "w-6 h-6")}
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold text-[#2E1A47]">{benefit.title}</h3>
+                  <p className="text-[10px] text-slate-500 font-medium leading-normal mt-1">{benefit.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+
+      {/* 8. DEPOIMENTOS */}
+      {displayTestimonials.length > 0 && (
+        <section className="bg-[#FAF9FC] py-10 border-y border-slate-100">
+          <div className="max-w-[92%] mx-auto px-6 space-y-10">
+            <div className="text-center max-w-xl mx-auto space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-[#8F47EB] block">Quem usa, recomenda</span>
+              <h2 className="text-xl md:text-2xl font-bold text-[#2E1A47] tracking-tight">Histórias reais de quem já transformou a rotina.</h2>
+            </div>
+
+            <div className="flex items-center gap-4">
+              {/* Botão Anterior */}
+              {displayTestimonials.length > 1 && (
+                <button
+                  onClick={prevTestimonial}
+                  className="bg-[#8F47EB] hover:bg-[#7a3bca] text-white p-3 rounded-full transition-all shadow-md flex-shrink-0"
+                >
+                  <ChevronLeft size={20} />
+                </button>
+              )}
+
+              {/* Cards Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1">
+                {visibleTestimonials.map((testimonial) => (
+                  <div
+                    key={testimonial.id}
+                    className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col gap-4"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-100 bg-slate-50">
+                        <img src={testimonial.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150"} alt={testimonial.name} className="w-full h-full object-cover" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-[#2E1A47]">{testimonial.name}</h4>
+                        <div className="flex gap-0.5 text-[#8F47EB]">
+                          {Array.from({ length: 5 }).map((_, i) => (
+                            <Star key={i} size={12} fill={i < (testimonial.rating || 5) ? "currentColor" : "none"} className="stroke-[#8F47EB]" />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed flex-1">"{testimonial.content}"</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Botão Próximo */}
+              {displayTestimonials.length > 1 && (
+                <button
+                  onClick={nextTestimonial}
+                  className="bg-[#8F47EB] hover:bg-[#7a3bca] text-white p-3 rounded-full transition-all shadow-md flex-shrink-0"
+                >
+                  <ChevronRight size={20} />
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 9. SEJA UM AFILIADO */}
+      <section id="seja-afiliado" className="max-w-[92%] mx-auto px-6 mb-0">
+        <div className="relative w-full overflow-hidden bg-gradient-to-r from-[#8F47EB] to-[#2E1A47] rounded-[2rem] flex flex-col lg:flex-row items-stretch min-h-[220px] shadow-lg">
+          {/* Luzes do background */}
+          <div className="absolute top-0 right-0 w-80 h-80 bg-white/5 rounded-full blur-[80px] pointer-events-none" />
+          <div className="absolute bottom-0 left-0 w-80 h-80 bg-white/5 rounded-full blur-[80px] pointer-events-none" />
+
+          {/* Esquerda: Foto da Parceira (cortada na base) */}
+          <div className="hidden lg:flex items-end w-1/4 pl-8 pt-4 pointer-events-none">
+            <img
+              src={config.affiliate.imageUrl}
+              alt="Seja um Afiliado"
+              className="h-[220px] w-full object-contain object-bottom scale-110 origin-bottom"
+            />
+          </div>
+
+          {/* Centro: Informações (Título, descrição e botão) */}
+          <div className="flex-1 px-6 md:px-8 py-8 flex flex-col justify-center text-left space-y-4 relative z-10 lg:w-5/12">
+            <div className="space-y-2">
+              <h2 className="text-xl md:text-2xl font-bold text-white leading-tight">
+                {config.affiliate.title}
+              </h2>
+              <p className="text-purple-100/80 text-xs font-normal max-w-md leading-relaxed">
+                {config.affiliate.subtitle}
+              </p>
+            </div>
+
+            <div className="pt-2">
+              <button
+                onClick={() => onNavigate('contact')}
+                className="inline-flex items-center gap-3 bg-[#1E0B36] text-white hover:bg-[#1a0830] font-bold text-xs uppercase tracking-widest px-6 py-3.5 rounded-xl shadow-md transition-colors border border-purple-500/20"
+              >
+                {config.affiliate.buttonText}
+                <ArrowRight size={12} />
+              </button>
+            </div>
+          </div>
+
+          {/* Direita: Grid horizontal de Benefícios */}
+          <div className="lg:w-5/12 px-6 md:px-10 py-8 lg:py-0 flex items-center justify-center border-t lg:border-t-0 lg:border-l border-white/10 relative z-10">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-6 w-full">
+              {config.affiliate.benefits.map((benefit, idx) => (
+                <div key={idx} className="flex flex-col items-center text-center space-y-2 group">
+                  <div className="w-9 h-9 rounded-full border border-white/20 flex items-center justify-center text-white/95 bg-white/5 transition-all group-hover:bg-white/10 group-hover:scale-105">
+                    {renderIcon(benefit.icon, "w-4 h-4")}
+                  </div>
+                  <div className="space-y-0.5">
+                    <h4 className="text-[10px] font-bold text-white tracking-wide leading-tight">{benefit.title}</h4>
+                    <span className="text-[9px] text-purple-200/60 font-semibold block">{benefit.description}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  );
+};
+
+export default HomeComercialView;

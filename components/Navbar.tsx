@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { User, UserRole, Category } from '../types';
-import { ShoppingCart, User as UserIcon, LogOut, LayoutDashboard, Store, Settings, Menu, X, Package, Link2, ChevronRight, Home, Info, Tag, ChevronDown, List, Sparkles } from 'lucide-react';
+import { ShoppingBag, User as UserIcon, LogOut, LayoutDashboard, Settings, Menu, X, Package, Link2, ChevronRight, Home, Info, ChevronDown, List, Sparkles, Search, MapPin, UserPlus, Mail } from 'lucide-react';
 
 interface NavbarProps {
   currentUser: User | null;
@@ -14,10 +14,11 @@ interface NavbarProps {
   categories: Category[];
   onSelectCategory: (id: string | null) => void;
   onClearAffiliate: () => void;
+  currentView?: string;
 }
 
 const Navbar: React.FC<NavbarProps> = ({
-  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, onClearAffiliate, logo, categories, onSelectCategory
+  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, onClearAffiliate, logo, categories, onSelectCategory, currentView
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [showCategoriesMenu, setShowCategoriesMenu] = useState(false);
@@ -47,8 +48,22 @@ const Navbar: React.FC<NavbarProps> = ({
     setShowCategoriesMenu(false);
   };
 
+  const isStoreActive = currentView === 'store' || currentView === 'home-comercial' || currentView === 'product-detail';
+  const isAboutActive = currentView === 'about';
+  const isAdminActive = currentView === 'admin';
+  const isDashboardActive = currentView === 'dashboard';
+  const isCustomerDashboardActive = currentView === 'customer-dashboard';
+
+  const linkClass = (isActive: boolean) => `
+    h-full flex items-center gap-1.5 transition-all text-[15px] font-semibold border-b-2 px-1 pb-0.5
+    ${isActive
+      ? 'text-[#4f46e5] border-[#4f46e5] font-bold'
+      : 'text-[#1e1b4b] hover:text-[#4f46e5] border-transparent hover:border-[#4f46e5]/30'
+    }
+  `;
+
   return (
-    <nav className="bg-white border-b border-slate-200 sticky top-0 z-50">
+    <nav className="bg-white/80 backdrop-blur-md border-b border-slate-100 sticky top-0 z-50 transition-all">
       {activeAffiliate && (
         <div className="bg-gradient-to-r from-[#001f42] via-[#002b5c] to-[#001f42] text-white py-2.5 px-4 text-[10px] sm:text-xs font-black uppercase tracking-[0.15em] flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-6 animate-in fade-in slide-in-from-top-2 duration-500 shadow-inner border-b border-white/5 relative overflow-hidden">
           <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-5 pointer-events-none"></div>
@@ -83,54 +98,54 @@ const Navbar: React.FC<NavbarProps> = ({
 
       <div className="container mx-auto px-4">
         <div className="flex justify-between items-center h-16">
-          <div className="flex items-center gap-10">
+          <div className="flex items-center gap-10 h-full">
             <button
-              onClick={() => { onSelectCategory(null); onViewChange('store'); }}
+              onClick={() => { onSelectCategory(null); onViewChange('home-comercial'); }}
               className="flex items-center"
             >
               {logo && !logo.includes('placeholder') ? (
-                <img src={logo} alt="Onbio Logo" className="h-10 md:h-12 w-auto object-contain" />
+                <img src={logo} alt="Onbio Logo" className="h-9 md:h-11 w-auto object-contain" />
               ) : (
                 <div className="flex flex-col items-start">
-                  <span className="text-3xl font-black text-[#002b5c] italic tracking-tighter leading-none">Onbio</span>
+                  <span className="text-2xl font-black text-[#1e1b4b] italic tracking-tighter leading-none">Onbio</span>
                 </div>
               )}
             </button>
-            <div className="hidden lg:flex items-center gap-8">
+            <div className="hidden lg:flex items-center gap-8 h-full">
               <button
-                onClick={() => { onSelectCategory(null); onViewChange('store'); }}
-                className="text-slate-600 hover:text-[#002b5c] font-black text-sm flex items-center gap-1.5 transition-all tracking-tight uppercase"
+                onClick={() => { onSelectCategory(null); onViewChange('home-comercial'); }}
+                className={linkClass(isStoreActive)}
               >
-                <Home size={18} /> Loja
+                <Home size={17} /> Início
               </button>
 
-              <div className="relative">
+              <div className="relative h-full">
                 <button
                   onMouseEnter={() => setShowCategoriesMenu(true)}
                   onClick={() => setShowCategoriesMenu(!showCategoriesMenu)}
-                  className="text-slate-600 hover:text-[#002b5c] font-black text-sm flex items-center gap-1.5 transition-all tracking-tight uppercase"
+                  className={linkClass(showCategoriesMenu)}
                 >
-                  <List size={18} /> Categorias <ChevronDown size={14} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
+                  <List size={17} /> Produtos <ChevronDown size={14} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
                 </button>
                 {showCategoriesMenu && (
                   <div
-                    className="absolute left-0 mt-3 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl py-3 z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+                    className="absolute left-0 mt-1 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl py-3 z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
                     onMouseLeave={() => setShowCategoriesMenu(false)}
                   >
                     <button
                       onClick={() => handleCategorySelect(null)}
-                      className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-black uppercase tracking-widest border-b border-slate-50 transition-colors"
+                      className="w-full text-left px-5 py-3 text-sm text-[#1e1b4b] hover:bg-slate-50 font-bold border-b border-slate-50 transition-colors"
                     >
                       Todos os Produtos
                     </button>
-                    {categories.map((cat) => (
+                    {categories.filter(cat => cat.is_enabled !== false).map((cat) => (
                       <button
                         key={cat.id}
                         onClick={() => handleCategorySelect(cat.id)}
-                        className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-black uppercase tracking-widest transition-colors flex items-center justify-between group"
+                        className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-medium transition-colors flex items-center justify-between group"
                       >
                         {cat.name}
-                        <ChevronRight size={14} className="text-slate-300 group-hover:text-[#002b5c] transition-colors" />
+                        <ChevronRight size={14} className="text-slate-300 group-hover:text-[#4f46e5] transition-colors" />
                       </button>
                     ))}
                   </div>
@@ -138,91 +153,165 @@ const Navbar: React.FC<NavbarProps> = ({
               </div>
 
               <button
-                onClick={() => onViewChange('about')}
-                className="text-slate-600 hover:text-[#002b5c] font-black text-sm flex items-center gap-1.5 transition-all tracking-tight uppercase"
+                onClick={() => {
+                  onSelectCategory(null);
+                  onViewChange('home-comercial');
+                  setTimeout(() => {
+                    document.getElementById('onde-usar')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 100);
+                }}
+                className={linkClass(false)}
               >
-                <Info size={18} /> Sobre
+                <MapPin size={17} /> Onde Usar
               </button>
 
-              <div className="h-6 w-px bg-slate-200 my-auto mx-2"></div>
+              <button
+                onClick={() => {
+                  onSelectCategory(null);
+                  onViewChange('home-comercial');
+                  setTimeout(() => {
+                    document.getElementById('seja-afiliado')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 100);
+                }}
+                className={linkClass(false)}
+              >
+                <UserPlus size={17} /> Seja um afiliado
+              </button>
 
-              {currentUser?.role === UserRole.ADMIN && (
-                <button onClick={() => onViewChange('admin')} className="text-slate-600 hover:text-blue-600 font-bold text-sm flex items-center gap-1.5 transition-all">
-                  <Settings size={18} /> Admin
-                </button>
-              )}
-              {(currentUser?.role === UserRole.AFFILIATE || currentUser?.role === UserRole.MANAGER) && (
-                <button onClick={() => onViewChange('dashboard')} className="text-slate-600 hover:text-blue-600 font-bold text-sm flex items-center gap-1.5 transition-all">
-                  <LayoutDashboard size={18} /> Painel
-                </button>
-              )}
-              {currentUser?.role === UserRole.CUSTOMER && (
-                <button onClick={() => onViewChange('customer-dashboard')} className="text-slate-600 hover:text-blue-600 font-bold text-sm flex items-center gap-1.5 transition-all">
-                  <Package size={18} /> Meus Pedidos
-                </button>
-              )}
+              <button
+                onClick={() => onViewChange('about')}
+                className={linkClass(isAboutActive)}
+              >
+                <Info size={17} /> Sobre nós
+              </button>
+
+              <button
+                onClick={() => onViewChange('contact')}
+                className={linkClass(currentView === 'contact')}
+              >
+                <Mail size={17} /> Contato
+              </button>
+
             </div>
           </div>
 
           <div className="flex items-center gap-4">
-            {/* Campo Cód. Afiliado Estilizado conforme Imagem */}
-            <form onSubmit={handleSimulate} className="hidden xl:flex items-center bg-white border border-slate-200 rounded-full overflow-hidden shadow-sm hover:border-slate-300 transition-all">
-              <input
-                type="text"
-                placeholder="CÓD. AFILIADO"
-                value={simCode}
-                onChange={(e) => setSimCode(e.target.value.toUpperCase())}
-                className="bg-transparent text-[10px] font-black text-slate-500 placeholder:text-slate-300 px-5 py-2.5 w-32 outline-none tracking-widest"
-              />
-              <button
-                type="submit"
-                className="bg-slate-50 px-3.5 py-2.5 border-l border-slate-100 hover:bg-[#002b5c] hover:text-white transition-all text-slate-400"
-              >
-                <ChevronRight size={16} strokeWidth={3} />
-              </button>
-            </form>
-
+            {/* Search Icon */}
             <button
-              onClick={() => onViewChange('checkout')}
-              className="relative p-2.5 text-slate-600 hover:text-[#002b5c] transition-colors"
+              onClick={() => { onSelectCategory(null); onViewChange('store'); }}
+              className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
+              title="Buscar"
             >
-              <ShoppingCart size={22} />
-              {cartCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-black w-5 h-5 flex items-center justify-center rounded-full shadow-lg border-2 border-white">
-                  {cartCount}
-                </span>
-              )}
+              <Search size={22} />
             </button>
 
+            {/* Profile Icon */}
             <div className="relative">
               {currentUser ? (
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
                   <button
                     onClick={handleProfileClick}
-                    className="text-sm font-black text-[#002b5c] hover:underline underline-offset-4 decoration-2 transition-all truncate max-w-[100px] sm:max-w-none"
+                    className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-all flex items-center"
+                    title={currentUser.name}
                   >
-                    {currentUser.name.split(' ')[0]}
+                    <UserIcon size={22} />
                   </button>
-                  <button onClick={onLogout} className="p-2 text-slate-400 hover:text-red-600 transition-colors">
-                    <LogOut size={20} />
+                  <button onClick={onLogout} className="p-2 text-slate-400 hover:text-red-650 transition-colors" title="Sair">
+                    <LogOut size={18} />
                   </button>
                 </div>
               ) : (
                 <button
                   onClick={() => onViewChange('login')}
-                  className="flex items-center gap-2 bg-[#002b5c] text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:brightness-110 shadow-lg shadow-blue-900/10"
+                  className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
+                  title="Entrar"
                 >
-                  <UserIcon size={18} /> Entrar
+                  <UserIcon size={22} />
                 </button>
               )}
             </div>
 
-            <button className="lg:hidden p-2 text-slate-600" onClick={() => setIsOpen(!isOpen)}>
+            {/* Shopping Bag Icon */}
+            <button
+              onClick={() => onViewChange('checkout')}
+              className="relative p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
+              title="Sacola de Compras"
+            >
+              <ShoppingBag size={22} />
+              {cartCount > 0 && (
+                <span className="absolute top-1 right-1 bg-red-600 text-white text-[10px] font-black w-4.5 h-4.5 flex items-center justify-center rounded-full shadow-lg border border-white">
+                  {cartCount}
+                </span>
+              )}
+            </button>
+
+            <button className="lg:hidden p-2 text-[#1e1b4b]" onClick={() => setIsOpen(!isOpen)}>
               {isOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
           </div>
         </div>
       </div>
+      {/* Mobile Menu Drawer */}
+      {isOpen && (
+        <div className="lg:hidden border-t border-slate-100 bg-white/95 backdrop-blur-md py-4 px-6 space-y-3 animate-in slide-in-from-top-4 duration-200">
+          <button
+            onClick={() => { setIsOpen(false); onSelectCategory(null); onViewChange('home-comercial'); }}
+            className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
+          >
+            <Home size={18} /> Início
+          </button>
+          <div className="space-y-1">
+            <span className="text-[11px] font-bold text-slate-400 tracking-wider uppercase block pb-1">Produtos</span>
+            {categories.filter(cat => cat.is_enabled !== false).map((cat) => (
+              <button
+                key={cat.id}
+                onClick={() => { setIsOpen(false); handleCategorySelect(cat.id); }}
+                className="w-full text-left py-1.5 pl-4 text-sm font-medium text-slate-600 hover:text-[#4f46e5] flex items-center justify-between"
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => {
+              setIsOpen(false);
+              onSelectCategory(null);
+              onViewChange('home-comercial');
+              setTimeout(() => {
+                document.getElementById('onde-usar')?.scrollIntoView({ behavior: 'smooth' });
+              }, 100);
+            }}
+            className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
+          >
+            <MapPin size={18} /> Onde Usar
+          </button>
+          <button
+            onClick={() => {
+              setIsOpen(false);
+              onSelectCategory(null);
+              onViewChange('home-comercial');
+              setTimeout(() => {
+                document.getElementById('seja-afiliado')?.scrollIntoView({ behavior: 'smooth' });
+              }, 100);
+            }}
+            className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
+          >
+            <UserPlus size={18} /> Seja um afiliado
+          </button>
+          <button
+            onClick={() => { setIsOpen(false); onViewChange('about'); }}
+            className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
+          >
+            <Info size={18} /> Sobre nós
+          </button>
+          <button
+            onClick={() => { setIsOpen(false); onViewChange('contact'); }}
+            className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
+          >
+            <Mail size={18} /> Contato
+          </button>
+        </div>
+      )}
     </nav>
   );
 };

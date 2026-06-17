@@ -3,11 +3,12 @@ import { createClient } from '@supabase/supabase-js';
 const rawUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-// No ambiente de produo, usamos o Proxy para evitar bloqueios de operadoras (Claro/DNS)
-// O proxy est em onbio.eco.br/supabase-proxy.php
+// No ambiente de produção, usamos o Proxy para evitar bloqueios de operadoras (Claro/DNS)
+// O proxy resolve dinamicamente a origem atual para evitar problemas de CORS com www/sem-www
 const isProd = import.meta.env.PROD;
-const proxyUrl = 'https://onbio.eco.br/supabase-proxy.php';
-const supabaseUrl = isProd ? proxyUrl : rawUrl;
+const isVercel = typeof window !== 'undefined' && window.location.hostname.includes('vercel.app');
+const proxyUrl = typeof window !== 'undefined' ? `${window.location.origin}/supabase-proxy.php` : 'https://onbio.eco.br/supabase-proxy.php';
+const supabaseUrl = (isProd && !isVercel) ? proxyUrl : rawUrl;
 
 if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error('Missing Supabase environment variables. Please check your .env.local file.');
@@ -43,22 +44,32 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     },
     realtime: {
         enabled: false
-    },
+    } as any,
     global: {
         fetch: customFetch
     }
 });
 
-// Cliente Direto (para Edge Functions - evita erros 401/403 do Proxy)
-// OTIMIZAÇÃO: Usamos o supabaseUrl (que trata o proxy) para evitar bloqueios de operadoras
-export const supabaseDirect = createClient(supabaseUrl, supabaseAnonKey, {
+// Cliente Direto (para Edge Functions - SEMPRE usa URL direta do Supabase)
+// ⚠️ Edge Functions NÃO podem passar pelo proxy PHP pois ele não roteia /functions/v1/*
+// O proxy retornaria o index.html do site em vez da resposta da função.
+const directFetch = async (url: RequestInfo | URL, options?: RequestInit) => {
+    let fetchUrl = url.toString();
+    // Garante que Edge Functions sempre usem a URL real do Supabase, nunca o proxy
+    if (isProd && fetchUrl.includes(proxyUrl)) {
+        fetchUrl = fetchUrl.replace(proxyUrl, rawUrl);
+    }
+    return fetch(fetchUrl, options);
+};
+
+export const supabaseDirect = createClient(rawUrl, supabaseAnonKey, {
     auth: {
-        persistSession: false, // O carrossel de auth já é gerenciado pelo cliente principal
+        persistSession: false,
     },
     realtime: {
         enabled: false
-    },
+    } as any,
     global: {
-        fetch: customFetch
+        fetch: directFetch
     }
 });
