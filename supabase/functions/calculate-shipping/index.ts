@@ -14,7 +14,7 @@ serve(async (req) => {
     try {
         const body = await req.json();
         console.log(`[SuperFrete] Request received. Method: ${req.method} | Body keys: ${Object.keys(body).join(', ')}`);
-        
+
         let { action, token } = body;
 
         if (!token) {
@@ -44,12 +44,14 @@ serve(async (req) => {
             }
 
             try {
+                console.log(`[SuperFrete] Fetching: ${endpoint} with token: ${token.substring(0, 10)}...`);
                 const res = await fetch(endpoint, {
                     method: method,
                     headers: {
                         'Content-Type': 'application/json',
                         'Authorization': `Bearer ${token}`,
-                        'Accept': 'application/json'
+                        'Accept': 'application/json',
+                        'User-Agent': 'Onbio App (integracao@onbio.eco.br)'
                     },
                     body: payload ? JSON.stringify(payload) : undefined
                 });
@@ -63,17 +65,22 @@ serve(async (req) => {
                 } catch (e) {
                     parseError = true;
                     // Se não for JSON, capturamos o início para diagnóstico
-                    const sample = text.substring(0, 200).replace(/[\n\r]/g, ' ');
-                    data = { 
-                        error: "JSON_PARSE_ERROR", 
+                    const sample = text.substring(0, 500).replace(/[\n\r]/g, ' ');
+                    data = {
+                        error: "JSON_PARSE_ERROR",
                         status: res.status,
                         sample: sample,
-                        message: `A API retornou um conteúdo inesperado (HTML/Texto) em vez de JSON. Status: ${res.status}`
+                        message: `A API retornou um conteúdo inesperado (HTML/Texto) em vez de JSON. Status: ${res.status}. Início do conteúdo: ${sample}`
                     };
                 }
 
-                console.log(`[SuperFrete] Response ${res.status}: ${parseError ? 'INVALID_JSON (' + data.sample + '...)' : text.substring(0, 100) + '...'}`);
-                return { status: res.status, ok: res.ok && !parseError, data, text };
+                if (parseError) {
+                    console.error(`[SuperFrete] JSON_PARSE_ERROR | Status: ${res.status} | Sample: ${data.sample}`);
+                } else {
+                    console.log(`[SuperFrete] Response ${res.status}: ${text.substring(0, 100)}...`);
+                }
+
+                return { status: res.status, ok: res.ok && !parseError, data, text, parseError };
             } catch (fetchErr: any) {
                 console.error(`[SuperFrete] Fetch Error for ${endpoint}:`, fetchErr);
                 throw new Error(`Erro na requisição ao Super Frete: ${fetchErr.message}`);
@@ -82,7 +89,7 @@ serve(async (req) => {
 
         if (action === 'calculate') {
             const { items, originZip, destinationZip, totalValue } = body;
-            const insurance = Math.max(0.1, Number(totalValue) || 0);
+            const insurance = Math.max(25.63, Number(totalValue) || 0);
 
             let totalWeight = 0;
             let totalVolume = 0;
@@ -108,13 +115,13 @@ serve(async (req) => {
             let finalHeight = maxHeight;
             const requiredArea = totalVolume / finalHeight;
             const side = Math.sqrt(requiredArea);
-            
+
             let finalWidth = Math.max(maxWidth, Math.ceil(side));
             let finalLength = Math.max(maxLength, Math.ceil(side));
 
             // Safety check for carrier limits (100cm / 195cm total)
             if (finalHeight > 94 || finalWidth > 94 || finalLength > 94 || (finalHeight + finalWidth + finalLength) > 195) {
-                const cubicSide = Math.ceil(Math.pow(totalVolume, 1/3));
+                const cubicSide = Math.ceil(Math.pow(totalVolume, 1 / 3));
                 finalHeight = Math.max(maxHeight, cubicSide);
                 finalWidth = Math.max(maxWidth, cubicSide);
                 finalLength = Math.max(maxLength, cubicSide);
@@ -165,25 +172,52 @@ serve(async (req) => {
             });
 
         } else if (action === 'get-info' || action === 'sync-tracking') {
-            // Tenta primeiro v0 (padrão)
-            let result = await callSuperFrete(`${BASE_URL_V0}/tag/${body.labelId}`, 'GET');
-            
-            // Se não encontrar ou parse der erro, tenta v1 (alguns IDs novos só funcionam em v1 ou vice-versa)
-            if (!result.ok || result.status === 404) {
-                console.log(`[SuperFrete] Attempting fallback to v1 for tag ${body.labelId}...`);
-                const resultV1 = await callSuperFrete(`${BASE_URL_V1}/tag/${body.labelId}`, 'GET');
-                if (resultV1.ok) {
-                    result = resultV1;
+            let result = await callSuperFrete(`${BASE_URL_V0}/order/info/${body.labelId}`, 'GET');
+
+            if (!result.ok || result.status === 404 || result.parseError) {
+                const resultV0 = await callSuperFrete(`${BASE_URL_V0}/tag/${body.labelId}`, 'GET');
+                if (resultV0.ok) { result = resultV0; }
+                else {
+                    const resultV1 = await callSuperFrete(`${BASE_URL_V1}/tag/${body.labelId}`, 'GET');
+                    if (resultV1.ok) { result = resultV1; }
                 }
             }
 
-            // Logica p/ Homologação: se não tiver eventos e for sandbox, retorna mock p/ teste
-            // Mas PRESERVA o código de rastreio real se a API o retornou (mesmo sem eventos)
-            if (isSandbox && (!result.ok || !result.data.tracking_events || result.data.tracking_events.length === 0)) {
-                const actualTracking = result?.data?.tracking || result?.data?.tracking_code || result?.data?.protocol;
-                
+            const trackingCode = result.data?.tracking || result.data?.tracking_code || result.data?.protocol;
+            if (result.ok && trackingCode && trackingCode.toUpperCase().endsWith('BR')) {
+                try {
+                    const resp = await fetch(`https://brasilapi.com.br/api/rastreio/v1/${trackingCode}`);
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        result.data.tracking_events = data.historico.map((h: any) => ({
+                            status: h.status,
+                            location: `${h.localidade}/${h.uf}`,
+                            created_at: h.data,
+                            description: h.detalhes
+                        }));
+                    }
+                } catch (e) {
+                    console.log(`[SuperFrete] External tracking lookup failed for ${trackingCode}`);
+                }
+            }
+
+            if (result.ok && result.data && !result.data.tracking_events) {
+                let location = "Super Frete";
+                if (result.data.from?.city && result.data.from?.state_abbr) {
+                    location = `${result.data.from.city}/${result.data.from.state_abbr}`;
+                }
+                result.data.tracking_events = [{
+                    status: result.data.status ? result.data.status.toUpperCase() : "ATUALIZAÇÃO",
+                    location: location,
+                    created_at: result.data.updated_at || result.data.created_at || new Date().toISOString(),
+                    description: "Status atualizado a partir das informações do pedido."
+                }];
+            }
+
+            if (isSandbox && (!result.ok || !result.data?.tracking_events || result.data.tracking_events.length === 0)) {
+
                 // Se a API retornar vazio em homologação, usamos o código oficial de teste dos Correios que a Super Frete gera no painel.
-                const fallbackTracking = actualTracking && actualTracking.trim() !== "" ? actualTracking : "AB042372422BR";
+                const fallbackTracking = trackingCode && String(trackingCode).trim() !== "" ? trackingCode : "AB042372422BR";
 
                 return new Response(JSON.stringify({
                     id: body.labelId,
@@ -200,6 +234,26 @@ serve(async (req) => {
                 });
             }
 
+            // FALLBACK PRODUÇÃO: Se a API da Super Frete retornar HTML (parseError), 
+            // não quebramos a tela do admin. Retornamos um aviso amigável.
+            if (!isSandbox && result.parseError) {
+                console.log(`[SuperFrete] Graceful fallback applied for HTML response on label ${body.labelId}`);
+                return new Response(JSON.stringify({
+                    id: body.labelId,
+                    status: "SISTEMA INDISPONÍVEL",
+                    tracking_events: [
+                        {
+                            status: "API INDISPONÍVEL",
+                            location: "Super Frete",
+                            created_at: new Date().toISOString(),
+                            description: "A API da Super Frete está retornando instabilidade (HTML inesperado). O rastreio será atualizado em breve."
+                        }
+                    ]
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+                });
+            }
+
             return new Response(JSON.stringify(result.data), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' }
             });
@@ -210,7 +264,7 @@ serve(async (req) => {
             if (!body.orderData) throw new Error("Dados do pedido (orderData) não fornecidos.");
 
             const order = body.orderData;
-            
+
             // Saneamento de dados sensíveis para Loggi/Jadlog (V0)
             if (order.from) {
                 if (order.from.phone) order.from.phone = String(order.from.phone).replace(/\D/g, '');
@@ -251,7 +305,7 @@ serve(async (req) => {
             const maxAttempts = 3;
 
             while (attempts < maxAttempts) {
-                const infoRes = await callSuperFrete(`${BASE_URL_V0}/tag/${labelId}`, 'GET');
+                const infoRes = await callSuperFrete(`${BASE_URL_V0}/order/info/${labelId}`, 'GET');
                 if (infoRes.ok && (infoRes.data.print?.url || infoRes.data.receipt?.url || infoRes.data.tracking)) {
                     finalInfo = infoRes.data;
                     console.log(`[SuperFrete] Success on attempt ${attempts + 1}`);

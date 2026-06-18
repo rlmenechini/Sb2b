@@ -17,6 +17,7 @@ import { supabase } from '../src/lib/supabase';
 import { compressImage } from '../src/utils/imageUtils';
 import { Alert } from '../components/Alert';
 import { contractService } from '../src/services/contractService';
+import { DEFAULT_HOME_COMERCIAL_CONFIG, HomeComercialConfig } from './HomeComercialView';
 
 interface AdminViewProps {
   users: User[];
@@ -68,26 +69,50 @@ interface AdminViewProps {
   onWithdrawalRequest: (req: WithdrawalRequest) => Promise<void>;
 }
 
-const getTrackingUrl = (code: string, carrier?: string) => {
+const getTrackingUrl = (code: string, carrier?: string, serviceId?: number) => {
   if (!code) return null;
-  const c = carrier?.toLowerCase() || '';
-  if (c.includes('correios')) return `https://www.linkcorreios.com.br/${code}`;
-  if (c.includes('loggi')) return `https://app.loggi.com/rastreador/${code}`;
-  if (c.includes('jadlog')) return 'https://www.jadlog.com.br/siteInstitucional/tracking.jad';
-  return `https://www.google.com/search?q=rastreio+${code}`;
+  const cleanCode = code.trim();
+  let c = carrier?.toLowerCase() || '';
+
+  // Use service ID to determine carrier if carrier name is empty/generic
+  if (!c && serviceId) {
+    if (serviceId === 1 || serviceId === 2 || serviceId === 17) {
+      c = 'correios';
+    } else if (serviceId === 3 || serviceId === 4) {
+      c = 'jadlog';
+    } else if (serviceId === 31) {
+      c = 'loggi';
+    }
+  }
+
+  // Auto-detect carrier if empty
+  if (!c) {
+    if (/^[a-zA-Z]{2}\d{9}[a-zA-Z]{2}$/.test(cleanCode) || cleanCode.toUpperCase().endsWith('BR')) {
+      c = 'correios';
+    } else if (/^\d{9,14}$/.test(cleanCode)) {
+      c = 'jadlog';
+    } else if (cleanCode.toLowerCase().startsWith('lgi')) {
+      c = 'loggi';
+    }
+  }
+
+  if (c.includes('correios')) return `https://www.linkcorreios.com.br/${cleanCode}`;
+  if (c.includes('loggi')) return `https://app.loggi.com/rastreador/${cleanCode}`;
+  if (c.includes('jadlog')) return `https://www.jadlog.com.br/siteInstitucional/tracking.jad?cte=${cleanCode}`;
+  return `https://www.google.com/search?q=rastreio+${cleanCode}`;
 };
 
 const getDisplayTrackingHistory = (order: Order): TrackingEvent[] => {
   if (!order) return [];
-  
+
   const history = order.trackingHistory ? [...order.trackingHistory] : [];
-  
+
   // Se o status principal for DELIVERED, mas não há evento de entrega no histórico:
-  const hasDeliveredEvent = history.some(h => 
-    h.status.toLowerCase().includes('entregue') || 
+  const hasDeliveredEvent = history.some(h =>
+    h.status.toLowerCase().includes('entregue') ||
     h.status.toLowerCase().includes('delivered')
   );
-  
+
   if (order.status === OrderStatus.DELIVERED && !hasDeliveredEvent) {
     history.unshift({
       status: 'DELIVERED',
@@ -96,14 +121,14 @@ const getDisplayTrackingHistory = (order: Order): TrackingEvent[] => {
       location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Destino'
     });
   }
-  
+
   // Se o status principal for CANCELLED, mas não há evento de cancelamento no histórico:
-  const hasCancelledEvent = history.some(h => 
-    h.status.toLowerCase().includes('cancelado') || 
-    h.status.toLowerCase().includes('cancelled') || 
+  const hasCancelledEvent = history.some(h =>
+    h.status.toLowerCase().includes('cancelado') ||
+    h.status.toLowerCase().includes('cancelled') ||
     h.status.toLowerCase().includes('canceled')
   );
-  
+
   if (order.status === OrderStatus.CANCELLED && !hasCancelledEvent) {
     history.unshift({
       status: 'CANCELLED',
@@ -122,7 +147,7 @@ const getDisplayTrackingHistory = (order: Order): TrackingEvent[] => {
       location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Origem'
     });
   }
-  
+
   return history;
 };
 
@@ -138,11 +163,14 @@ const AdminView: React.FC<AdminViewProps> = ({
   onReprocessBlingOrder, onForceSyncBling,
   currentUser, onWithdrawalRequest
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial'>('orders');
 
   // Filtros de Pedidos
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
+
+  // Filtro de Afiliações
+  const [affiliateFilter, setAffiliateFilter] = useState<'ALL' | 'PENDING_PAYMENT' | 'PENDING'>('ALL');
   const [orderDateStart, setOrderDateStart] = useState('');
   const [orderDateEnd, setOrderDateEnd] = useState('');
   const [orderMonthFilter, setOrderMonthFilter] = useState('');
@@ -161,6 +189,185 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   // Estados para Usuários
   const [showUserForm, setShowUserForm] = useState(false);
+
+  // Estados para Home Comercial CMS
+  const [homeVersions, setHomeVersions] = useState<any[]>([]);
+  const [homeConfig, setHomeConfig] = useState<HomeComercialConfig>(JSON.parse(JSON.stringify(DEFAULT_HOME_COMERCIAL_CONFIG)));
+  const [newVersionName, setNewVersionName] = useState('');
+  const [isLoadingHome, setIsLoadingHome] = useState(false);
+  const [activeHomeSubTab, setActiveHomeSubTab] = useState<string>('banners');
+
+  const loadHomeVersions = async () => {
+    setIsLoadingHome(true);
+    try {
+      const { data, error } = await supabase
+        .from('home_comercial_versions')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      setHomeVersions(data || []);
+      
+      const active = data?.find((v: any) => v.is_active);
+      if (active) {
+        setHomeConfig(active.config);
+      } else if (data && data.length > 0) {
+        setHomeConfig(data[0].config);
+      } else {
+        setHomeConfig(JSON.parse(JSON.stringify(DEFAULT_HOME_COMERCIAL_CONFIG)));
+      }
+    } catch (err) {
+      console.error('Erro ao carregar versões da Home Comercial:', err);
+    } finally {
+      setIsLoadingHome(false);
+    }
+  };
+
+  const handleSaveHomeVersion = async () => {
+    if (!newVersionName.trim()) {
+      alert('Por favor, informe um nome para a nova versão.');
+      return;
+    }
+    setIsLoadingHome(true);
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const rawAuthId = authUser?.id || currentUser?.auth_id || null;
+      const isValidUuid = (uuid: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid);
+      const finalAuthId = rawAuthId && isValidUuid(rawAuthId) ? rawAuthId : null;
+
+      const payload = {
+        name: newVersionName,
+        config: homeConfig,
+        is_active: false,
+        created_by: finalAuthId
+      };
+      const { error } = await supabase
+        .from('home_comercial_versions')
+        .insert(payload);
+      if (error) throw error;
+      setNewVersionName('');
+      alert('Nova versão/rascunho salva com sucesso!');
+      await loadHomeVersions();
+    } catch (err) {
+      console.error('Erro ao salvar versão da Home:', err);
+      alert('Erro ao salvar versão da Home.');
+    } finally {
+      setIsLoadingHome(false);
+    }
+  };
+
+  const handleActivateHomeVersion = async (versionId: string) => {
+    setIsLoadingHome(true);
+    try {
+      // 1. Inativar todas
+      await supabase
+        .from('home_comercial_versions')
+        .update({ is_active: false })
+        .neq('id', versionId);
+      
+      // 2. Ativar a selecionada
+      const { error } = await supabase
+        .from('home_comercial_versions')
+        .update({ is_active: true })
+        .eq('id', versionId);
+      if (error) throw error;
+      
+      alert('Versão da Home Comercial ativada com sucesso!');
+      await loadHomeVersions();
+    } catch (err) {
+      console.error('Erro ao ativar versão da Home:', err);
+      alert('Erro ao ativar versão da Home.');
+    } finally {
+      setIsLoadingHome(false);
+    }
+  };
+
+  const handleDeleteHomeVersion = async (versionId: string) => {
+    if (!confirm('Deseja realmente excluir esta versão da Home Comercial?')) return;
+    setIsLoadingHome(true);
+    try {
+      const { error } = await supabase
+        .from('home_comercial_versions')
+        .delete()
+        .eq('id', versionId);
+      if (error) throw error;
+      alert('Versão excluída com sucesso!');
+      await loadHomeVersions();
+    } catch (err) {
+      console.error('Erro ao excluir versão da Home:', err);
+      alert('Erro ao excluir versão da Home.');
+    } finally {
+      setIsLoadingHome(false);
+    }
+  };
+
+  const handleSaveHomeSection = async (sectionName: string) => {
+    setIsLoadingHome(true);
+    try {
+      const activeVersion = homeVersions.find((v: any) => v.is_active) || homeVersions[0];
+      
+      if (activeVersion) {
+        const { error } = await supabase
+          .from('home_comercial_versions')
+          .update({ config: homeConfig })
+          .eq('id', activeVersion.id);
+        if (error) throw error;
+        alert(`Alterações da seção "${sectionName}" salvas com sucesso na versão "${activeVersion.name}"!`);
+      } else {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const rawAuthId = authUser?.id || currentUser?.auth_id || null;
+        const isValidUuid = (uuid: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid);
+        const finalAuthId = rawAuthId && isValidUuid(rawAuthId) ? rawAuthId : null;
+
+        const payload = {
+          name: 'Versão Inicial Autosalva',
+          config: homeConfig,
+          is_active: true,
+          created_by: finalAuthId
+        };
+        const { error } = await supabase
+          .from('home_comercial_versions')
+          .insert(payload);
+        if (error) throw error;
+        alert(`Seção "${sectionName}" salva como nova versão inicial!`);
+      }
+      await loadHomeVersions();
+    } catch (err: any) {
+      console.error('Erro ao salvar seção da Home:', err);
+      alert('Erro ao salvar seção da Home: ' + (err?.message || err?.details || JSON.stringify(err)));
+    } finally {
+      setIsLoadingHome(false);
+    }
+  };
+
+  const handleHomeMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>, pathPrefix: string, onUploadSuccess: (url: string) => void) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      try {
+        const compressedBlob = await compressImage(file, 1200, 0.6) as Blob;
+        const fileName = `${pathPrefix}_${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
+        const { data, error } = await supabase.storage
+          .from('onbio-images')
+          .upload(`home-comercial/${pathPrefix}/${fileName}`, compressedBlob, { contentType: 'image/webp' });
+        if (error) throw error;
+        const { data: { publicUrl } } = supabase.storage
+          .from('onbio-images')
+          .getPublicUrl(data.path);
+        onUploadSuccess(publicUrl);
+        setSuccessMessage('Mídia carregada com sucesso!');
+        setTimeout(() => setSuccessMessage(null), 3000);
+      } catch (err) {
+        console.error('Error uploading home media:', err);
+        setErrorMessage('Erro ao carregar mídia.');
+        setTimeout(() => setErrorMessage(null), 3000);
+      }
+    }
+  };
+
+  React.useEffect(() => {
+    if (activeTab === 'home-comercial') {
+      loadHomeVersions();
+    }
+  }, [activeTab]);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userFormTab, setUserFormTab] = useState<'ident' | 'address' | 'bank'>('ident');
   const [userForm, setUserForm] = useState<Partial<User>>({
@@ -221,11 +428,11 @@ const AdminView: React.FC<AdminViewProps> = ({
     try {
       setGeneratingContractUserId(userId);
       const result = await contractService.generateToken(userId);
-      
+
       // Build the URL
       const baseUrl = window.location.origin;
       const contractUrl = `${baseUrl}?contract_token=${result.token}`;
-      
+
       await navigator.clipboard.writeText(contractUrl);
       setSuccessMessage('Link do contrato copiado para o clipboard!');
       setTimeout(() => setSuccessMessage(null), 5000);
@@ -289,7 +496,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         .from('contracts')
         .select('*')
         .order('created_at', { ascending: false });
-      
+
       if (error) throw error;
       setContracts(data || []);
     } catch (err: any) {
@@ -310,7 +517,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       }
 
       let hashHex = '';
-      
+
       // Robust check for WebCrypto API (available in HTTPS or localhost)
       const cryptoObj = typeof window !== 'undefined' ? (window.crypto || (window as any).msCrypto) : null;
       const subtle = cryptoObj?.subtle || (cryptoObj as any)?.webkitSubtle;
@@ -449,7 +656,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
   const [tempPayment, setTempPayment] = useState<PaymentConfig>(paymentConfig);
   const paymentConfigRef = React.useRef(paymentConfig);
-  
+
   React.useEffect(() => {
     // Apenas sobrescreve o tempPayment se as chaves em App.tsx de fato mudarem de conteúdo
     // Ou se estivermos carregando as chaves iniciais agora
@@ -486,27 +693,27 @@ const AdminView: React.FC<AdminViewProps> = ({
   const platformStats = useMemo(() => {
     const safeOrders = orders || [];
     const safeWithdrawals = withdrawalRequests || [];
-    
+
     const today = new Date();
     const sevenDaysAgo = new Date(today);
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
     // Consider only paid orders
-    const paidOrders = safeOrders.filter(o => 
-      o.status === OrderStatus.APPROVED || 
-      o.status === OrderStatus.LABEL_GENERATED || 
+    const paidOrders = safeOrders.filter(o =>
+      o.status === OrderStatus.APPROVED ||
+      o.status === OrderStatus.LABEL_GENERATED ||
       o.status === OrderStatus.PRINT_LABEL ||
       o.status === OrderStatus.IN_TRANSIT ||
       o.status === OrderStatus.DELIVERED
     );
 
     const totalComission = paidOrders.reduce((acc, o) => acc + (o.platform_commission || 0), 0);
-    
+
     // Withdrawals by Admin
     const adminWithdrawals = safeWithdrawals.filter(w => w && w.userId === currentUser?.id);
     const totalWithdrawn = adminWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + (Number(w.amount) || 0), 0);
     const withdrawRequestsProcessing = adminWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + (Number(w.amount) || 0), 0);
-    
+
     // Quarantined commissions (last 7 days)
     const quarantined = paidOrders
       .filter(o => new Date(o.createdAt) > sevenDaysAgo)
@@ -657,7 +864,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         .select('shipping_label_url, superfrete_label_id')
         .eq('id', orderId)
         .single();
-      
+
       if (checkError) {
         console.error('[AdminView] Erro ao verificar duplicidade no banco:', checkError);
       } else if (latestOrder?.shipping_label_url || latestOrder?.superfrete_label_id) {
@@ -687,7 +894,7 @@ const AdminView: React.FC<AdminViewProps> = ({
           // BUGFIX: Case-insensitive and space-robust size matching
           const searchSize = (item.selectedSize || '').toLowerCase().trim();
           let vDim = null;
-          
+
           if (product.variationDimensions) {
             const foundKey = Object.keys(product.variationDimensions).find(k => k.toLowerCase().trim() === searchSize);
             if (foundKey) {
@@ -737,8 +944,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       // Se o CPF ainda estiver vazio, tentar buscar nas solicitações de afiliação pendentes
       if (!customerCpf) {
         const reqId = order.paymentData?.affiliate_request_id;
-        const req = affiliateRequests?.find(r => 
-          (reqId && r.id === reqId) || 
+        const req = affiliateRequests?.find(r =>
+          (reqId && r.id === reqId) ||
           (order.customerEmail && (r.data as any)?.email?.toLowerCase() === order.customerEmail.toLowerCase())
         );
         if (req && (req.data as any)?.cpf) {
@@ -793,13 +1000,13 @@ const AdminView: React.FC<AdminViewProps> = ({
       let finalHeight = maxHeight;
       let requiredArea = totalVolume / finalHeight;
       let side = Math.sqrt(requiredArea);
-      
+
       let finalWidth = Math.max(maxWidth, Math.ceil(side));
       let finalLength = Math.max(maxLength, Math.ceil(side));
 
       // Ajuste de segurança: Se a soma H+W+L ou alguma dimensão exceder limites típicos (100cm / 200cm total)
       if (finalHeight > 94 || finalWidth > 94 || finalLength > 94 || (finalHeight + finalWidth + finalLength) > 195) {
-        const cubicSide = Math.ceil(Math.pow(totalVolume, 1/3));
+        const cubicSide = Math.ceil(Math.pow(totalVolume, 1 / 3));
         finalHeight = Math.max(maxHeight, cubicSide);
         finalWidth = Math.max(maxWidth, cubicSide);
         finalLength = Math.max(maxLength, cubicSide);
@@ -862,27 +1069,34 @@ const AdminView: React.FC<AdminViewProps> = ({
       // Fallback chain: tenta o serviço original e, em caso de "no_result", testa alternativas
       const FALLBACK_SERVICES: Array<{ id: number; name: string }> = [
         { id: 31, name: 'loggi (LOGGI)' },
-        { id: 3,  name: 'Jadlog (PACKAGE)' },
-        { id: 4,  name: 'Jadlog (COM)' },
-        { id: 1,  name: 'Correios (PAC)' },
-        { id: 2,  name: 'Correios (SEDEX)' },
+        { id: 3, name: 'Jadlog (PACKAGE)' },
+        { id: 4, name: 'Jadlog (COM)' },
+        { id: 1, name: 'Correios (PAC)' },
+        { id: 2, name: 'Correios (SEDEX)' },
         { id: 17, name: 'Correios (MINI ENVIOS)' },
       ];
 
+      const getCarrierNameById = (id: number) => {
+        if (id === 1 || id === 2 || id === 17) return 'Correios';
+        if (id === 3 || id === 4) return 'Jadlog';
+        if (id === 31) return 'Loggi';
+        return 'SuperFrete';
+      };
+
       let result: Awaited<ReturnType<typeof emitShippingLabel>>;
       let usedServiceId = serviceId;
-      let usedCarrierName = order.carrier || '';
+      let usedCarrierName = getCarrierNameById(serviceId);
 
       const isNoResultError = (err: any) => {
         const msg: string = (err?.message || '').toLowerCase();
-        return msg.includes('no_result') || 
-               msg.includes('nenhum frete válido') || 
-               msg.includes('não encontrado') ||
-               msg.includes('erro no carrinho') ||
-               msg.includes('service) é inválido') ||
-               msg.includes('(service) is invalid') ||
-               msg.includes('"service"') ||
-               msg.includes('invalid') && msg.includes('service');
+        return msg.includes('no_result') ||
+          msg.includes('nenhum frete válido') ||
+          msg.includes('não encontrado') ||
+          msg.includes('erro no carrinho') ||
+          msg.includes('service) é inválido') ||
+          msg.includes('(service) is invalid') ||
+          msg.includes('"service"') ||
+          msg.includes('invalid') && msg.includes('service');
       };
 
       try {
@@ -890,26 +1104,60 @@ const AdminView: React.FC<AdminViewProps> = ({
       } catch (primaryErr: any) {
         if (!isNoResultError(primaryErr)) throw primaryErr;
 
-        console.warn(`[AdminView] Serviço ${serviceId} retornou no_result. Tentando fallbacks...`);
+        console.warn(`[AdminView] Serviço ${serviceId} falhou. Buscando alternativa mais barata...`);
+
+        // Recotiza para o CEP do pedido e ordena pelo mais barato
+        let cheapestServices: Array<{ id: number; name: string; price: number }> = [];
+        try {
+          const quotes = await calculateFreight(
+            mappedProducts,
+            (admin.address.zipCode || logisticsConfig.originZipCode || '').replace(/\D/g, ''),
+            (order.shippingAddress?.zipCode || '').replace(/\D/g, ''),
+            logisticsConfig.superFreteToken,
+            logisticsConfig.isSandbox,
+            exactProductsSubtotal
+          );
+
+          cheapestServices = quotes
+            .filter(q => !q.error && !q.has_error && q.id !== serviceId)
+            .map(q => ({
+              id: q.id,
+              name: `${q.company?.name || ''} (${q.name})`,
+              price: Number(q.custom_price || q.price || 9999)
+            }))
+            .sort((a, b) => a.price - b.price);
+
+          console.log(`[AdminView] Serviços disponíveis ordenados por preço:`, cheapestServices.map(s => `${s.name}: R$${s.price}`));
+        } catch (quoteErr) {
+          console.warn('[AdminView] Falha ao recotizar. Usando ordem padrão de fallback.');
+          // Ordem padrão se a cotação falhar
+          cheapestServices = [
+            { id: 31, name: 'Loggi', price: 0 },
+            { id: 3,  name: 'Jadlog (PACKAGE)', price: 1 },
+            { id: 4,  name: 'Jadlog (COM)', price: 2 },
+            { id: 1,  name: 'Correios (PAC)', price: 3 },
+            { id: 2,  name: 'Correios (SEDEX)', price: 4 },
+            { id: 17, name: 'Correios (MINI ENVIOS)', price: 5 },
+          ].filter(s => s.id !== serviceId);
+        }
 
         let fallbackResult: typeof result | null = null;
-        for (const fallback of FALLBACK_SERVICES) {
-          if (fallback.id === serviceId) continue; // já tentou
+        for (const fallback of cheapestServices) {
           try {
-            console.log(`[AdminView] Tentando fallback: ${fallback.name} (ID ${fallback.id})`);
+            console.log(`[AdminView] Tentando ${fallback.name} (ID ${fallback.id}) — R$${fallback.price}`);
             fallbackResult = await emitShippingLabel({ ...orderData, service: fallback.id }, logisticsConfig.superFreteToken, logisticsConfig.isSandbox);
             usedServiceId = fallback.id;
             usedCarrierName = fallback.name;
-            console.log(`[AdminView] Fallback bem-sucedido com ${fallback.name}`);
+            console.log(`[AdminView] ✅ Sucesso com ${fallback.name} (R$${fallback.price})`);
             break;
           } catch (fallbackErr: any) {
             if (!isNoResultError(fallbackErr)) throw fallbackErr;
-            console.warn(`[AdminView] Fallback ${fallback.name} também falhou.`);
+            console.warn(`[AdminView] ${fallback.name} também falhou.`);
           }
         }
 
         if (!fallbackResult) {
-          throw new Error(`Nenhuma transportadora disponível para este CEP. Serviços tentados: ${serviceId}, ${FALLBACK_SERVICES.map(f => f.id).join(', ')}.`);
+          throw new Error(`Nenhuma transportadora disponível para o CEP ${order.shippingAddress?.zipCode}. Verifique a configuração da Super Frete.`);
         }
         result = fallbackResult;
       }
@@ -954,7 +1202,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             tracking_code: result.tracking || null
           })
           .eq('id', orderId);
-        
+
         if (fallbackError) {
           alert(`ERRO CRÍTICO: Etiqueta gerada mas não salva: ${fallbackError.message}\nURL: ${result.labelUrl}`);
         } else {
@@ -969,7 +1217,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       }
 
       setSuccessMessage(`Etiqueta gerada com sucesso! (${usedCarrierName})`);
-      
+
       // Delay to ensure Supabase consistency before refresh
       setTimeout(() => {
         setSuccessMessage(null);
@@ -1124,7 +1372,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       for (let i = 0; i < activeOrdersToSync.length; i++) {
         if (!isSubscribed) break;
         const order = activeOrdersToSync[i];
-        
+
         // Marca como sincronizado para evitar execuções redundantes
         syncedOrdersRef.current.add(order.id);
         setBackgroundSyncCount(activeOrdersToSync.length - i);
@@ -1484,7 +1732,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       const recipient = userMap.get(c.userId);
       const originatingAffiliateId = orderAffiliateMap.get(c.orderId);
       const originatingAffiliate = originatingAffiliateId ? userMap.get(originatingAffiliateId) : null;
-      
+
       const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
       const releaseDate = new Date(c.releaseDate);
 
@@ -1495,12 +1743,12 @@ const AdminView: React.FC<AdminViewProps> = ({
       const matchesEnd = !end || releaseDate <= end;
 
       // Filtro por Afiliado/Gestor (Busca pelo nome do destinatário da comissão)
-      const matchesAffiliate = !commissionAffiliateSearch || 
+      const matchesAffiliate = !commissionAffiliateSearch ||
         (recipient?.name || '').toLowerCase().includes(affiliateSearch);
 
       // Filtro por Gestor (Comissões do próprio gestor + de todos os afiliados dele)
-      const matchesManager = commissionManagerFilter === 'ALL' || 
-        recipient?.id === commissionManagerFilter || 
+      const matchesManager = commissionManagerFilter === 'ALL' ||
+        recipient?.id === commissionManagerFilter ||
         recipient?.managerId === commissionManagerFilter;
 
       // Filtro por Mês (Release Date)
@@ -1812,7 +2060,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
     setIsBulkGeneratingLabels(false);
     setSelectedOrderIds(new Set());
-    
+
     if (successCount > 0) {
       setSuccessMessage(`${successCount} etiquetas geradas com sucesso!`);
       setTimeout(() => setSuccessMessage(null), 5000);
@@ -1835,6 +2083,20 @@ const AdminView: React.FC<AdminViewProps> = ({
       .reduce((acc, c) => acc + c.amount, 0);
   }, [filteredOrders, commissions]);
 
+  const { countPendingPayment, countPendingApproval } = useMemo(() => {
+    let pendingPayment = 0;
+    let pendingApproval = 0;
+    affiliateRequests.forEach(req => {
+      if (req.status === 'PENDING_PAYMENT') pendingPayment++;
+      else if (req.status === 'PENDING') pendingApproval++;
+    });
+    return { countPendingPayment: pendingPayment, countPendingApproval: pendingApproval };
+  }, [affiliateRequests]);
+
+  const filteredAffiliateRequests = useMemo(() => {
+    return affiliateRequests.filter(req => affiliateFilter === 'ALL' || req.status === affiliateFilter);
+  }, [affiliateRequests, affiliateFilter]);
+
   const filteredUsers = useMemo(() => {
     return users.filter(u => {
       const matchesSearch = (u.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -1845,7 +2107,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       const matchesCity = !userCityFilter || (u.address?.city || '').toLowerCase().includes(userCityFilter.toLowerCase());
       const matchesState = !userStateFilter || (u.address?.state || '').toUpperCase() === userStateFilter.toUpperCase();
       const matchesDeletion = !showDeletionRequests || !!u.deletedAt;
-      
+
       return matchesSearch && matchesRole && matchesManager && matchesCity && matchesState && matchesDeletion;
     }).sort((a, b) => {
       if (showDeletionRequests) return new Date(b.deletedAt!).getTime() - new Date(a.deletedAt!).getTime();
@@ -1898,6 +2160,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <SidebarItem id="config" label="Configurações" icon={<Settings size={18} />} />
             <SidebarItem id="design" label="Identidade Visual" icon={<Palette size={18} />} />
             <SidebarItem id="contracts" label="Contratos" icon={<ShieldCheck size={18} />} />
+            <SidebarItem id="home-comercial" label="Home Comercial V2" icon={<Layers size={18} />} />
             <div className="pt-4 mt-4 border-t border-indigo-500/30">
               <SidebarItem id="bling" label="Integração Bling" badge={blingQueue.filter(q => q.status === 'error').length} icon={<Database size={18} />} />
             </div>
@@ -1935,29 +2198,77 @@ const AdminView: React.FC<AdminViewProps> = ({
                 <p className="text-sm text-slate-500 font-medium">Analise os perfis enviados pelos gestores de rede antes de liberar o acesso.</p>
               </div>
 
+              {/* Cards de KPI Filtráveis */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                {/* Card 1: Aguardando Pagamento */}
+                <div 
+                  onClick={() => setAffiliateFilter(prev => prev === 'PENDING_PAYMENT' ? 'ALL' : 'PENDING_PAYMENT')}
+                  className={`cursor-pointer p-6 rounded-[2rem] border shadow-sm flex items-center gap-4 group transition-all duration-300 ${
+                    affiliateFilter === 'PENDING_PAYMENT'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900 shadow-md ring-2 ring-amber-300/30'
+                      : 'bg-white border-slate-100 hover:border-amber-200 hover:bg-amber-50/5'
+                  }`}
+                >
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${
+                    affiliateFilter === 'PENDING_PAYMENT' ? 'bg-amber-100 text-amber-700' : 'bg-amber-50 text-amber-600'
+                  }`}>
+                    <Clock size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1.5 truncate">Aguardando Pagamento</p>
+                    <p className="text-2xl font-black tracking-tighter leading-none">{countPendingPayment}</p>
+                  </div>
+                </div>
+
+                {/* Card 2: Aguardando Aprovação */}
+                <div 
+                  onClick={() => setAffiliateFilter(prev => prev === 'PENDING' ? 'ALL' : 'PENDING')}
+                  className={`cursor-pointer p-6 rounded-[2rem] border shadow-sm flex items-center gap-4 group transition-all duration-300 ${
+                    affiliateFilter === 'PENDING'
+                      ? 'bg-indigo-50 border-indigo-300 text-indigo-900 shadow-md ring-2 ring-indigo-300/30'
+                      : 'bg-white border-slate-100 hover:border-indigo-100 hover:bg-indigo-50/5'
+                  }`}
+                >
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${
+                    affiliateFilter === 'PENDING' ? 'bg-indigo-100 text-indigo-700' : 'bg-indigo-50 text-indigo-600'
+                  }`}>
+                    <CheckCircle size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1.5 truncate">Aguardando Aprovação</p>
+                    <p className="text-2xl font-black tracking-tighter leading-none">{countPendingApproval}</p>
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-6">
-                {affiliateRequests.length === 0 ? (
+                {filteredAffiliateRequests.length === 0 ? (
                   <div className="bg-white py-24 rounded-[2.5rem] border border-slate-200 border-dashed text-center">
                     <UserPlus className="mx-auto text-slate-200 mb-4" size={48} />
-                    <p className="text-sm font-black text-slate-400 uppercase tracking-widest">Nenhuma solicitação pendente no momento.</p>
+                    <p className="text-sm font-black text-slate-400 uppercase tracking-widest">
+                      {affiliateFilter === 'ALL' 
+                        ? 'Nenhuma solicitação pendente no momento.'
+                        : affiliateFilter === 'PENDING_PAYMENT'
+                          ? 'Nenhuma solicitação aguardando pagamento.'
+                          : 'Nenhuma solicitação aguardando aprovação.'
+                      }
+                    </p>
                   </div>
                 ) : (
-                  affiliateRequests.map(req => {
+                  filteredAffiliateRequests.map(req => {
                     const manager = users.find(u => u.id === req.managerId);
                     const isPendingPayment = req.status === 'PENDING_PAYMENT';
                     return (
-                      <div key={req.id} className={`bg-white rounded-[2rem] border-2 p-8 shadow-sm transition-all group relative overflow-hidden ${
-                        isPendingPayment 
-                          ? 'border-amber-200 hover:border-amber-300 bg-amber-50/5' 
+                      <div key={req.id} className={`bg-white rounded-[2rem] border-2 p-8 shadow-sm transition-all group relative overflow-hidden ${isPendingPayment
+                          ? 'border-amber-200 hover:border-amber-300 bg-amber-50/5'
                           : 'border-slate-200 hover:border-indigo-100'
-                      }`}>
+                        }`}>
                         {/* Status Badge */}
                         <div className="absolute top-0 right-0">
-                          <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${
-                            isPendingPayment 
-                              ? 'bg-amber-100 text-amber-700' 
+                          <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${isPendingPayment
+                              ? 'bg-amber-100 text-amber-700'
                               : 'bg-emerald-100 text-emerald-700'
-                          }`}>
+                            }`}>
                             {isPendingPayment ? 'Aguardando Pagamento' : 'Aguardando Aprovação'}
                           </span>
                         </div>
@@ -2002,14 +2313,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </div>
                           </div>
                           <div className="lg:w-64 flex flex-col justify-center gap-3">
-                            <button 
-                              onClick={() => !isPendingPayment && onApproveAffiliate(req.id)} 
+                            <button
+                              onClick={() => !isPendingPayment && onApproveAffiliate(req.id)}
                               disabled={isPendingPayment}
-                              className={`w-full py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl flex items-center justify-center gap-2 transition-all ${
-                                isPendingPayment 
-                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none' 
+                              className={`w-full py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl flex items-center justify-center gap-2 transition-all ${isPendingPayment
+                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none'
                                   : 'bg-[#002b5c] text-white hover:brightness-125'
-                              }`}
+                                }`}
                               title={isPendingPayment ? 'Aprovação bloqueada: candidato ainda não realizou o pagamento do Kit' : 'Aprovar novo parceiro de rede'}
                             >
                               <CheckCircle size={16} /> {isPendingPayment ? 'Aprovação Bloqueada' : 'Aprovar Acesso'}
@@ -2128,8 +2438,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <div className="space-y-1.5">
                     <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Mês</label>
                     <div className="relative">
-                       <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
-                       <input type="month" value={orderMonthFilter} onChange={e => setOrderMonthFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-100 pl-10 pr-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                      <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
+                      <input type="month" value={orderMonthFilter} onChange={e => setOrderMonthFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-100 pl-10 pr-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                     </div>
                   </div>
                 </div>
@@ -2288,7 +2598,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   );
                                 })()}
                               </td>
-                               <td className="px-8 py-5 text-right whitespace-nowrap">
+                              <td className="px-8 py-5 text-right whitespace-nowrap">
                                 <div className="space-y-0.5">
                                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Sub: R$ {formatCurrency(o.total - (o.shippingCost || 0))}</p>
                                   <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter">Frete: R$ {formatCurrency(o.shippingCost || 0)}</p>
@@ -2323,22 +2633,21 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       const newStatus = e.target.value as OrderStatus;
                                       const statusText =
                                         newStatus === OrderStatus.PENDING ? 'Aguardando Pagamento' :
-                                        newStatus === OrderStatus.APPROVED ? 'Pagamento Aprovado' :
-                                        newStatus === OrderStatus.IN_TRANSIT ? 'Postado / Em Trânsito' :
-                                        newStatus === OrderStatus.DELIVERED ? 'Entregue' :
-                                        newStatus === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado';
+                                          newStatus === OrderStatus.APPROVED ? 'Pagamento Aprovado' :
+                                            newStatus === OrderStatus.IN_TRANSIT ? 'Postado / Em Trânsito' :
+                                              newStatus === OrderStatus.DELIVERED ? 'Entregue' :
+                                                newStatus === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado';
                                       if (confirm(`Deseja alterar o status do pedido #${o.id.slice(-6).toUpperCase()} para "${statusText}"?`)) {
                                         onUpdateOrderStatus(o.id, newStatus);
                                       }
                                     }}
-                                    className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border-0 cursor-pointer focus:ring-2 focus:ring-indigo-500/20 outline-none appearance-none text-center ${
-                                      (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
-                                      o.status === OrderStatus.APPROVED ? 'bg-blue-50 text-blue-700' :
-                                      o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                      o.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
-                                      o.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
-                                      'bg-red-50 text-red-700'
-                                    }`}
+                                    className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border-0 cursor-pointer focus:ring-2 focus:ring-indigo-500/20 outline-none appearance-none text-center ${(o.status === OrderStatus.APPROVED && !o.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
+                                        o.status === OrderStatus.APPROVED ? 'bg-blue-50 text-blue-700' :
+                                          o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                            o.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
+                                              o.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
+                                                'bg-red-50 text-red-700'
+                                      }`}
                                     style={{ textAlignLast: 'center' }}
                                   >
                                     <option value={OrderStatus.PENDING} className="bg-white text-orange-700 font-bold">Aguardando Pagamento</option>
@@ -2375,43 +2684,42 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <td className="px-8 py-5 text-right" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex justify-end gap-2">
                                   {/* Print button — expanded and green when label url exists */}
-                                   {(o.shippingLabelUrl || o.labelId) && (
-                                     <a
-                                       href={o.shippingLabelUrl || '#'}
-                                       target="_blank"
-                                       rel="noopener noreferrer"
-                                       className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm flex items-center justify-center gap-2 px-4"
-                                       title="Imprimir Etiqueta (Já Gerada)"
-                                       onClick={(e) => {
-                                         if (!o.shippingLabelUrl) {
-                                           e.preventDefault();
-                                           handleSyncTracking(o);
-                                         }
-                                       }}
-                                     >
-                                       <Printer size={18} />
-                                       <span className="text-[10px] font-black uppercase tracking-tighter">Gerada</span>
-                                     </a>
-                                   )}
-                                   {/* Generate button — per-order loading state prevents duplicate clicks */}
-                                   {!o.shippingLabelUrl && !o.labelId && o.status === OrderStatus.APPROVED && (
-                                     <button
-                                       onClick={() => handleGenerateLabel(o.id)}
-                                       disabled={generatingLabelOrderId !== null}
-                                       className={`p-2.5 rounded-xl transition-all shadow-sm flex items-center justify-center ${
-                                         generatingLabelOrderId === o.id
-                                           ? 'bg-indigo-600 text-white cursor-not-allowed opacity-80'
-                                           : generatingLabelOrderId !== null
-                                           ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                           : 'bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white'
-                                       }`}
-                                       title={generatingLabelOrderId === o.id ? 'Gerando etiqueta...' : 'Gerar Etiqueta'}
-                                     >
-                                       {generatingLabelOrderId === o.id
-                                         ? <RefreshCw size={18} className="animate-spin" />
-                                         : <Receipt size={18} />}
-                                     </button>
-                                   )}
+                                  {(o.shippingLabelUrl || o.labelId) && (
+                                    <a
+                                      href={o.shippingLabelUrl || '#'}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all shadow-sm flex items-center justify-center gap-2 px-4"
+                                      title="Imprimir Etiqueta (Já Gerada)"
+                                      onClick={(e) => {
+                                        if (!o.shippingLabelUrl) {
+                                          e.preventDefault();
+                                          handleSyncTracking(o);
+                                        }
+                                      }}
+                                    >
+                                      <Printer size={18} />
+                                      <span className="text-[10px] font-black uppercase tracking-tighter">Gerada</span>
+                                    </a>
+                                  )}
+                                  {/* Generate button — per-order loading state prevents duplicate clicks */}
+                                  {!o.shippingLabelUrl && !o.labelId && o.status === OrderStatus.APPROVED && (
+                                    <button
+                                      onClick={() => handleGenerateLabel(o.id)}
+                                      disabled={generatingLabelOrderId !== null}
+                                      className={`p-2.5 rounded-xl transition-all shadow-sm flex items-center justify-center ${generatingLabelOrderId === o.id
+                                          ? 'bg-indigo-600 text-white cursor-not-allowed opacity-80'
+                                          : generatingLabelOrderId !== null
+                                            ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                            : 'bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white'
+                                        }`}
+                                      title={generatingLabelOrderId === o.id ? 'Gerando etiqueta...' : 'Gerar Etiqueta'}
+                                    >
+                                      {generatingLabelOrderId === o.id
+                                        ? <RefreshCw size={18} className="animate-spin" />
+                                        : <Receipt size={18} />}
+                                    </button>
+                                  )}
                                   <button
                                     onClick={() => setSelectedOrderForView(o)}
                                     className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-slate-100 rounded-xl transition-all"
@@ -2504,11 +2812,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   <button
                                     disabled={isGeneratingLabel || !!(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) || selectedOrderForView.status !== OrderStatus.APPROVED}
                                     onClick={() => handleGenerateLabel(selectedOrderForView.id)}
-                                    className={`w-full py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center justify-center gap-3 shadow-sm ${
-                                      (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) 
-                                        ? "bg-emerald-50 text-emerald-600 border-emerald-100 cursor-not-allowed" 
+                                    className={`w-full py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center justify-center gap-3 shadow-sm ${(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId)
+                                        ? "bg-emerald-50 text-emerald-600 border-emerald-100 cursor-not-allowed"
                                         : "bg-white border-2 border-indigo-100 text-indigo-600 hover:bg-indigo-50"
-                                    }`}
+                                      }`}
                                   >
                                     {isGeneratingLabel ? <Clock className="animate-spin" size={16} /> : (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) ? <Check size={16} strokeWidth={3} /> : <Receipt size={16} />}
                                     {isGeneratingLabel ? "Processando API..." : (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) ? "Etiqueta já Emitida" : "Gerar Etiqueta Super Frete"}
@@ -2527,10 +2834,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                                           ) : (
                                             <span className="text-xs text-slate-400 font-bold uppercase tracking-widest">Aguardando emissão</span>
                                           )}
-                                          
-                                          {selectedOrderForView.trackingCode && getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier) && (
-                                            <a 
-                                              href={getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier)!}
+
+                                          {selectedOrderForView.trackingCode && getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier, selectedOrderForView.shippingServiceId) && (
+                                            <a
+                                              href={getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier, selectedOrderForView.shippingServiceId)!}
                                               target="_blank"
                                               rel="noopener noreferrer"
                                               className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-[#5c56e9] hover:text-[#5c56e9]/80 bg-indigo-50 px-2.5 py-1 rounded-lg transition-all ml-1"
@@ -2557,29 +2864,27 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     getDisplayTrackingHistory(selectedOrderForView).map((event, idx) => {
                                       const isDelivered = event.status.toLowerCase().includes('entregue') || event.status.toLowerCase() === 'delivered';
                                       const isCancelled = event.status.toLowerCase().includes('cancelado') || event.status.toLowerCase().includes('cancelada') || event.status.toLowerCase() === 'cancelled' || event.status.toLowerCase() === 'canceled';
-                                      
+
                                       return (
                                         <div key={idx} className="flex gap-4 relative">
                                           {idx < getDisplayTrackingHistory(selectedOrderForView).length - 1 && <div className="absolute left-1.5 top-5 w-px h-full bg-indigo-50" />}
-                                          <div className={`w-3 h-3 rounded-full mt-1 shrink-0 ${
-                                            idx === 0 
-                                              ? isDelivered 
-                                                ? 'bg-emerald-500 shadow-sm shadow-emerald-100' 
-                                                : isCancelled 
+                                          <div className={`w-3 h-3 rounded-full mt-1 shrink-0 ${idx === 0
+                                              ? isDelivered
+                                                ? 'bg-emerald-500 shadow-sm shadow-emerald-100'
+                                                : isCancelled
                                                   ? 'bg-rose-500 shadow-sm shadow-rose-100'
-                                                  : 'bg-indigo-600 shadow-sm shadow-indigo-100' 
+                                                  : 'bg-indigo-600 shadow-sm shadow-indigo-100'
                                               : 'bg-indigo-200'
-                                          }`} />
+                                            }`} />
                                           <div className="space-y-1">
-                                            <p className={`text-[10px] font-black uppercase leading-none ${
-                                              idx === 0 
-                                                ? isDelivered 
-                                                  ? 'text-emerald-600' 
-                                                  : isCancelled 
+                                            <p className={`text-[10px] font-black uppercase leading-none ${idx === 0
+                                                ? isDelivered
+                                                  ? 'text-emerald-600'
+                                                  : isCancelled
                                                     ? 'text-rose-600'
-                                                    : 'text-indigo-600' 
+                                                    : 'text-indigo-600'
                                                 : 'text-indigo-300'
-                                            }`}>{event.status}</p>
+                                              }`}>{event.status}</p>
                                             <p className="text-xs font-bold text-slate-700 leading-tight">{event.description}</p>
                                             <p className="text-[9px] text-slate-400 font-medium">{event.date} • {event.location}</p>
                                           </div>
@@ -2625,7 +2930,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             {(() => {
                               const manager = users.find(u => u.id === selectedOrderForView.managerId);
                               const affiliate = users.find(u => u.id === selectedOrderForView.affiliateId);
-                              
+
                               return (
                                 <div className="space-y-4">
                                   <div className="grid grid-cols-2 gap-4">
@@ -2677,8 +2982,8 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                               if (!customerCpf) {
                                 const reqId = selectedOrderForView.paymentData?.affiliate_request_id;
-                                const req = affiliateRequests?.find(r => 
-                                  (reqId && r.id === reqId) || 
+                                const req = affiliateRequests?.find(r =>
+                                  (reqId && r.id === reqId) ||
                                   (selectedOrderForView.customerEmail && (r.data as any)?.email?.toLowerCase() === selectedOrderForView.customerEmail.toLowerCase())
                                 );
                                 if (req && (req.data as any)?.cpf) {
@@ -2753,23 +3058,22 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <div className="flex flex-col gap-3">
                               <div className="flex items-center justify-between mb-2">
                                 <span className="text-[10px] font-bold text-slate-400 uppercase">Status Atual:</span>
-                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                                  (selectedOrderForView.status === OrderStatus.APPROVED && !selectedOrderForView.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
-                                  (selectedOrderForView.status === OrderStatus.APPROVED || selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
-                                  selectedOrderForView.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                  selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
-                                  selectedOrderForView.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
-                                  'bg-red-50 text-red-700'
-                                }`}>
+                                <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${(selectedOrderForView.status === OrderStatus.APPROVED && !selectedOrderForView.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
+                                    (selectedOrderForView.status === OrderStatus.APPROVED || selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
+                                      selectedOrderForView.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                        selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
+                                          selectedOrderForView.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
+                                            'bg-red-50 text-red-700'
+                                  }`}>
                                   {selectedOrderForView.status === OrderStatus.APPROVED ? (
                                     (now - new Date(selectedOrderForView.createdAt).getTime()) / 1000 < 15 ? 'Pagamento em processamento' :
-                                    (selectedOrderForView.shippingLabelUrl ? 'Preparando Envio' : 'Pagamento Aprovado')
+                                      (selectedOrderForView.shippingLabelUrl ? 'Preparando Envio' : 'Pagamento Aprovado')
                                   ) :
-                                   selectedOrderForView.status === OrderStatus.PENDING ? (selectedOrderForView.paymentStatus === 'approved' || selectedOrderForView.paymentStatus === 'in_process' || selectedOrderForView.paymentStatus === 'processing' || selectedOrderForView.paymentStatus === 'pending' ? 'Pagamento em processamento' : 'Aguardando Pagamento') :
-                                   (selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'Preparando Envio' :
-                                   selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'Postado' :
-                                   selectedOrderForView.status === OrderStatus.DELIVERED ? 'Entregue' :
-                                   selectedOrderForView.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
+                                    selectedOrderForView.status === OrderStatus.PENDING ? (selectedOrderForView.paymentStatus === 'approved' || selectedOrderForView.paymentStatus === 'in_process' || selectedOrderForView.paymentStatus === 'processing' || selectedOrderForView.paymentStatus === 'pending' ? 'Pagamento em processamento' : 'Aguardando Pagamento') :
+                                      (selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'Preparando Envio' :
+                                        selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'Postado' :
+                                          selectedOrderForView.status === OrderStatus.DELIVERED ? 'Entregue' :
+                                            selectedOrderForView.status === OrderStatus.CANCELLED ? 'Cancelado' : 'Estornado'}
                                 </span>
                               </div>
                               <div className="grid grid-cols-1 gap-2">
@@ -3410,8 +3714,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <div className="space-y-3">
                     <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Mês de Liberação</label>
                     <div className="relative">
-                       <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                       <input
+                      <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                      <input
                         type="month"
                         value={commissionMonthFilter}
                         onChange={e => setCommissionMonthFilter(e.target.value)}
@@ -3425,12 +3729,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <div className="flex-1 space-y-3">
                     <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Liberação De / Até</label>
                     <div className="flex items-center gap-3">
-                       <input type="date" value={dateFilterStart} onChange={e => setDateFilterStart(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
-                       <span className="text-slate-300 font-black h-px w-4 bg-slate-200"></span>
-                       <input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                      <input type="date" value={dateFilterStart} onChange={e => setDateFilterStart(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                      <span className="text-slate-300 font-black h-px w-4 bg-slate-200"></span>
+                      <input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-6 py-3.5 rounded-2xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                     </div>
                   </div>
-                  
+
                   <div className="flex items-center gap-3 mb-0.5">
                     {(dateFilterStart || dateFilterEnd || commissionAffiliateSearch || commissionManagerFilter !== 'ALL' || commissionMonthFilter) && (
                       <button
@@ -3458,7 +3762,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
                       const today = new Date();
-                      
+
                       const userMap = new Map<string, any>();
                       filteredCommissions.forEach(comm => {
                         if (!userMap.has(comm.userId)) {
@@ -3473,11 +3777,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const totalSales = uniqueOrderIds.reduce((acc, id) => {
                           const order = orders.find(o => o.id === id);
                           if (order && [
-                            OrderStatus.APPROVED, 
-                            OrderStatus.LABEL_GENERATED, 
-                            OrderStatus.PRINT_LABEL, 
-                            OrderStatus.IN_TRANSIT, 
-                            OrderStatus.DELIVERED, 
+                            OrderStatus.APPROVED,
+                            OrderStatus.LABEL_GENERATED,
+                            OrderStatus.PRINT_LABEL,
+                            OrderStatus.IN_TRANSIT,
+                            OrderStatus.DELIVERED,
                             'SHIPPED'
                           ].includes(order.status as any)) {
                             return acc + (order.total - (order.shippingCost || 0));
@@ -3486,7 +3790,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         }, 0);
 
                         const pendingComms = userStats.myCommissions.filter((c: any) => c.status === 'PENDING');
-                        
+
                         const actualPending = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).reduce((acc: number, c: any) => acc + c.amount, 0);
 
                         const rawAvailable = pendingComms.filter((c: any) => new Date(c.releaseDate) <= today).reduce((acc: number, c: any) => acc + c.amount, 0);
@@ -3522,34 +3826,34 @@ const AdminView: React.FC<AdminViewProps> = ({
                           )}
                           {paginated.map(data => (
                             <tr key={data.id} className="hover:bg-slate-50 transition-colors group">
-                                <td className="px-8 py-6">
-                                  <div className="flex items-center gap-4">
-                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${data.usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>
-                                      {data.usr?.role === UserRole.MANAGER ? 'G' : 'A'}
-                                    </div>
-                                    <div>
-                                      <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{data.usr?.name || 'Parceiro'}</p>
-                                      <p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{data.usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p>
-                                    </div>
+                              <td className="px-8 py-6">
+                                <div className="flex items-center gap-4">
+                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${data.usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>
+                                    {data.usr?.role === UserRole.MANAGER ? 'G' : 'A'}
                                   </div>
-                                </td>
-                                <td className="px-8 py-6"><p className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(data.totalSales)}</p></td>
-                                <td className="px-8 py-6">
-                                  <p className="text-xl font-black text-orange-500 tracking-tighter italic">R$ {formatCurrency(data.actualPending)}</p>
-                                </td>
-                                <td className="px-8 py-6">
-                                  <p className="text-xl font-black text-emerald-600 tracking-tighter italic">R$ {formatCurrency(data.availableBalance)}</p>
-                                </td>
-                                <td className="px-8 py-6">
-                                  {data.nextReleaseDate ? (
-                                    <div className="flex items-center gap-2">
-                                      <Calendar size={14} className="text-slate-300" />
-                                      <p className="text-xs font-black tracking-tight text-slate-500">{data.nextReleaseDate.toLocaleDateString('pt-BR')}</p>
-                                    </div>
-                                  ) : (
-                                    <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest">Sem lançamentos</p>
-                                  )}
-                                </td>
+                                  <div>
+                                    <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{data.usr?.name || 'Parceiro'}</p>
+                                    <p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{data.usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-8 py-6"><p className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(data.totalSales)}</p></td>
+                              <td className="px-8 py-6">
+                                <p className="text-xl font-black text-orange-500 tracking-tighter italic">R$ {formatCurrency(data.actualPending)}</p>
+                              </td>
+                              <td className="px-8 py-6">
+                                <p className="text-xl font-black text-emerald-600 tracking-tighter italic">R$ {formatCurrency(data.availableBalance)}</p>
+                              </td>
+                              <td className="px-8 py-6">
+                                {data.nextReleaseDate ? (
+                                  <div className="flex items-center gap-2">
+                                    <Calendar size={14} className="text-slate-300" />
+                                    <p className="text-xs font-black tracking-tight text-slate-500">{data.nextReleaseDate.toLocaleDateString('pt-BR')}</p>
+                                  </div>
+                                ) : (
+                                  <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest">Sem lançamentos</p>
+                                )}
+                              </td>
                             </tr>
                           ))}
                           {totalPages > 1 && (
@@ -3825,9 +4129,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <div className="col-span-1 flex items-center pt-6">
                       <label className="flex items-center gap-3 cursor-pointer group">
                         <div className="relative">
-                          <input 
-                            type="checkbox" 
-                            className="sr-only peer" 
+                          <input
+                            type="checkbox"
+                            className="sr-only peer"
                             checked={newCategoryIsEnabled}
                             onChange={e => setNewCategoryIsEnabled(e.target.checked)}
                           />
@@ -3839,9 +4143,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <div className="col-span-1 flex items-center pt-6">
                       <label className="flex items-center gap-3 cursor-pointer group">
                         <div className="relative">
-                          <input 
-                            type="checkbox" 
-                            className="sr-only peer" 
+                          <input
+                            type="checkbox"
+                            className="sr-only peer"
                             checked={newCategoryIsFeatured}
                             onChange={e => setNewCategoryIsFeatured(e.target.checked)}
                           />
@@ -4359,10 +4663,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </td>
                               <td className="px-8 py-6 font-black text-slate-900 text-xs">R$ {formatCurrency(req.amount)}</td>
                               <td className="px-8 py-6 text-right">
-                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                                  req.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-600' :
-                                  req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
-                                }`}>
+                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-600' :
+                                    req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
+                                  }`}>
                                   {req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
                                 </span>
                               </td>
@@ -4385,8 +4688,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden p-10 space-y-8 animate-in zoom-in-95 duration-300">
                       <div className="flex items-center justify-between border-b border-slate-50 pb-6">
                         <h3 className="text-xl font-black text-[#002b5c] italic">Solicitar Saque Plataforma</h3>
-                        <button 
-                          onClick={() => setShowPlatformWithdrawModal(false)} 
+                        <button
+                          onClick={() => setShowPlatformWithdrawModal(false)}
                           className="text-slate-400 hover:text-red-500 transition-colors"
                         >
                           <X size={24} />
@@ -4619,9 +4922,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </td>
                             <td className="px-8 py-5">
                               {req.invoiceUrl && req.invoiceUrl !== '' ? (
-                                <a 
-                                  href={req.invoiceUrl} 
-                                  target="_blank" 
+                                <a
+                                  href={req.invoiceUrl}
+                                  target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-blue-100 transition-all border border-blue-100"
                                 >
@@ -5291,9 +5594,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <input
                             type="number"
                             value={tempBling.paymentMapping?.pixId || ''}
-                            onChange={(e) => setTempBling({ 
-                              ...tempBling, 
-                              paymentMapping: { ...tempBling.paymentMapping, pixId: parseInt(e.target.value) || undefined } 
+                            onChange={(e) => setTempBling({
+                              ...tempBling,
+                              paymentMapping: { ...tempBling.paymentMapping, pixId: parseInt(e.target.value) || undefined }
                             })}
                             placeholder="Ex: 123456"
                             className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
@@ -5304,9 +5607,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <input
                             type="number"
                             value={tempBling.paymentMapping?.cardId || ''}
-                            onChange={(e) => setTempBling({ 
-                              ...tempBling, 
-                              paymentMapping: { ...tempBling.paymentMapping, cardId: parseInt(e.target.value) || undefined } 
+                            onChange={(e) => setTempBling({
+                              ...tempBling,
+                              paymentMapping: { ...tempBling.paymentMapping, cardId: parseInt(e.target.value) || undefined }
                             })}
                             placeholder="Ex: 123457"
                             className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
@@ -5317,9 +5620,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <input
                             type="number"
                             value={tempBling.paymentMapping?.boletoId || ''}
-                            onChange={(e) => setTempBling({ 
-                              ...tempBling, 
-                              paymentMapping: { ...tempBling.paymentMapping, boletoId: parseInt(e.target.value) || undefined } 
+                            onChange={(e) => setTempBling({
+                              ...tempBling,
+                              paymentMapping: { ...tempBling.paymentMapping, boletoId: parseInt(e.target.value) || undefined }
                             })}
                             placeholder="Ex: 123458"
                             className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
@@ -5516,14 +5819,12 @@ const AdminView: React.FC<AdminViewProps> = ({
 
               <div className="grid grid-cols-1 gap-6">
                 {contracts.map((c) => (
-                  <div key={c.id} className={`bg-white p-8 rounded-[2.5rem] border ${
-                    c.is_active
+                  <div key={c.id} className={`bg-white p-8 rounded-[2.5rem] border ${c.is_active
                       ? 'border-blue-200 ring-2 ring-blue-50'
                       : 'border-amber-200 ring-2 ring-amber-50/50'
-                  } shadow-sm flex flex-col md:flex-row gap-6 items-start transition-all hover:border-slate-200`}>
-                    <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${
-                      c.is_active ? 'bg-blue-600 text-white' : 'bg-amber-100 text-amber-500'
-                    }`}>
+                    } shadow-sm flex flex-col md:flex-row gap-6 items-start transition-all hover:border-slate-200`}>
+                    <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${c.is_active ? 'bg-blue-600 text-white' : 'bg-amber-100 text-amber-500'
+                      }`}>
                       {c.is_active ? <CheckCircle size={24} /> : <FileText size={24} />}
                     </div>
                     <div className="flex-1 space-y-4">
@@ -5579,6 +5880,983 @@ const AdminView: React.FC<AdminViewProps> = ({
               </div>
             </div>
           )}
+          {activeTab === 'home-comercial' && (
+            <div className="space-y-8 animate-in fade-in duration-300">
+              <div className="flex justify-between items-center bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-2xl font-black text-slate-900 italic tracking-tight">CMS Home Comercial</h3>
+                  <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mt-1">Gerencie banners, linhas de produtos, vídeos, ambientes e afiliados</p>
+                </div>
+                <div className="flex gap-3">
+                  <input
+                    value={newVersionName}
+                    onChange={e => setNewVersionName(e.target.value)}
+                    placeholder="Nome da Nova Versão (ex: Lançamento Outono)"
+                    className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold w-64 bg-slate-50 focus:bg-white"
+                  />
+                  <button
+                    onClick={handleSaveHomeVersion}
+                    className="px-6 py-3 bg-[#002b5c] text-white rounded-xl font-black uppercase text-[10px] tracking-widest hover:brightness-110 flex items-center gap-2 shadow-xl shadow-blue-100"
+                  >
+                    <Save size={16} /> Salvar Nova Versão
+                  </button>
+                </div>
+              </div>
+
+              {isLoadingHome ? (
+                <div className="bg-white p-20 rounded-[2.5rem] border border-slate-100 text-center text-slate-400 font-bold uppercase tracking-widest">
+                  Carregando Configurações...
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+                  {/* Menu lateral de sub-abas da Home */}
+                  <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-2 h-fit">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-4 ml-2">SEÇÕES DA PÁGINA</p>
+                    {['banners', 'sobre', 'linhas', 'videos', 'ambientes', 'beneficios', 'afiliados', 'versoes'].map(tab => (
+                      <button
+                        key={tab}
+                        onClick={() => setActiveHomeSubTab(tab)}
+                        className={`w-full text-left px-5 py-3 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${
+                          activeHomeSubTab === tab
+                            ? 'bg-indigo-50 text-indigo-600'
+                            : 'text-slate-500 hover:bg-slate-50'
+                        }`}
+                      >
+                        {tab === 'banners' && '1. Hero & Banners'}
+                        {tab === 'sobre' && '2. O que é Onbio'}
+                        {tab === 'linhas' && '3. Linhas de Produtos'}
+                        {tab === 'videos' && '4. Vídeo Publicitário'}
+                        {tab === 'ambientes' && '5. Ambientes de Uso'}
+                        {tab === 'beneficios' && '6. Benefícios rápidos'}
+                        {tab === 'afiliados' && '7. Programa Afiliados'}
+                        {tab === 'versoes' && '8. Histórico de Versões'}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Formulários dinâmicos baseados na aba ativa */}
+                  <div className="lg:col-span-3 bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-8">
+                    {/* SUB-TAB: BANNERS */}
+                    {activeHomeSubTab === 'banners' && (
+                      <div className="space-y-6">
+                        <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+                          <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider">Banners Cadastrados</h4>
+                          <button
+                            onClick={() => {
+                              const newBanners = [...(homeConfig?.hero?.banners || [])];
+                              newBanners.push({
+                                id: String(Date.now()),
+                                title: 'Título Novo Banner',
+                                subtitle: 'Subtítulo do Banner',
+                                description: 'Breve descrição de demonstração do novo banner comercial.',
+                                imageUrl: 'https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=1600',
+                                buttonText: 'COMPRAR AGORA',
+                                buttonLink: '#produtos',
+                                isActive: true
+                              });
+                              setHomeConfig({
+                                ...homeConfig,
+                                hero: { ...homeConfig.hero, banners: newBanners }
+                              });
+                            }}
+                            className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-100 flex items-center gap-1.5"
+                          >
+                            <Plus size={14} /> Adicionar Banner
+                          </button>
+                        </div>
+
+                        <div className="space-y-6">
+                          {homeConfig?.hero?.banners.map((banner: any, index: number) => (
+                            <div key={banner.id} className="bg-slate-50 p-6 rounded-2xl border border-slate-200 space-y-4 relative">
+                              <div className="absolute top-4 right-4 flex gap-2">
+                                <button
+                                  onClick={() => {
+                                    const newBanners = [...homeConfig.hero.banners];
+                                    if (index > 0) {
+                                      const temp = newBanners[index];
+                                      newBanners[index] = newBanners[index - 1];
+                                      newBanners[index - 1] = temp;
+                                      setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                    }
+                                  }}
+                                  disabled={index === 0}
+                                  className="p-1.5 text-slate-400 hover:text-slate-800 disabled:opacity-30"
+                                >
+                                  ▲
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const newBanners = [...homeConfig.hero.banners];
+                                    if (index < newBanners.length - 1) {
+                                      const temp = newBanners[index];
+                                      newBanners[index] = newBanners[index + 1];
+                                      newBanners[index + 1] = temp;
+                                      setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                    }
+                                  }}
+                                  disabled={index === homeConfig.hero.banners.length - 1}
+                                  className="p-1.5 text-slate-400 hover:text-slate-800 disabled:opacity-30"
+                                >
+                                  ▼
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    if (confirm('Deseja excluir este banner?')) {
+                                      const newBanners = homeConfig.hero.banners.filter((b: any) => b.id !== banner.id);
+                                      setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                    }
+                                  }}
+                                  className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Link de Destino (Ao clicar no banner)</label>
+                                  <input
+                                    value={banner.buttonLink}
+                                    onChange={e => {
+                                      const newBanners = [...homeConfig.hero.banners];
+                                      newBanners[index].buttonLink = e.target.value;
+                                      setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                    placeholder="Ex: #produtos ou URL externa"
+                                  />
+                                </div>
+                                <div className="space-y-2">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Status</label>
+                                  <select
+                                    value={banner.isActive ? 'true' : 'false'}
+                                    onChange={e => {
+                                      const newBanners = [...homeConfig.hero.banners];
+                                      newBanners[index].isActive = e.target.value === 'true';
+                                      setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  >
+                                    <option value="true">Ativo</option>
+                                    <option value="false">Inativo</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem de Fundo do Banner (Recomendado WebP 2000x800px)</label>
+                                <div className="flex gap-4 items-center">
+                                  <img src={banner.imageUrl} className="w-24 h-12 object-cover rounded border border-slate-200" />
+                                  <input
+                                    type="text"
+                                    value={banner.imageUrl}
+                                    onChange={e => {
+                                      const newBanners = [...homeConfig.hero.banners];
+                                      newBanners[index].imageUrl = e.target.value;
+                                      setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                    }}
+                                    className="flex-1 bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                    placeholder="URL da Imagem"
+                                  />
+                                  <div className="relative">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={e => handleHomeMediaUpload(e, 'hero', (url) => {
+                                        const newBanners = [...homeConfig.hero.banners];
+                                        newBanners[index].imageUrl = url;
+                                        setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                      })}
+                                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                                    />
+                                    <button className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                      <Upload size={14} /> Upload
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="pt-6 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleSaveHomeSection('Hero & Banners')}
+                            className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
+                          >
+                            <Save size={14} /> Salvar Seção: Hero & Banners
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: SOBRE / O QUE É ONBIO */}
+                    {activeHomeSubTab === 'sobre' && (
+                      <div className="space-y-6">
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Apresentação: O que é Onbio</h4>
+                        
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Link de Destino (Ao clicar na imagem)</label>
+                          <input
+                            value={homeConfig?.about?.linkUrl || ''}
+                            onChange={e => setHomeConfig({
+                              ...homeConfig,
+                              about: { ...homeConfig.about, linkUrl: e.target.value }
+                            })}
+                            className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            placeholder="Ex: #produtos, #pre-cadastro, ou URL externa"
+                          />
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem de Destaque (Recomendado WebP 1200x800px ou Banner Proporcional)</label>
+                          <div className="flex gap-4 items-center">
+                            {homeConfig?.about?.imageUrl && (
+                              <img src={homeConfig.about.imageUrl} className="w-24 h-16 object-cover rounded border" />
+                            )}
+                            <input
+                              type="text"
+                              value={homeConfig?.about?.imageUrl || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                about: { ...homeConfig.about, imageUrl: e.target.value }
+                              })}
+                              className="flex-1 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={e => handleHomeMediaUpload(e, 'about', (url) => {
+                                  setHomeConfig({
+                                    ...homeConfig,
+                                    about: { ...homeConfig.about, imageUrl: url }
+                                  });
+                                })}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-6 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleSaveHomeSection('O que é Onbio')}
+                            className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
+                          >
+                            <Save size={14} /> Salvar Seção: O que é Onbio
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: LINHAS DE PRODUTOS */}
+                    {activeHomeSubTab === 'linhas' && (
+                      <div className="space-y-6">
+                        <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+                          <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider">Linhas de Produtos em Destaque</h4>
+                          <button
+                            onClick={() => {
+                              const newLines = [...(homeConfig?.lines || [])];
+                              newLines.push({
+                                id: String(Date.now()),
+                                name: 'Nova Linha',
+                                description: 'Breve descrição sobre o que esta linha de produtos Onbio representa.',
+                                imageUrl: 'https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&q=80&w=600',
+                                buttonLink: '#produtos',
+                                order: newLines.length + 1
+                              });
+                              setHomeConfig({ ...homeConfig, lines: newLines });
+                            }}
+                            className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-100 flex items-center gap-1.5"
+                          >
+                            <Plus size={14} /> Adicionar Linha
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-6">
+                          {homeConfig?.lines.map((line: any, index: number) => (
+                            <div key={line.id} className="bg-slate-50 p-6 rounded-2xl border border-slate-200 space-y-4 relative">
+                              <button
+                                onClick={() => {
+                                  if (confirm('Deseja excluir esta linha de produtos?')) {
+                                    const newLines = homeConfig.lines.filter((l: any) => l.id !== line.id);
+                                    setHomeConfig({ ...homeConfig, lines: newLines });
+                                  }
+                                }}
+                                className="absolute top-4 right-4 p-1.5 text-red-500 hover:bg-red-50 rounded"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Nome da Linha</label>
+                                  <input
+                                    value={line.name}
+                                    onChange={e => {
+                                      const newLines = [...homeConfig.lines];
+                                      newLines[index].name = e.target.value;
+                                      setHomeConfig({ ...homeConfig, lines: newLines });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="space-y-2">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Ordem de Exibição</label>
+                                  <input
+                                    type="number"
+                                    value={line.order}
+                                    onChange={e => {
+                                      const newLines = [...homeConfig.lines];
+                                      newLines[index].order = parseInt(e.target.value) || 0;
+                                      setHomeConfig({ ...homeConfig, lines: newLines });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Link de Destino (Ao clicar na imagem)</label>
+                                <input
+                                  value={line.buttonLink || ''}
+                                  onChange={e => {
+                                    const newLines = [...homeConfig.lines];
+                                    newLines[index].buttonLink = e.target.value;
+                                    setHomeConfig({ ...homeConfig, lines: newLines });
+                                  }}
+                                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  placeholder="Ex: #produtos, /categoria, etc."
+                                />
+                              </div>
+
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem de Capa (Recomendado WebP 600x450px)</label>
+                                <div className="flex gap-4 items-center">
+                                  <img src={line.imageUrl} className="w-16 h-12 object-cover rounded border" />
+                                  <input
+                                    type="text"
+                                    value={line.imageUrl}
+                                    onChange={e => {
+                                      const newLines = [...homeConfig.lines];
+                                      newLines[index].imageUrl = e.target.value;
+                                      setHomeConfig({ ...homeConfig, lines: newLines });
+                                    }}
+                                    className="flex-1 bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                  />
+                                  <div className="relative">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={e => handleHomeMediaUpload(e, 'lines', (url) => {
+                                        const newLines = [...homeConfig.lines];
+                                        newLines[index].imageUrl = url;
+                                        setHomeConfig({ ...homeConfig, lines: newLines });
+                                      })}
+                                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                                    />
+                                    <button className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                      <Upload size={14} /> Upload
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="pt-6 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleSaveHomeSection('Linhas de Produtos')}
+                            className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
+                          >
+                            <Save size={14} /> Salvar Seção: Linhas de Produtos
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: VÍDEOS PUBLICITÁRIOS */}
+                    {activeHomeSubTab === 'videos' && (
+                      <div className="space-y-6">
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Vídeo Publicitário</h4>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Título da Seção de Vídeo</label>
+                            <input
+                              value={homeConfig?.videoSection?.title || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                videoSection: { ...homeConfig.videoSection, title: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Headline / Frase de Impacto</label>
+                            <input
+                              value={homeConfig?.videoSection?.headline || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                videoSection: { ...homeConfig.videoSection, headline: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Texto Explicativo</label>
+                          <textarea
+                            value={homeConfig?.videoSection?.description || ''}
+                            onChange={e => setHomeConfig({
+                              ...homeConfig,
+                              videoSection: { ...homeConfig.videoSection, description: e.target.value }
+                            })}
+                            rows={3}
+                            className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-medium"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">URL do Vídeo Principal (YouTube Embed ou Link)</label>
+                            <input
+                              value={homeConfig?.videoSection?.youtubeUrl || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                videoSection: { ...homeConfig.videoSection, youtubeUrl: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Upload Vídeo MP4 (Link Direto Opcional)</label>
+                            <input
+                              value={homeConfig?.videoSection?.mp4Url || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                videoSection: { ...homeConfig.videoSection, mp4Url: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem de Capa (Thumbnail)</label>
+                          <div className="flex gap-4 items-center">
+                            <img src={homeConfig?.videoSection?.thumbnailUrl} className="w-24 h-14 object-cover rounded border" />
+                            <input
+                              type="text"
+                              value={homeConfig?.videoSection?.thumbnailUrl || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                videoSection: { ...homeConfig.videoSection, thumbnailUrl: e.target.value }
+                              })}
+                              className="flex-1 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={e => handleHomeMediaUpload(e, 'video', (url) => {
+                                  setHomeConfig({
+                                    ...homeConfig,
+                                    videoSection: { ...homeConfig.videoSection, thumbnailUrl: url }
+                                  });
+                                })}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Abas associadas ao vídeo */}
+                        <div className="space-y-4 pt-4 border-t border-slate-100">
+                          <div className="flex justify-between items-center">
+                            <h5 className="text-sm font-black uppercase text-slate-700 tracking-wide">Abas / Segmentos de Vídeo</h5>
+                            <button
+                              onClick={() => {
+                                const newTabs = [...(homeConfig?.videoSection?.tabs || [])];
+                                newTabs.push({ name: 'Nova Aba', videoUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ' });
+                                setHomeConfig({
+                                  ...homeConfig,
+                                  videoSection: { ...homeConfig.videoSection, tabs: newTabs }
+                                });
+                              }}
+                              className="px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg text-[9px] font-black uppercase tracking-widest hover:bg-indigo-100"
+                            >
+                              + Add Aba
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {homeConfig?.videoSection?.tabs.map((tab: any, tIdx: number) => (
+                              <div key={tIdx} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2 relative">
+                                <button
+                                  onClick={() => {
+                                    const newTabs = homeConfig.videoSection.tabs.filter((_: any, idx: number) => idx !== tIdx);
+                                    setHomeConfig({
+                                      ...homeConfig,
+                                      videoSection: { ...homeConfig.videoSection, tabs: newTabs }
+                                    });
+                                  }}
+                                  className="absolute top-2 right-2 text-red-500 hover:bg-red-50 p-1 rounded"
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400">Nome do Segmento</label>
+                                  <input
+                                    value={tab.name}
+                                    onChange={e => {
+                                      const newTabs = [...homeConfig.videoSection.tabs];
+                                      newTabs[tIdx].name = e.target.value;
+                                      setHomeConfig({
+                                        ...homeConfig,
+                                        videoSection: { ...homeConfig.videoSection, tabs: newTabs }
+                                      });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400">URL do Vídeo no YouTube (Embed)</label>
+                                  <input
+                                    value={tab.videoUrl}
+                                    onChange={e => {
+                                      const newTabs = [...homeConfig.videoSection.tabs];
+                                      newTabs[tIdx].videoUrl = e.target.value;
+                                      setHomeConfig({
+                                        ...homeConfig,
+                                        videoSection: { ...homeConfig.videoSection, tabs: newTabs }
+                                      });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="pt-6 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleSaveHomeSection('Vídeo Publicitário')}
+                            className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
+                          >
+                            <Save size={14} /> Salvar Seção: Vídeo Publicitário
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: AMBIENTES DE USO */}
+                    {activeHomeSubTab === 'ambientes' && (
+                      <div className="space-y-6">
+                        <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+                          <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider">Ambientes de Uso</h4>
+                          <button
+                            onClick={() => {
+                              const newItems = [...(homeConfig?.environments?.items || [])];
+                              newItems.push({
+                                id: String(Date.now()),
+                                name: 'Novo Ambiente',
+                                imageUrl: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&q=80&w=200',
+                                description: ''
+                              });
+                              setHomeConfig({
+                                ...homeConfig,
+                                environments: { ...homeConfig.environments, items: newItems }
+                              });
+                            }}
+                            className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-100 flex items-center gap-1.5"
+                          >
+                            <Plus size={14} /> Adicionar Ambiente
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                          {homeConfig?.environments?.items.map((env: any, index: number) => (
+                            <div key={env.id} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 relative">
+                              <button
+                                onClick={() => {
+                                  if (confirm('Excluir ambiente?')) {
+                                    const newItems = homeConfig.environments.items.filter((i: any) => i.id !== env.id);
+                                    setHomeConfig({
+                                      ...homeConfig,
+                                      environments: { ...homeConfig.environments, items: newItems }
+                                    });
+                                  }
+                                }}
+                                className="absolute top-2 right-2 text-red-500 hover:bg-red-50 p-1 rounded"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400">Nome do Ambiente</label>
+                                <input
+                                  value={env.name}
+                                  onChange={e => {
+                                    const newItems = [...homeConfig.environments.items];
+                                    newItems[index].name = e.target.value;
+                                    setHomeConfig({
+                                      ...homeConfig,
+                                      environments: { ...homeConfig.environments, items: newItems }
+                                    });
+                                  }}
+                                  className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-xs font-bold"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400">Foto Redonda</label>
+                                <div className="flex gap-2 items-center">
+                                  <img src={env.imageUrl} className="w-10 h-10 rounded-full border object-cover" />
+                                  <input
+                                    type="text"
+                                    value={env.imageUrl}
+                                    onChange={e => {
+                                      const newItems = [...homeConfig.environments.items];
+                                      newItems[index].imageUrl = e.target.value;
+                                      setHomeConfig({
+                                        ...homeConfig,
+                                        environments: { ...homeConfig.environments, items: newItems }
+                                      });
+                                    }}
+                                    className="flex-1 bg-white border border-slate-200 px-2 py-1 rounded text-[10px] font-medium"
+                                  />
+                                  <div className="relative">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={e => handleHomeMediaUpload(e, 'env', (url) => {
+                                        const newItems = [...homeConfig.environments.items];
+                                        newItems[index].imageUrl = url;
+                                        setHomeConfig({
+                                          ...homeConfig,
+                                          environments: { ...homeConfig.environments, items: newItems }
+                                        });
+                                      })}
+                                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                                    />
+                                    <button className="px-2 py-1.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-lg text-[9px] font-black uppercase tracking-wider">
+                                      Upload
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="pt-6 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleSaveHomeSection('Ambientes de Uso')}
+                            className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
+                          >
+                            <Save size={14} /> Salvar Seção: Ambientes de Uso
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: BENEFÍCIOS */}
+                    {activeHomeSubTab === 'beneficios' && (
+                      <div className="space-y-6">
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Benefícios "Por que Onbio?"</h4>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {homeConfig?.benefits?.items.map((benefit: any, index: number) => (
+                            <div key={benefit.id} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400">Título</label>
+                                  <input
+                                    value={benefit.title}
+                                    onChange={e => {
+                                      const newItems = [...homeConfig.benefits.items];
+                                      newItems[index].title = e.target.value;
+                                      setHomeConfig({
+                                        ...homeConfig,
+                                        benefits: { ...homeConfig.benefits, items: newItems }
+                                      });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 font-bold block">Ícone</label>
+                                  <select
+                                    value={benefit.icon}
+                                    onChange={e => {
+                                      const newItems = [...homeConfig.benefits.items];
+                                      newItems[index].icon = e.target.value;
+                                      setHomeConfig({
+                                        ...homeConfig,
+                                        benefits: { ...homeConfig.benefits, items: newItems }
+                                      });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                                  >
+                                    <option value="Shield">Bactericida (Shield)</option>
+                                    <option value="Leaf">Biodegradável (Leaf)</option>
+                                    <option value="Zap">Concentrado (Zap)</option>
+                                    <option value="CheckSquare">Registro (CheckSquare)</option>
+                                    <option value="Droplet">Alto Rendimento (Droplet)</option>
+                                    <option value="Clock">Praticidade (Clock)</option>
+                                    <option value="DollarSign">Economia (DollarSign)</option>
+                                    <option value="Heart">Bem-estar (Heart)</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400">Descrição Curta</label>
+                                <input
+                                  value={benefit.description}
+                                  onChange={e => {
+                                    const newItems = [...homeConfig.benefits.items];
+                                    newItems[index].description = e.target.value;
+                                    setHomeConfig({
+                                      ...homeConfig,
+                                      benefits: { ...homeConfig.benefits, items: newItems }
+                                    });
+                                  }}
+                                  className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-medium"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="pt-6 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleSaveHomeSection('Benefícios rápidos')}
+                            className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
+                          >
+                            <Save size={14} /> Salvar Seção: Benefícios
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: PROGRAMA DE AFILIADOS */}
+                    {activeHomeSubTab === 'afiliados' && (
+                      <div className="space-y-6">
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Programa de Afiliados</h4>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Título Principal</label>
+                            <input
+                              value={homeConfig?.affiliate?.title || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                affiliate: { ...homeConfig.affiliate, title: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Subtítulo explicativo</label>
+                            <input
+                              value={homeConfig?.affiliate?.subtitle || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                affiliate: { ...homeConfig.affiliate, subtitle: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Texto do Botão</label>
+                            <input
+                              value={homeConfig?.affiliate?.buttonText || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                affiliate: { ...homeConfig.affiliate, buttonText: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Link do Botão</label>
+                            <input
+                              value={homeConfig?.affiliate?.buttonLink || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                affiliate: { ...homeConfig.affiliate, buttonLink: e.target.value }
+                              })}
+                              className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Foto do Afiliado Destaque (Recomendado WebP 600x400px)</label>
+                          <div className="flex gap-4 items-center">
+                            <img src={homeConfig?.affiliate?.imageUrl} className="w-24 h-16 object-cover rounded border" />
+                            <input
+                              type="text"
+                              value={homeConfig?.affiliate?.imageUrl || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                affiliate: { ...homeConfig.affiliate, imageUrl: e.target.value }
+                              })}
+                              className="flex-1 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={e => handleHomeMediaUpload(e, 'affiliate', (url) => {
+                                  setHomeConfig({
+                                    ...homeConfig,
+                                    affiliate: { ...homeConfig.affiliate, imageUrl: url }
+                                  });
+                                })}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Benefícios da afiliação */}
+                        <div className="space-y-4 pt-4 border-t border-slate-100">
+                          <h5 className="text-sm font-black uppercase text-slate-700 tracking-wide">Benefícios da Afiliação (Até 4 itens)</h5>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {homeConfig?.affiliate?.benefits.map((b: any, bIdx: number) => (
+                              <div key={bIdx} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div className="space-y-1">
+                                    <label className="text-[8px] font-black uppercase text-slate-400">Título Rápido</label>
+                                    <input
+                                      value={b.title}
+                                      onChange={e => {
+                                        const newBenefits = [...homeConfig.affiliate.benefits];
+                                        newBenefits[bIdx].title = e.target.value;
+                                        setHomeConfig({
+                                          ...homeConfig,
+                                          affiliate: { ...homeConfig.affiliate, benefits: newBenefits }
+                                        });
+                                      }}
+                                      className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="text-[8px] font-black uppercase text-slate-400">Ícone</label>
+                                    <select
+                                      value={b.icon}
+                                      onChange={e => {
+                                        const newBenefits = [...homeConfig.affiliate.benefits];
+                                        newBenefits[bIdx].icon = e.target.value;
+                                        setHomeConfig({
+                                          ...homeConfig,
+                                          affiliate: { ...homeConfig.affiliate, benefits: newBenefits }
+                                        });
+                                      }}
+                                      className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                                    >
+                                      <option value="DollarSign">Comissão (DollarSign)</option>
+                                      <option value="BookOpen">Material Apoio (BookOpen)</option>
+                                      <option value="Headphones">Suporte (Headphones)</option>
+                                      <option value="Users">Consultores (Users)</option>
+                                    </select>
+                                  </div>
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400">Subtítulo</label>
+                                  <input
+                                    value={b.description}
+                                    onChange={e => {
+                                      const newBenefits = [...homeConfig.affiliate.benefits];
+                                      newBenefits[bIdx].description = e.target.value;
+                                      setHomeConfig({
+                                        ...homeConfig,
+                                        affiliate: { ...homeConfig.affiliate, benefits: newBenefits }
+                                      });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-medium"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="pt-6 border-t border-slate-100 flex justify-end">
+                          <button
+                            onClick={() => handleSaveHomeSection('Programa Afiliados')}
+                            className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
+                          >
+                            <Save size={14} /> Salvar Seção: Programa Afiliados
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: CONTROLE DE VERSÕES */}
+                    {activeHomeSubTab === 'versoes' && (
+                      <div className="space-y-6">
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Controle de Versão da Home</h4>
+                        <div className="space-y-4">
+                          {homeVersions.map((v: any) => (
+                            <div key={v.id} className={`p-5 rounded-2xl border ${v.is_active ? 'border-indigo-200 bg-indigo-50/20' : 'border-slate-200'} flex justify-between items-center`}>
+                              <div>
+                                <div className="flex items-center gap-3">
+                                  <h5 className="font-black text-slate-800 text-sm">{v.name}</h5>
+                                  {v.is_active && (
+                                    <span className="bg-indigo-600 text-white font-black uppercase text-[8px] tracking-widest px-2 py-0.5 rounded-md">Ativo</span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-400 font-bold uppercase mt-1">Salvo em {new Date(v.created_at).toLocaleString('pt-BR')}</p>
+                              </div>
+                              <div className="flex gap-2">
+                                {!v.is_active && (
+                                  <button
+                                    onClick={() => handleActivateHomeVersion(v.id)}
+                                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-750 text-white text-[10px] font-black uppercase tracking-wider rounded-lg transition-all"
+                                  >
+                                    Ativar
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => {
+                                    setHomeConfig(v.config);
+                                    alert('Versão carregada no editor!');
+                                  }}
+                                  className="px-3 py-1.5 bg-slate-200 hover:bg-slate-350 text-slate-700 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all"
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteHomeVersion(v.id)}
+                                  className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </main>
     </div>
@@ -5586,3 +6864,5 @@ const AdminView: React.FC<AdminViewProps> = ({
 };
 
 export default AdminView;
+
+

@@ -11,6 +11,8 @@ export enum OrderStatus {
   APPROVED = 'APPROVED',
   LABEL_GENERATED = 'LABEL_GENERATED',
   PRINT_LABEL = 'PRINT_LABEL',
+  IN_TRANSIT = 'IN_TRANSIT',
+  DELIVERED = 'DELIVERED',
   CANCELLED = 'CANCELLED',
   REFUNDED = 'REFUNDED'
 }
@@ -149,6 +151,7 @@ export interface User {
   affiliateCode?: string;
   joinedAt: string;
   cpf?: string;
+  rg?: string;
   gender?: string;
   birthDate?: string;
   phone?: string;
@@ -178,7 +181,7 @@ export interface UserCard {
 export interface AffiliateRequest {
   id: string;
   managerId: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'PENDING_PAYMENT';
   data: Partial<User>;
   createdAt: string;
 }

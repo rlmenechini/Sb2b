@@ -64,36 +64,44 @@ serve(async (req) => {
         return new Response('ok', { headers: corsHeaders })
     }
 
+    if (req.method === 'GET' || req.method === 'HEAD') {
+        return new Response('ok', { headers: corsHeaders })
+    }
+
     try {
         const supabaseClient = createClient(
             Deno.env.get('SUPABASE_URL') ?? '',
             Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
         )
 
+        // Parse search parameters for IPN query parameter fallbacks
+        const url = new URL(req.url);
+        const urlTopic = url.searchParams.get('type') || url.searchParams.get('topic');
+        const urlResourceId = url.searchParams.get('data.id') || url.searchParams.get('id');
+
+        let body: any = {};
         const rawBody = await req.text();
         console.log('[LOG] Webhook Raw Body:', rawBody);
 
-        if (!rawBody) {
-            return new Response(JSON.stringify({ received: true, info: 'Empty body' }), {
-                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-                status: 200
-            });
+        if (rawBody) {
+            try {
+                body = JSON.parse(rawBody);
+                console.log('[LOG] Webhook Parsed JSON:', JSON.stringify(body));
+            } catch (e) {
+                console.warn('[WARN] Failed to parse JSON body:', e.message);
+            }
         }
 
-        const body = JSON.parse(rawBody);
-        console.log('[LOG] Webhook Parsed JSON:', JSON.stringify(body))
-
-        const { action, type, data } = body
-        // Topic can be in multiple places depending on notification type (Webhook vs IPN)
-        const topic = body.topic || type || (action?.split('.')[0])
-        const resourceId = data?.id || body.id || (body.resource?.split('/').pop())
+        const { action, type, data } = body;
+        const topic = body.topic || type || (action?.split('.')[0]) || urlTopic;
+        const resourceId = data?.id || body.id || (body.resource?.split('/').pop()) || urlResourceId;
 
         if (!resourceId || !topic) {
             console.warn('[WARN] Missing resource identifier or topic');
             return new Response(JSON.stringify({ received: true, info: 'Missing data' }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                 status: 200
-            })
+            });
         }
 
         // 1. Get payment configuration for Access Token and Webhook Secret
@@ -106,21 +114,24 @@ serve(async (req) => {
             console.error('[ERROR] Payment configuration missing');
             return new Response(JSON.stringify({ error: 'Config missing' }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-                status: 200
+                status: 500
             });
         }
 
-        // 2. Verify Signature (if secret is configured)
-        if (config.mercadopago_webhook_secret) {
+        // 2. Verify Signature (if secret is configured and headers are present)
+        let signatureValid = true;
+        const hasSignatureHeaders = req.headers.has('x-signature') && req.headers.has('x-request-id');
+        if (config.mercadopago_webhook_secret && hasSignatureHeaders) {
             const isValid = await verifySignature(req, body, config.mercadopago_webhook_secret);
             if (!isValid) {
-                console.error('[ERROR] Invalid Webhook Signature');
-                return new Response(JSON.stringify({ error: 'Invalid signature' }), {
-                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-                    status: 200
-                });
+                console.warn('[WARN] Webhook Signature verification failed. Falling back to direct MP API verification.');
+                signatureValid = false;
+            } else {
+                console.log('[LOG] Signature verified successfully');
             }
-            console.log('[LOG] Signature verified successfully');
+        } else {
+            console.log('[LOG] Webhook Signature headers missing or secret not configured. Falling back to direct MP API verification.');
+            signatureValid = false;
         }
 
         // 3. Process Topic
@@ -131,20 +142,78 @@ serve(async (req) => {
                 headers: { 'Authorization': `Bearer ${config.mercadopago_access_token}` }
             })
 
-            if (!mpResponse.ok) throw new Error(`MP Payment Fetch Error: ${mpResponse.statusText}`)
+            if (!mpResponse.ok) {
+                console.error(`[ERROR] MP Payment Fetch Error: ${mpResponse.statusText}`);
+                throw new Error(`MP Payment Fetch Error: ${mpResponse.statusText}`)
+            }
 
             const paymentData = await mpResponse.json()
-            const { status, status_detail, external_reference: orderId } = paymentData
+            const { status, status_detail, transaction_amount } = paymentData
+            const orderId = paymentData.external_reference || paymentData.metadata?.order_id;
 
             if (orderId) {
-                console.log(`[LOG] Attempting to update database for order ID: ${orderId} with status: ${status}`);
+                // Se a assinatura for inválida, fazemos validações extras para garantir a segurança
+                if (!signatureValid) {
+                    const { data: orderToCheck, error: orderCheckErr } = await supabaseClient
+                        .from('orders')
+                        .select('id, total')
+                        .eq('id', orderId)
+                        .maybeSingle();
+
+                    if (orderCheckErr || !orderToCheck) {
+                        console.error(`[ERROR] Direct validation failed: Order ${orderId} not found in database.`);
+                        return new Response(JSON.stringify({ error: 'Order not found' }), {
+                            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                            status: 400
+                        });
+                    }
+
+                    const orderTotal = Number(orderToCheck.total);
+                    const mpAmount = Number(transaction_amount);
+                    if (Math.abs(orderTotal - mpAmount) > 2.0) {
+                        console.error(`[ERROR] Direct validation failed: Amount mismatch. Order: R$ ${orderTotal}, MP: R$ ${mpAmount}`);
+                        return new Response(JSON.stringify({ error: 'Amount mismatch' }), {
+                            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                            status: 400
+                        });
+                    }
+
+                    console.log(`[LOG] Direct validation succeeded for order ${orderId} (R$ ${mpAmount}).`);
+                }
+
+                // Fetch current order status to prevent status regression
+                const { data: currentOrder, error: fetchOrderError } = await supabaseClient
+                    .from('orders')
+                    .select('status')
+                    .eq('id', orderId)
+                    .maybeSingle();
+
+                if (fetchOrderError) {
+                    console.error(`[ERROR] Failed to fetch current order status for ${orderId}:`, fetchOrderError);
+                    throw new Error(`Failed to fetch current order status: ${fetchOrderError.message}`);
+                }
+
+                const currentStatus = currentOrder?.status || 'PENDING';
+                let nextStatus = currentStatus;
+
+                if (status === 'approved') {
+                    if (currentStatus === 'PENDING') {
+                        nextStatus = 'APPROVED';
+                    }
+                } else if (status === 'cancelled' || status === 'rejected') {
+                    if (currentStatus === 'PENDING' || currentStatus === 'APPROVED') {
+                        nextStatus = 'CANCELLED';
+                    }
+                }
+
+                console.log(`[LOG] Attempting to update database for order ID: ${orderId} with status: ${status}. Safe next status: ${nextStatus}`);
                 const { data: updateData, error: updateError } = await supabaseClient
                     .from('orders')
                     .update({
                         payment_id: resourceId.toString(),
                         payment_status: status,
                         payment_status_detail: status_detail,
-                        status: status === 'approved' ? 'APPROVED' : (status === 'cancelled' || status === 'rejected' ? 'CANCELLED' : 'PENDING')
+                        status: nextStatus
                     })
                     .eq('id', orderId)
                     .select();
@@ -159,10 +228,10 @@ serve(async (req) => {
                     throw new Error(`Order not found for ID: ${orderId}`);
                 }
 
-                console.log(`[LOG] Order ${orderId} successfully updated to ${status} in database.`);
+                console.log(`[LOG] Order ${orderId} successfully updated to status ${nextStatus} (MP payment: ${status}) in database.`);
 
-                // 2.0. Se aprovado, enfileirar no Bling (pedidos que NÃO são kit)
-                if (status === 'approved' && !orderId.startsWith('ord_kit_req_')) {
+                // 2.0. Se aprovado e o status mudou para APPROVED, enfileirar no Bling (pedidos que NÃO são kit)
+                if (status === 'approved' && nextStatus === 'APPROVED' && !orderId.startsWith('ord_kit_req_')) {
                     const { error: blingQueueErr } = await supabaseClient
                         .from('bling_order_queue')
                         .insert({
@@ -237,7 +306,6 @@ serve(async (req) => {
                                         }
                                     };
 
-                                    // Use direct fetch to avoid potential 401 issues with invoke in some environments
                                     await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/send-notification`, {
                                         method: 'POST',
                                         headers: {
@@ -291,11 +359,38 @@ serve(async (req) => {
 
             if (mpResponse.ok) {
                 const orderData = await mpResponse.json()
-                const orderId = orderData.external_reference
+                const orderId = orderData.external_reference || orderData.metadata?.order_id;
 
                 if (orderId && orderData.payments && orderData.payments.length > 0) {
                     const lastPayment = orderData.payments[orderData.payments.length - 1];
-                    console.log(`[LOG] Attempting to update database for merchant_order ID: ${orderId} with payment status: ${lastPayment.status}`);
+
+                    // Fetch current order status to prevent status regression
+                    const { data: currentOrder, error: fetchOrderError } = await supabaseClient
+                        .from('orders')
+                        .select('status')
+                        .eq('id', orderId)
+                        .maybeSingle();
+
+                    if (fetchOrderError) {
+                        console.error(`[ERROR] Failed to fetch current order status for ${orderId}:`, fetchOrderError);
+                        throw new Error(`Failed to fetch current order status: ${fetchOrderError.message}`);
+                    }
+
+                    const currentStatus = currentOrder?.status || 'PENDING';
+                    let nextStatus = currentStatus;
+
+                    const targetStatus = orderData.status === 'opened' ? 'PENDING' : (orderData.status === 'closed' ? 'APPROVED' : 'PENDING');
+                    if (targetStatus === 'APPROVED') {
+                        if (currentStatus === 'PENDING') {
+                            nextStatus = 'APPROVED';
+                        }
+                    } else if (targetStatus === 'CANCELLED') {
+                        if (currentStatus === 'PENDING' || currentStatus === 'APPROVED') {
+                            nextStatus = 'CANCELLED';
+                        }
+                    }
+
+                    console.log(`[LOG] Attempting to update database for merchant_order ID: ${orderId} with payment status: ${lastPayment.status}. Safe next status: ${nextStatus}`);
 
                     const { data: updateData, error: updateError } = await supabaseClient
                         .from('orders')
@@ -303,7 +398,7 @@ serve(async (req) => {
                             payment_id: lastPayment.id?.toString(),
                             payment_status: lastPayment.status,
                             payment_status_detail: lastPayment.status_detail,
-                            status: orderData.status === 'opened' ? 'PENDING' : (orderData.status === 'closed' ? 'APPROVED' : 'PENDING')
+                            status: nextStatus
                         })
                         .eq('id', orderId)
                         .select();
@@ -318,8 +413,11 @@ serve(async (req) => {
                         throw new Error(`Order not found for ID: ${orderId}`);
                     }
 
-                    console.log(`[LOG] Order ${orderId} (merchant_order) successfully updated`);
+                    console.log(`[LOG] Order ${orderId} (merchant_order) successfully updated to status ${nextStatus}`);
                 }
+            } else {
+                console.error(`[ERROR] MP Merchant Order Fetch Error: ${mpResponse.statusText}`);
+                throw new Error(`MP Merchant Order Fetch Error: ${mpResponse.statusText}`);
             }
         }
 
@@ -328,11 +426,11 @@ serve(async (req) => {
             status: 200,
         })
 
-    } catch (error) {
+    } catch (error: any) {
         console.error('[ERROR] Webhook processing failed:', error.message)
         return new Response(JSON.stringify({ error: error.message }), {
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            status: 200,
+            status: 500,
         })
     }
 })

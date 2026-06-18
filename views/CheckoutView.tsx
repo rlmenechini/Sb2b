@@ -390,7 +390,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   useEffect(() => {
     if (paymentConfig.mercadopagoPublicKey && typeof window !== 'undefined' && (window as any).MercadoPago) {
       try {
-        if (window.MercadoPago) {
+        if ((window as any).MercadoPago) {
           const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey, {
             locale: 'pt-BR'
           });
@@ -1174,7 +1174,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               ...orderData,
               status: OrderStatus.PENDING,
               paymentId: String(paymentResult.id || ''),
-              paymentStatus: 'pending',
+              paymentStatus: 'processing',
               paymentStatusDetail: 'pending_waiting_transfer',
               payment_data: {
                 qr_code,

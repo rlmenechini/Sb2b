@@ -1,5 +1,6 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
+import { supabase } from '../src/lib/supabase';
 import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod } from '../types';
 // Added ArrowRight to imports to fix "Cannot find name" error on line 349
 import {
@@ -17,6 +18,16 @@ import {
 import { syncTrackingInfo } from '../src/services/superfrete';
 import { getSavedCards, saveCard } from '../src/services/payment';
 import { Alert } from '../components/Alert';
+
+// Statuses that represent a valid, counted sale
+const VALID_SALE_STATUSES = [
+  OrderStatus.APPROVED,
+  OrderStatus.LABEL_GENERATED,
+  OrderStatus.PRINT_LABEL,
+  OrderStatus.IN_TRANSIT,
+  OrderStatus.DELIVERED,
+  'SHIPPED' as any,
+];
 
 interface DashboardViewProps {
   user: User;
@@ -44,7 +55,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser,
   products = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals' | 'invites'>('overview');
+  const [invitationLinks, setInvitationLinks] = useState<any[]>([]);
+  const [isGeneratingLink, setIsGeneratingLink] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [salesStatusFilter, setSalesStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'AVAILABLE'>('ALL');
   const [salesMonthFilter, setSalesMonthFilter] = useState<number>(new Date().getMonth());
@@ -126,6 +140,17 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  React.useEffect(() => {
+    const hasRecentOrders = orders.some(o => (Date.now() - new Date(o.createdAt).getTime()) < 20000);
+    if (!hasRecentOrders) return;
+
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [orders]);
 
   useEffect(() => {
     const fetchInstallments = async () => {
@@ -168,6 +193,71 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     fetchInstallments();
   }, [cardData.number, showPaymentSelector, tempPaymentMethod, paymentConfig?.mercadopagoPublicKey, orders]);
   const processingRef = React.useRef(false);
+  const syncedOrdersRef = React.useRef<string[]>([]);
+
+  useEffect(() => {
+    let intervalId: any;
+    
+    if (user.role === 'MANAGER' && activeSubTab === 'invites') {
+      fetchInvitationLinks();
+      
+      // Poll every 10 seconds to keep the status updated automatically
+      intervalId = setInterval(fetchInvitationLinks, 10000);
+      
+      // Also refresh on window focus for instant feedback when returning to this tab
+      const handleFocus = () => {
+        fetchInvitationLinks();
+      };
+      window.addEventListener('focus', handleFocus);
+      
+      return () => {
+        clearInterval(intervalId);
+        window.removeEventListener('focus', handleFocus);
+      };
+    }
+  }, [user.role, activeSubTab]);
+
+  const fetchInvitationLinks = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('invitation_links')
+        .select('*')
+        .eq('manager_id', user.id)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setInvitationLinks(data || []);
+    } catch (err) {
+      console.error('Error fetching invitation links:', err);
+    }
+  };
+
+  const handleGenerateLink = async () => {
+    setIsGeneratingLink(true);
+    try {
+      const array = new Uint32Array(4);
+      crypto.getRandomValues(array);
+      const token = Array.from(array, dec => dec.toString(36)).join('');
+
+      const { data, error } = await supabase
+        .from('invitation_links')
+        .insert({
+          manager_id: user.id,
+          code: token,
+          used: false
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+      setInvitationLinks([data, ...invitationLinks]);
+    } catch (err) {
+      console.error('Error generating link:', err);
+      alert('Erro ao gerar novo link de convite. Tente novamente.');
+    } finally {
+      setIsGeneratingLink(false);
+    }
+  };
 
   useEffect(() => {
     getSavedCards(user.id).then(setSavedCards);
@@ -359,7 +449,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       .filter(o => {
         const orderDate = new Date(o.createdAt);
         return directOrderIds.has(o.id) &&
-          [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
+          VALID_SALE_STATUSES.includes(o.status as any) &&
           orderDate.getMonth() === currentMonth &&
           orderDate.getFullYear() === currentYear;
       })
@@ -372,7 +462,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         const orderDate = new Date(o.createdAt);
         return o.affiliateId &&
           teamMemberIds.has(o.affiliateId) &&
-          [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
+          VALID_SALE_STATUSES.includes(o.status as any) &&
           orderDate.getMonth() === currentMonth &&
           orderDate.getFullYear() === currentYear;
       })
@@ -405,7 +495,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     });
 
     orders
-      .filter(o => [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) && (o.affiliateId === user.id || (o.affiliateId && teamMemberIds.has(o.affiliateId))))
+      .filter(o => VALID_SALE_STATUSES.includes(o.status as any) && (o.affiliateId === user.id || (o.affiliateId && teamMemberIds.has(o.affiliateId))))
       .forEach(o => {
         const orderDate = new Date(o.createdAt);
         const m = orderDate.getMonth();
@@ -426,7 +516,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     orders
       .filter(o => {
         const orderDate = new Date(o.createdAt);
-        return [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
+        return VALID_SALE_STATUSES.includes(o.status as any) &&
                o.affiliateId &&
                teamMemberIds.has(o.affiliateId) &&
                orderDate.getMonth() === currentMonth &&
@@ -467,11 +557,87 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [commissions, orders, tiers, user.id, user.teamGoal, team, withdrawalRequests, filterMonth, filterYear]);
 
+  // Auto-sync de rastreio para compras pessoais
+  useEffect(() => {
+    const autoSyncTracking = async () => {
+      if (!logisticsConfig?.superFreteToken || !orders || orders.length === 0) return;
+
+      const activeOrders = orders.filter(o => 
+        o.labelId && 
+        o.status !== 'DELIVERED' && 
+        o.status !== 'CANCELLED' && 
+        o.status !== 'REFUNDED' &&
+        !syncedOrdersRef.current.includes(o.id)
+      );
+
+      if (activeOrders.length === 0) return;
+
+      for (const order of activeOrders) {
+        syncedOrdersRef.current.push(order.id);
+        try {
+          const result = await syncTrackingInfo(
+            order.labelId, 
+            logisticsConfig.superFreteToken, 
+            logisticsConfig.isSandbox,
+            order.createdAt
+          );
+
+          if (result && (result.tracking || result.history.length > 0)) {
+            const hasTrackingChanged = result.tracking !== order.trackingCode;
+            const hasHistoryChanged = result.history.length !== (order.trackingHistory?.length || 0);
+            
+            let newStatus = order.status;
+            if (result.status) {
+              const rStatus = String(result.status).toLowerCase();
+              if ((rStatus === 'canceled' || rStatus === 'cancelled' || rStatus.includes('cancelado') || rStatus.includes('cancelada')) && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.CANCELLED;
+              } else if ((rStatus === 'delivered' || rStatus.includes('entregue')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.DELIVERED;
+              } else if ((rStatus === 'posted' || rStatus.includes('trânsito') || rStatus === 'in_transit') && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.IN_TRANSIT;
+              }
+            } else {
+              const lastStatus = result.history[0]?.status?.toLowerCase() || '';
+              if ((lastStatus.includes('entregue') || lastStatus.includes('delivered')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.DELIVERED;
+              } else if ((lastStatus.includes('cancelado') || lastStatus.includes('canceled') || lastStatus.includes('cancelled')) && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.CANCELLED;
+              } else if ((lastStatus.includes('postado') || lastStatus.includes('trânsito') || lastStatus.includes('posted')) && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.IN_TRANSIT;
+              }
+            }
+            const hasStatusChanged = newStatus !== order.status;
+
+            if (hasTrackingChanged || hasHistoryChanged || hasStatusChanged) {
+              const updates: Partial<Order> = {
+                trackingCode: result.tracking || order.trackingCode,
+                trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
+                status: newStatus as OrderStatus
+              };
+
+              await supabase.from('orders').update({
+                tracking_code: updates.trackingCode,
+                tracking_history: updates.trackingHistory,
+                status: updates.status === OrderStatus.IN_TRANSIT ? 'SHIPPED' : updates.status
+              }).eq('id', order.id);
+
+              onUpdateOrder(order.id, updates);
+            }
+          }
+        } catch (err) {
+          console.error(`[AutoSync] Error for order ${order.id}:`, err);
+        }
+      }
+    };
+
+    autoSyncTracking();
+  }, [orders, logisticsConfig, onUpdateOrder]);
+
   // Sincronizar valor do saque quando o modal abre
   useEffect(() => {
     if (showWithdrawalModal && stats.availableBalance >= MINIMUM_WITHDRAWAL) {
       setWithdrawalAmount(stats.availableBalance);
-      setWithdrawalAmountStr(stats.availableBalance.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
+      setWithdrawalAmountStr(formatCurrency(stats.availableBalance));
     }
   }, [showWithdrawalModal, stats.availableBalance, MINIMUM_WITHDRAWAL]);
 
@@ -740,12 +906,47 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     try {
       setIsSyncing(order.id);
       const result = await syncTrackingInfo(order.labelId, logisticsConfig?.superFreteToken || '', logisticsConfig?.isSandbox);
-      onUpdateOrder(order.id, { trackingHistory: result.history, trackingCode: result.tracking });
+
+      let newOrderStatus = order.status;
+
+      // Verifica se o pacote foi entregue, postado ou cancelado baseado no histórico
+      if (result.history && result.history.length > 0) {
+        const hasDelivered = result.history.some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered');
+        const hasInTransit = result.history.some(h => h.status.toLowerCase().includes('postado') || h.status.toLowerCase().includes('trânsito') || h.status.toLowerCase() === 'posted' || h.status.toLowerCase().includes('transferência') || h.status.toLowerCase().includes('saiu para entrega'));
+        const hasCanceled = result.history.some(h => h.status.toLowerCase().includes('cancelado') || h.status.toLowerCase().includes('cancelada') || h.status.toLowerCase() === 'canceled' || h.status.toLowerCase() === 'cancelled');
+
+        if (hasCanceled && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.CANCELLED;
+        } else if (hasDelivered && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.DELIVERED;
+        } else if (hasInTransit && newOrderStatus !== OrderStatus.IN_TRANSIT && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.IN_TRANSIT;
+        }
+      }
+
+      // Também verifica o status direto do pacote
+      if (result.status) {
+        const rStatus = result.status.toLowerCase();
+        if ((rStatus === 'canceled' || rStatus === 'cancelled' || rStatus.includes('cancelado') || rStatus.includes('cancelada')) && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.CANCELLED;
+        } else if ((rStatus === 'delivered' || rStatus.includes('entregue')) && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.DELIVERED;
+        } else if ((rStatus === 'posted' || rStatus.includes('trânsito') || rStatus === 'in_transit') && newOrderStatus !== OrderStatus.IN_TRANSIT && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.IN_TRANSIT;
+        }
+      }
+
+      onUpdateOrder(order.id, { 
+        trackingHistory: result.history, 
+        trackingCode: result.tracking,
+        status: newOrderStatus
+      });
       setSuccessMessage('Rastreio atualizado com sucesso!');
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (err) {
-      // Silencioso — rastreio ainda não configurado em produção
       console.error('[Tracking] Erro ao atualizar rastreio:', err);
+      setErrorMessage('Não foi possível sincronizar o rastreio no momento.');
+      setTimeout(() => setErrorMessage(null), 5000);
     } finally {
       setIsSyncing(null);
     }
@@ -772,15 +973,32 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const getStatusInfoInternal = (order: Order) => {
-    const { status, shippingLabelUrl } = order;
+    const { status, shippingLabelUrl, paymentStatus, createdAt } = order;
+    
+    // Profissionalismo: Forçar status de processamento por pelo menos 15 segundos para transição suave
+    const secondsSinceCreation = (now - new Date(createdAt).getTime()) / 1000;
+    const isUnderGracePeriod = secondsSinceCreation < 15;
+
     switch (status) {
       case OrderStatus.APPROVED: 
+        if (isUnderGracePeriod) {
+          return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+        }
         return shippingLabelUrl 
-          ? { label: 'Etiqueta Gerada', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
-          : { label: 'Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
-      case OrderStatus.PENDING: return { label: 'Pendente (Pagamento)', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
-      case OrderStatus.LABEL_GENERATED: return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
-      case OrderStatus.PRINT_LABEL: return { label: 'Pronto p/ Envio', icon: <Truck className="text-indigo-500" size={18} />, color: 'text-indigo-600' };
+          ? { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
+          : { label: 'Pagamento Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
+      case OrderStatus.PENDING: 
+        if (paymentStatus === 'approved' || paymentStatus === 'in_process' || paymentStatus === 'processing' || paymentStatus === 'pending') {
+          return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+        }
+        return { label: 'Aguardando Pagamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+      case OrderStatus.LABEL_GENERATED:
+      case OrderStatus.PRINT_LABEL: 
+        return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
+      case OrderStatus.IN_TRANSIT:
+        return { label: 'Postado', icon: <Truck className="text-cyan-500" size={18} />, color: 'text-cyan-600' };
+      case OrderStatus.DELIVERED:
+        return { label: 'Entregue', icon: <CheckCircle className="text-emerald-500" size={18} />, color: 'text-emerald-600' };
       case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
       default: return { label: 'Estornado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
     }
@@ -792,7 +1010,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       .filter(o => {
         const orderDate = new Date(o.createdAt);
         return o.affiliateId === memberId &&
-          [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status as OrderStatus) &&
+          VALID_SALE_STATUSES.includes(o.status as any) &&
           orderDate.getMonth() === filterMonth &&
           orderDate.getFullYear() === filterYear;
       })
@@ -813,8 +1031,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 Programação de Pagamentos <Sparkles size={16} className="text-blue-300" />
               </h3>
               <p className="text-xs text-blue-100/80 font-medium leading-relaxed max-w-xl">
-                Os saques solicitados entre o dia <strong>{rules.CYCLE_1_START || 29} e {rules.CYCLE_1_END || 13}</strong> serão pagos no dia <strong>{rules.PAYMENT_DAY_1 || 15}</strong>. <br className="hidden md:block" />
-                Solicitações feitas entre o dia <strong>{rules.CYCLE_2_START || 14} e {rules.CYCLE_2_END || 28}</strong> serão pagas no dia <strong>{rules.PAYMENT_DAY_2 === 0 ? 'último dia do mês' : rules.PAYMENT_DAY_2 || 30}</strong>.
+                Os saques solicitados entre o dia <strong>{rules.CYCLE_1_START || 1} e {rules.CYCLE_1_END || 15}</strong> serão pagos no dia <strong>{rules.PAYMENT_DAY_1 || 30}</strong>. <br className="hidden md:block" />
+                Solicitações feitas entre o dia <strong>{rules.CYCLE_2_START || 16} e {rules.CYCLE_2_END || 31}</strong> serão pagas no dia <strong>{rules.PAYMENT_DAY_2 === 0 ? 'Fim de Mês' : rules.PAYMENT_DAY_2 || 15}</strong>.
               </p>
             </div>
           </div>
@@ -824,11 +1042,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <p className="text-xl font-black italic">
                 {(() => {
                   const day = new Date().getDate();
-                  const s1 = rules.CYCLE_1_START || 29;
-                  const e1 = rules.CYCLE_1_END || 13;
+                  const s1 = rules.CYCLE_1_START || 1;
+                  const e1 = rules.CYCLE_1_END || 15;
                   const isInCycle1 = s1 > e1 ? (day >= s1 || day <= e1) : (day >= s1 && day <= e1);
-                  if (isInCycle1) return `Dia ${rules.PAYMENT_DAY_1 || 15}`;
-                  return rules.PAYMENT_DAY_2 === 0 ? 'Fim de Mês' : `Dia ${rules.PAYMENT_DAY_2 || 30}`;
+                  if (isInCycle1) return `Dia ${rules.PAYMENT_DAY_1 || 30}`;
+                  return rules.PAYMENT_DAY_2 === 0 ? 'Fim de Mês' : `Dia ${rules.PAYMENT_DAY_2 || 15}`;
                 })()}
               </p>
             </div>
@@ -852,164 +1070,170 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       )}
       {/* Modal de Saque */}
       {showWithdrawalModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden p-10 space-y-8 animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-50 pb-6">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-50 p-8 pb-6">
               <h3 className="text-xl font-black text-[#002b5c] italic">Solicitar Saque</h3>
               <button 
                 onClick={() => {
                   setShowWithdrawalModal(false);
                   setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
                 }} 
-                className="text-slate-400 hover:text-red-500"
+                className="text-slate-400 hover:text-red-500 p-2"
               >
                 <X size={24} />
               </button>
             </div>
-            <div className="text-center">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Saldo Disponível para Saque</p>
-              <h4 className="text-5xl font-black text-[#002b5c] tracking-tighter italic">R$ {formatCurrency(stats.availableBalance)}</h4>
-              {stats.availableBalance < MINIMUM_WITHDRAWAL && (
-                <p className="text-[10px] font-black text-red-500 uppercase mt-4 flex items-center justify-center gap-1"><AlertCircle size={12} /> Mínimo p/ saque: R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
-              )}
-            </div>
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100 space-y-6">
-              <div className="space-y-4">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><DollarSign size={14} /> Valor do Saque (R$)</p>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={withdrawalAmountStr}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      if (!val) {
-                        setWithdrawalAmountStr('');
-                        setWithdrawalAmount(0);
-                        return;
-                      }
-                      const cents = parseInt(val);
-                      const amount = cents / 100;
-                      setWithdrawalAmount(amount);
-                      setWithdrawalAmountStr(amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
-                    }}
-                    className="w-full bg-white px-6 py-4 rounded-2xl font-black text-2xl text-[#002b5c] outline-none border-2 border-slate-100 focus:border-[#002b5c] transition-all"
-                    placeholder="0,00"
-                  />
-                  {withdrawalAmount > stats.availableBalance && (
-                    <p className="text-[10px] font-black text-red-500 uppercase mt-2">O valor excede seu saldo disponível</p>
-                  )}
-                  {withdrawalAmount > 0 && withdrawalAmount < MINIMUM_WITHDRAWAL && (
-                    <p className="text-[10px] font-black text-amber-500 uppercase mt-2">O valor mínimo é R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
-                  )}
+
+            {/* Modal Body - Scrollable */}
+            <div className="flex-1 overflow-y-auto p-10 space-y-8 scrollbar-hide">
+              <div className="text-center">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Saldo Disponível para Saque</p>
+                <h4 className="text-5xl font-black text-[#002b5c] tracking-tighter italic">R$ {formatCurrency(stats.availableBalance)}</h4>
+                {stats.availableBalance < MINIMUM_WITHDRAWAL && (
+                  <p className="text-[10px] font-black text-red-500 uppercase mt-4 flex items-center justify-center gap-1"><AlertCircle size={12} /> Mínimo p/ saque: R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
+                )}
+              </div>
+              <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100 space-y-6">
+                <div className="space-y-4">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><DollarSign size={14} /> Valor do Saque (R$)</p>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={withdrawalAmountStr}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        if (!val) {
+                          setWithdrawalAmountStr('');
+                          setWithdrawalAmount(0);
+                          return;
+                        }
+                        const cents = parseInt(val);
+                        const amount = cents / 100;
+                        setWithdrawalAmount(amount);
+                        setWithdrawalAmountStr(formatCurrency(amount));
+                      }}
+                      className="w-full bg-white px-6 py-4 rounded-2xl font-black text-2xl text-[#002b5c] outline-none border-2 border-slate-100 focus:border-[#002b5c] transition-all"
+                      placeholder="0,00"
+                    />
+                    {withdrawalAmount > stats.availableBalance && (
+                      <p className="text-[10px] font-black text-red-500 uppercase mt-2">O valor excede seu saldo disponível</p>
+                    )}
+                    {withdrawalAmount > 0 && withdrawalAmount < MINIMUM_WITHDRAWAL && (
+                      <p className="text-[10px] font-black text-amber-500 uppercase mt-2">O valor mínimo é R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-slate-200/60">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Landmark size={14} /> Destino PIX</p>
+                  <p className="text-lg font-black text-[#002b5c] truncate">{user.bankAccount?.pixKey || 'Chave PIX não cadastrada'}</p>
                 </div>
               </div>
+              <div className="space-y-4 pt-4 border-t border-slate-100">
+                {(() => {
+                  const isCNPJ = user.cpf?.replace(/\D/g, '').length === 14;
+                  const limitAmount = rules?.WITHDRAWAL_LIMIT || 3000;
+                  const totalWithCurrent = stats.withdrawalTotalThisMonth + withdrawalAmount;
+                  const limitExceeded = totalWithCurrent > limitAmount;
+                  const needsInvoice = isCNPJ || limitExceeded;
 
-              <div className="space-y-2 pt-2 border-t border-slate-200/60">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Landmark size={14} /> Destino PIX</p>
-                <p className="text-lg font-black text-[#002b5c] truncate">{user.bankAccount?.pixKey || 'Chave PIX não cadastrada'}</p>
-              </div>
-            </div>
-            <div className="space-y-4 pt-4 border-t border-slate-100">
-              {(() => {
-                const isCNPJ = user.cpf?.replace(/\D/g, '').length === 14;
-                const limitAmount = rules?.WITHDRAWAL_LIMIT || 3000;
-                const totalWithCurrent = stats.withdrawalTotalThisMonth + withdrawalAmount;
-                const limitExceeded = totalWithCurrent > limitAmount;
-                const needsInvoice = isCNPJ || limitExceeded;
-
-                return (
-                  <>
-                    {limitExceeded && !isCNPJ && (
-                      <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
-                        <AlertCircle className="text-amber-500 shrink-0" size={20} />
-                        <div>
-                          <p className="text-[11px] font-black text-amber-700 uppercase leading-tight">Limite Mensal Excedido (R$ {formatCurrency(limitAmount)})</p>
-                          <p className="text-[10px] text-amber-600 font-medium leading-tight mt-1">O valor solicitado ultrapassa o limite mensal para saques sem nota fiscal. Para continuar, anexe a nota fiscal correspondente.</p>
+                  return (
+                    <>
+                      {limitExceeded && !isCNPJ && (
+                        <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+                          <AlertCircle className="text-amber-500 shrink-0" size={20} />
+                          <div>
+                            <p className="text-[11px] font-black text-amber-700 uppercase leading-tight">Limite Mensal Excedido (R$ {formatCurrency(limitAmount)})</p>
+                            <p className="text-[10px] text-amber-600 font-medium leading-tight mt-1">O valor solicitado ultrapassa o limite mensal para saques sem nota fiscal. Para continuar, anexe a nota fiscal correspondente.</p>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {needsInvoice && (
-                      <div className="space-y-3">
-                        <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Anexar Nota Fiscal * (PDF, JPG)</p>
-                        <div className="relative group">
-                          <input
-                            type="file"
-                            accept="application/pdf,image/jpeg,image/jpg"
-                            onChange={e => setInvoiceFile(e.target.files?.[0] || null)}
-                            className="hidden"
-                            id="invoice_upload"
-                          />
-                          <label
-                            htmlFor="invoice_upload"
-                            className={`w-full flex items-center gap-4 p-5 rounded-2xl border-2 border-dashed transition-all cursor-pointer ${invoiceFile ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100 hover:border-slate-300'}`}
-                          >
-                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${invoiceFile ? 'bg-emerald-100' : 'bg-slate-200'}`}>
-                              <Upload size={20} />
-                            </div>
-                            <div className="flex-1 text-left">
-                              <p className="text-xs font-black uppercase truncate">{invoiceFile ? invoiceFile.name : 'Selecionar Arquivo'}</p>
-                              <p className="text-[9px] font-bold opacity-60 uppercase">{invoiceFile ? `${(invoiceFile.size / 1024 / 1024).toFixed(2)} MB` : 'Clique para buscar ou arraste aqui'}</p>
-                            </div>
-                            {invoiceFile && <CheckCircle size={20} />}
+                      {needsInvoice && (
+                        <div className="space-y-3">
+                          <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Anexar Nota Fiscal * (PDF, JPG)</p>
+                          <div className="relative group">
+                            <input
+                              type="file"
+                              accept="application/pdf,image/jpeg,image/jpg"
+                              onChange={e => setInvoiceFile(e.target.files?.[0] || null)}
+                              className="hidden"
+                              id="invoice_upload"
+                            />
+                            <label
+                              htmlFor="invoice_upload"
+                              className={`w-full flex items-center gap-4 p-5 rounded-2xl border-2 border-dashed transition-all cursor-pointer ${invoiceFile ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100 hover:border-slate-300'}`}
+                            >
+                              <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${invoiceFile ? 'bg-emerald-100' : 'bg-slate-200'}`}>
+                                <Upload size={20} />
+                              </div>
+                              <div className="flex-1 text-left">
+                                <p className="text-xs font-black uppercase truncate">{invoiceFile ? invoiceFile.name : 'Selecionar Arquivo'}</p>
+                                <p className="text-[9px] font-bold opacity-60 uppercase">{invoiceFile ? `${(invoiceFile.size / 1024 / 1024).toFixed(2)} MB` : 'Clique para buscar ou arraste aqui'}</p>
+                              </div>
+                              {invoiceFile && <CheckCircle size={20} />}
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
+                      {!isCNPJ && (
+                        <div className="space-y-4">
+                          <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mb-2 text-left">Declarações Obrigatórias</p>
+                          
+                          <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                            <input 
+                              type="checkbox" 
+                              checked={withdrawalDeclarations.commissions}
+                              onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, commissions: e.target.checked }))}
+                              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                            />
+                            <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                              Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliada da ONBIO.
+                            </span>
+                          </label>
+
+                          <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                            <input 
+                              type="checkbox" 
+                              checked={withdrawalDeclarations.taxes}
+                              onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, taxes: e.target.checked }))}
+                              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                            />
+                            <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                              Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a ONBIO de qualquer responsabilidade.
+                            </span>
+                          </label>
+
+                          <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                            <input 
+                              type="checkbox" 
+                              checked={withdrawalDeclarations.noEmployment}
+                              onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, noEmployment: e.target.checked }))}
+                              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                            />
+                            <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                              Declaro que não possuo vínculo empregatício, societário ou de representação com a ONBIO, tratando-se de relação autônoma de afiliada.
+                            </span>
                           </label>
                         </div>
-                      </div>
-                    )}
-
-                    {!isCNPJ && (
-                      <div className="space-y-4">
-                        <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mb-2 text-left">Declarações Obrigatórias</p>
-                        
-                        <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
-                          <input 
-                            type="checkbox" 
-                            checked={withdrawalDeclarations.commissions}
-                            onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, commissions: e.target.checked }))}
-                            className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
-                          />
-                          <span className="text-[10px] font-medium text-slate-600 leading-tight">
-                            Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliada da ONBIO.
-                          </span>
-                        </label>
-
-                        <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
-                          <input 
-                            type="checkbox" 
-                            checked={withdrawalDeclarations.taxes}
-                            onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, taxes: e.target.checked }))}
-                            className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
-                          />
-                          <span className="text-[10px] font-medium text-slate-600 leading-tight">
-                            Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a ONBIO de qualquer responsabilidade.
-                          </span>
-                        </label>
-
-                        <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
-                          <input 
-                            type="checkbox" 
-                            checked={withdrawalDeclarations.noEmployment}
-                            onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, noEmployment: e.target.checked }))}
-                            className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
-                          />
-                          <span className="text-[10px] font-medium text-slate-600 leading-tight">
-                            Declaro que não possuo vínculo empregatício, societário ou de representação com a ONBIO, tratando-se de relação autônoma de afiliada.
-                          </span>
-                        </label>
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             </div>
 
-            <div className="flex gap-4">
+            {/* Modal Footer - Fixed */}
+            <div className="p-8 pt-0 flex gap-4 bg-white border-t border-slate-50 mt-auto">
               <button 
                 onClick={() => {
                   setShowWithdrawalModal(false);
                   setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
                 }} 
-                className="flex-1 py-4 text-slate-400 font-black uppercase text-[10px]"
+                className="flex-1 py-4 text-slate-400 font-black uppercase text-[10px] hover:text-slate-600 transition-colors"
               >
                 Cancelar
               </button>
@@ -1167,7 +1391,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="text-slate-500 font-medium">Gestão de resultados Onbio.</p>
         </div>
         <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm overflow-x-auto scrollbar-hide">
-          {['overview', (user.role === UserRole.MANAGER ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (user.role === UserRole.MANAGER ? 'team' : null), 'profile'].filter(Boolean).map(tab => (
+          {['overview', (user.role === UserRole.MANAGER ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (user.role === UserRole.MANAGER ? 'team' : null), (user.role === UserRole.MANAGER ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
             <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}>
               {tab === 'overview' && 'Início'}
               {tab === 'direct-sales' && 'Vendas Diretas'}
@@ -1175,6 +1399,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               {tab === 'withdrawals' && 'Meus Saques'}
               {tab === 'purchases' && 'Minhas Compras'}
               {tab === 'team' && 'Sua Rede'}
+              {tab === 'invites' && 'Meus Convites'}
               {tab === 'profile' && 'Perfil'}
             </button>
           ))}
@@ -1244,25 +1469,27 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.pending)}</h3>
             </div>
 
-            {/* Link de Indicação - Novo Card Compacto */}
-            <div className="bg-gradient-to-br from-indigo-600 to-blue-700 p-8 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between group overflow-hidden relative">
+            {/* Link de Indicação / Vendas */}
+            <div className="bg-gradient-to-br from-indigo-600 to-blue-700 p-8 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between group overflow-hidden relative min-h-[200px]">
               <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-700"></div>
-              <div className="relative z-10">
-                <div className="flex items-center gap-2 mb-4">
-                  <Link2 size={18} className="text-blue-200" />
-                  <p className="text-blue-100 text-[10px] font-black uppercase tracking-[0.2em]">Seu Link</p>
+              <div className="relative z-10 space-y-4 flex-1 flex flex-col justify-between">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Link2 size={24} className="text-indigo-200" />
+                    <p className="text-indigo-100 text-[10px] font-black uppercase tracking-widest">Link de Vendas</p>
+                  </div>
+                  <button
+                    onClick={handleCopyLink}
+                    disabled={!user.affiliateCode}
+                    className="text-[10px] font-black text-[#002b5c] hover:brightness-110 transition-all uppercase tracking-widest flex items-center gap-1.5 bg-white px-3.5 py-2 rounded-xl border border-white/5 shadow-md"
+                  >
+                    <Copy size={12} /> Copiar
+                  </button>
                 </div>
-                <div className="bg-white/10 p-2.5 rounded-xl border border-white/10 mb-4">
+                <div className="bg-white/10 p-3 rounded-2xl border border-white/10">
                   <p className="text-[10px] font-mono truncate">{referralLink}</p>
                 </div>
               </div>
-              <button
-                onClick={handleCopyLink}
-                disabled={!user.affiliateCode}
-                className="w-full bg-white text-indigo-600 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest shadow-lg hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 relative z-10"
-              >
-                <Copy size={14} /> {user.affiliateCode ? 'COPIAR LINK' : 'GERANDO LINK...'}
-              </button>
             </div>
           </div>
 
@@ -2287,6 +2514,103 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               {isEditing && (
                 <div className="pt-6">
                   <button onClick={handleSaveProfile} className="bg-emerald-500 text-white px-10 py-4 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2"><Save size={16} /> Salvar Alterações</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Conteúdo de Convites */}
+      {activeSubTab === 'invites' && (
+        <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+          <div className="bg-white p-8 md:p-10 rounded-[2.5rem] border border-slate-200 shadow-sm">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-10">
+              <div>
+                <h3 className="text-2xl font-black text-slate-900 tracking-tight uppercase italic flex items-center gap-3">
+                  <Link2 className="text-[#002b5c]" size={28} /> Links de Convite Único
+                </h3>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-2">
+                  Gere links seguros de uso único para pré-cadastro de parceiros.
+                </p>
+              </div>
+              <button
+                onClick={handleGenerateLink}
+                disabled={isGeneratingLink}
+                className="bg-[#002b5c] text-white px-8 py-4 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-3 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50 whitespace-nowrap w-full md:w-auto"
+              >
+                {isGeneratingLink ? <Clock className="animate-spin" size={18} /> : <Plus size={18} />}
+                Gerar Novo Link Único
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {invitationLinks.length === 0 ? (
+                <div className="py-16 text-center border-2 border-dashed border-slate-100 rounded-[2rem]">
+                  <Link2 size={40} className="mx-auto text-slate-200 mb-4" />
+                  <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Nenhum convite gerado</p>
+                  <p className="text-[10px] text-slate-400 mt-2">Clique no botão acima para criar o seu primeiro link de convite.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                        <th className="pb-4 pl-4">Status</th>
+                        <th className="pb-4">Link Exclusivo</th>
+                        <th className="pb-4">Data de Criação</th>
+                        <th className="pb-4 pr-4">Utilizado por</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {invitationLinks.map((link) => {
+                        const url = `${window.location.origin}?token=${link.code}`;
+                        return (
+                          <tr key={link.id} className={`hover:bg-slate-50/50 transition-colors ${link.used ? 'opacity-70' : ''}`}>
+                            <td className="py-4 pl-4">
+                              <div className={`inline-flex px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest items-center gap-1.5 ${link.used ? 'bg-slate-200 text-slate-500' : 'bg-emerald-100 text-emerald-700'}`}>
+                                {link.used ? <CheckCircle size={12} /> : <Zap size={12} />}
+                                {link.used ? 'Utilizado' : 'Disponível'}
+                              </div>
+                            </td>
+                            <td className="py-4">
+                              <div className="flex items-center gap-2 max-w-md bg-slate-50 p-2 pr-3 rounded-xl border border-slate-100/80">
+                                <code className="text-xs font-mono font-bold text-[#002b5c] truncate flex-1 pl-2">{url}</code>
+                                {!link.used && (
+                                  <button
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(url);
+                                      setCopyFeedback(link.id);
+                                      setTimeout(() => setCopyFeedback(null), 2000);
+                                    }}
+                                    className="p-1.5 bg-white rounded-lg border border-slate-200 text-slate-400 hover:text-[#5c56e9] transition-colors"
+                                    title="Copiar Link"
+                                  >
+                                    {copyFeedback === link.id ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-4">
+                              <span className="text-xs font-bold text-slate-500">
+                                {new Date(link.created_at).toLocaleDateString('pt-BR')}
+                              </span>
+                            </td>
+                            <td className="py-4 pr-4">
+                              {link.used && link.used_by_email ? (
+                                <div className="flex items-center gap-1.5">
+                                  <Users size={12} className="text-slate-400" />
+                                  <span className="text-xs font-bold text-slate-600">{link.used_by_email}</span>
+                                </div>
+                              ) : (
+                                <span className="text-xs font-medium text-slate-300">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>

@@ -210,34 +210,49 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
     if (onResetStart) onResetStart();
 
     try {
-      // Verificação de segurança: garantir que existe uma sessão ativa (pelo link de recuperação ou login prévio)
-      let { data: { session } } = await supabase.auth.getSession();
-      
-      if (!session) {
-        console.warn('[Auth] Sessão não encontrada ao tentar resetar senha. Tentando recuperar silenciosamente...');
-        // Em fluxos de recuperação, o Supabase às vezes demora alguns milisegundos para processar o hash da URL
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        const { data: { session: retrySession } } = await supabase.auth.getSession();
-        session = retrySession;
-        
-        if (!session) {
-          throw new Error('Sessão de segurança não encontrada. Por favor, clique novamente no link do seu e-mail de recuperação.');
+      // Verificação de segurança: aguarda sessão ativa com retry progressivo
+      // Necessário pois verifyOtp() é assíncrono e conexões 4G lentas podem demorar mais
+      let session = null;
+      const maxAttempts = 5;
+      const delays = [0, 500, 1000, 2000, 3000]; // Total máx: ~6.5s de espera
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (delays[attempt] > 0) {
+          console.log(`[Auth] Sessão não encontrada. Aguardando ${delays[attempt]}ms (tentativa ${attempt + 1}/${maxAttempts})...`);
+          await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+        }
+        const { data } = await supabase.auth.getSession();
+        if (data.session) {
+          session = data.session;
+          console.log(`[Auth] Sessão encontrada na tentativa ${attempt + 1}.`);
+          break;
         }
       }
 
+      if (!session) {
+        throw new Error('Sessão de segurança não encontrada. Por favor, clique novamente no link do seu e-mail de recuperação.');
+      }
+
       // 1. Atualizar no Banco de Dados Primeiro (para evitar race condition com must_reset_password)
-      // Buscamos o ID do usuário da sessão caso pendingUser seja null (fluxo de e-mail externo)
-      const targetUserId = pendingUser?.id || session?.user?.id;
-      
-      if (targetUserId) {
-        console.log('[Auth] Persistindo must_reset_password: false para usuário:', targetUserId);
+      if (pendingUser?.id) {
+        // Fluxo de primeiro acesso: pendingUser tem o ID customizado da tabela pública (u_xxx)
+        console.log('[Auth] Persistindo must_reset_password: false para usuário:', pendingUser.id);
         const { error: dbError } = await supabase
           .from('users')
           .update({ must_reset_password: false })
-          .eq('id', targetUserId);
-        
+          .eq('id', pendingUser.id);
         if (dbError) {
-          console.warn('[Auth] Aviso: Falha ao persistir status no DB (não-crítico):', dbError.message);
+          console.warn('[Auth] Aviso: Falha ao persistir status (não-crítico):', dbError.message);
+        }
+      } else if (session.user?.email) {
+        // Fluxo de recuperação via e-mail: usa email para encontrar o registro em public.users
+        console.log('[Auth] Fluxo externo. Atualizando por email:', session.user.email);
+        const { error: dbError } = await supabase
+          .from('users')
+          .update({ must_reset_password: false })
+          .eq('email', session.user.email);
+        if (dbError) {
+          console.warn('[Auth] Aviso: Falha ao persistir status (não-crítico):', dbError.message);
         }
       }
 
@@ -311,6 +326,22 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
 
     if (name.trim().split(/\s+/).length < 2) {
       setErrors({ name: 'Por favor, insira seu nome completo (nome e sobrenome).' });
+      return;
+    }
+
+    const cleanCpfCheck = cpf.replace(/\D/g, '');
+    if (!cleanCpfCheck || cleanCpfCheck.length < 11) {
+      setErrors({ cpf: 'CPF é obrigatório. Por favor, informe seu CPF.' });
+      return;
+    }
+
+    if (!address.zipCode || address.zipCode.replace(/\D/g, '').length < 8) {
+      setErrors({ cep: 'CEP é obrigatório. Por favor, informe seu CEP.' });
+      return;
+    }
+
+    if (!address.street || !address.city || !address.state) {
+      setErrors({ cep: 'Endereço incompleto. Por favor, verifique o CEP informado.' });
       return;
     }
 

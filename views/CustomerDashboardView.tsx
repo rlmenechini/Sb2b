@@ -1,7 +1,8 @@
 
 import React, { useState } from 'react';
+import { supabase } from '../src/lib/supabase';
 import { User, Order, OrderStatus, Product, TrackingEvent, LogisticsConfig, PaymentConfig, UserCard } from '../types';
-import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star, Shield, ShieldAlert, FileText, Trash2 } from 'lucide-react';
+import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star, Shield, ShieldAlert, FileText, Trash2, Link as LinkIcon, Users, RefreshCcw, Plus } from 'lucide-react';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 import { Alert } from '../components/Alert';
 import { syncTrackingInfo } from '../src/services/superfrete';
@@ -19,13 +20,13 @@ interface CustomerDashboardViewProps {
   logisticsConfig: LogisticsConfig;
   paymentConfig: PaymentConfig;
   onSubmitTestimonial: (t: any) => Promise<void>;
-  initialTab?: 'pedidos' | 'dados' | 'seguranca';
+  initialTab?: 'pedidos' | 'dados' | 'seguranca' | 'indicacoes';
 }
 
 const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   user, orders, products, onUpdateProfile, onGoToStore, onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, initialTab
 }) => {
-  const [activeTab, setActiveTab] = useState<'pedidos' | 'dados' | 'seguranca'>(initialTab || 'pedidos');
+  const [activeTab, setActiveTab] = useState<'pedidos' | 'dados' | 'seguranca' | 'indicacoes'>(initialTab || 'pedidos');
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState<string | null>(null);
   const [showPaymentSelector, setShowPaymentSelector] = useState<string | null>(null);
@@ -50,14 +51,167 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [marketingAccepted, setMarketingAccepted] = useState(user.marketing_opt_in || false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
 
-  const getTrackingUrl = (code: string, carrier?: string) => {
+  const [invitationLinks, setInvitationLinks] = useState<any[]>([]);
+  const [isGeneratingLink, setIsGeneratingLink] = useState(false);
+
+  React.useEffect(() => {
+    let intervalId: any;
+    
+    if (user.role === 'MANAGER' && activeTab === 'indicacoes') {
+      fetchInvitationLinks();
+      
+      // Poll every 10 seconds to keep the status updated automatically
+      intervalId = setInterval(fetchInvitationLinks, 10000);
+      
+      // Also refresh on window focus for instant feedback when returning to this tab
+      const handleFocus = () => {
+        fetchInvitationLinks();
+      };
+      window.addEventListener('focus', handleFocus);
+      
+      return () => {
+        clearInterval(intervalId);
+        window.removeEventListener('focus', handleFocus);
+      };
+    }
+  }, [user.role, activeTab]);
+
+  const fetchInvitationLinks = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('invitation_links')
+        .select('*')
+        .eq('manager_id', user.id)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setInvitationLinks(data || []);
+    } catch (err) {
+      console.error('Error fetching invitation links:', err);
+    }
+  };
+
+  const handleGenerateLink = async () => {
+    setIsGeneratingLink(true);
+    try {
+      const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+      
+      const { data, error } = await supabase
+        .from('invitation_links')
+        .insert([{
+          code: token,
+          manager_id: user.id,
+          used: false
+        }])
+        .select()
+        .single();
+        
+      if (error) throw error;
+      
+      setInvitationLinks([data, ...invitationLinks]);
+      setSuccessMessage('Novo convite gerado com sucesso!');
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (err) {
+      console.error('Error generating link:', err);
+      setErrorMessage('Erro ao gerar convite.');
+      setTimeout(() => setErrorMessage(null), 3000);
+    } finally {
+      setIsGeneratingLink(false);
+    }
+  };
+
+  React.useEffect(() => {
+    const hasRecentOrders = orders.some(o => (Date.now() - new Date(o.createdAt).getTime()) < 20000);
+    if (!hasRecentOrders) return;
+
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [orders]);
+
+  const getTrackingUrl = (code: string, carrier?: string, serviceId?: number) => {
     if (!code) return null;
-    const c = carrier?.toLowerCase() || '';
-    if (c.includes('correios')) return `https://www.linkcorreios.com.br/${code}`;
-    if (c.includes('loggi')) return `https://www.loggi.com/rastreio/${code}`;
-    if (c.includes('jadlog')) return `https://www.jadlog.com.br/siteInstitucional/tracking.jad`;
-    return `https://www.google.com/search?q=rastreio+${code}`;
+    const cleanCode = code.trim();
+    let c = carrier?.toLowerCase() || '';
+
+    // Use service ID to determine carrier if carrier name is empty/generic
+    if (!c && serviceId) {
+      if (serviceId === 1 || serviceId === 2 || serviceId === 17) {
+        c = 'correios';
+      } else if (serviceId === 3 || serviceId === 4) {
+        c = 'jadlog';
+      } else if (serviceId === 31) {
+        c = 'loggi';
+      }
+    }
+
+    // Auto-detect carrier if empty
+    if (!c) {
+      if (/^[a-zA-Z]{2}\d{9}[a-zA-Z]{2}$/.test(cleanCode) || cleanCode.toUpperCase().endsWith('BR')) {
+        c = 'correios';
+      } else if (/^\d{9,14}$/.test(cleanCode)) {
+        c = 'jadlog';
+      } else if (cleanCode.toLowerCase().startsWith('lgi')) {
+        c = 'loggi';
+      }
+    }
+
+    if (c.includes('correios')) return `https://www.linkcorreios.com.br/${cleanCode}`;
+    if (c.includes('loggi')) return `https://app.loggi.com/rastreador/${cleanCode}`;
+    if (c.includes('jadlog')) return `https://www.jadlog.com.br/siteInstitucional/tracking.jad?cte=${cleanCode}`;
+    return `https://www.google.com/search?q=rastreio+${cleanCode}`;
+  };
+
+  const getDisplayTrackingHistory = (order: Order): TrackingEvent[] => {
+    if (!order) return [];
+    
+    const history = order.trackingHistory ? [...order.trackingHistory] : [];
+    
+    // Se o status principal for DELIVERED, mas não há evento de entrega no histórico:
+    const hasDeliveredEvent = history.some(h => 
+      h.status.toLowerCase().includes('entregue') || 
+      h.status.toLowerCase().includes('delivered')
+    );
+    
+    if (order.status === OrderStatus.DELIVERED && !hasDeliveredEvent) {
+      history.unshift({
+        status: 'DELIVERED',
+        description: 'Objeto entregue ao destinatário.',
+        date: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+        location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Destino'
+      });
+    }
+    
+    // Se o status principal for CANCELLED, mas não há evento de cancelamento no histórico:
+    const hasCancelledEvent = history.some(h => 
+      h.status.toLowerCase().includes('cancelado') || 
+      h.status.toLowerCase().includes('cancelled') || 
+      h.status.toLowerCase().includes('canceled')
+    );
+    
+    if (order.status === OrderStatus.CANCELLED && !hasCancelledEvent) {
+      history.unshift({
+        status: 'CANCELLED',
+        description: 'Envio cancelado ou devolvido.',
+        date: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+        location: 'Logística'
+      });
+    }
+
+    // Se o histórico estiver vazio mas temos um código de rastreio, criamos um evento de postagem como base
+    if (history.length === 0 && order.trackingCode) {
+      history.push({
+        status: 'POSTED',
+        description: 'Etiqueta de envio gerada e objeto postado.',
+        date: new Date(order.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+        location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Origem'
+      });
+    }
+    
+    return history;
   };
 
   const handleCopyCode = (code: string, orderId: string) => {
@@ -67,6 +221,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   };
   const [showFullTracking, setShowFullTracking] = useState<string | null>(null);
   const processingRef = React.useRef(false);
+  const syncedOrdersRef = React.useRef<string[]>([]);
   
   const maskCPF = (v: string) => {
     v = v.replace(/\D/g, "");
@@ -193,13 +348,80 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     };
   }, [pixData, showPaymentSelector, onUpdateOrder]);
 
-  // Auto-sync de rastreio desabilitado até a configuração da Super Frete em produção.
-  // Para reativar: descomente o corpo do useEffect abaixo.
   React.useEffect(() => {
-    // TODO: reativar quando o token da Super Frete estiver configurado em produção
-    // const autoSyncTracking = async () => { ... };
-    // autoSyncTracking();
-  }, []);
+    const autoSyncTracking = async () => {
+      if (!logisticsConfig?.superFreteToken || !orders || orders.length === 0) return;
+
+      const activeOrders = orders.filter(o => 
+        o.labelId && 
+        o.status !== 'DELIVERED' && 
+        o.status !== 'CANCELLED' && 
+        o.status !== 'REFUNDED' &&
+        !syncedOrdersRef.current.includes(o.id)
+      );
+
+      if (activeOrders.length === 0) return;
+
+      for (const order of activeOrders) {
+        syncedOrdersRef.current.push(order.id);
+        try {
+          const result = await syncTrackingInfo(
+            order.labelId, 
+            logisticsConfig.superFreteToken, 
+            logisticsConfig.isSandbox,
+            order.createdAt
+          );
+
+          if (result && (result.tracking || result.history.length > 0)) {
+            const hasTrackingChanged = result.tracking !== order.trackingCode;
+            const hasHistoryChanged = result.history.length !== (order.trackingHistory?.length || 0);
+            
+            let newStatus = order.status;
+            if (result.status) {
+              const rStatus = result.status.toLowerCase();
+              if ((rStatus === 'canceled' || rStatus === 'cancelled' || rStatus.includes('cancelado') || rStatus.includes('cancelada')) && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.CANCELLED;
+              } else if ((rStatus === 'delivered' || rStatus.includes('entregue')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.DELIVERED;
+              } else if ((rStatus === 'posted' || rStatus.includes('trânsito') || rStatus === 'in_transit') && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.IN_TRANSIT;
+              }
+            } else {
+              const lastStatus = result.history[0]?.status?.toLowerCase() || '';
+              if ((lastStatus.includes('entregue') || lastStatus.includes('delivered')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.DELIVERED;
+              } else if ((lastStatus.includes('cancelado') || lastStatus.includes('canceled') || lastStatus.includes('cancelled')) && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.CANCELLED;
+              } else if ((lastStatus.includes('postado') || lastStatus.includes('trânsito') || lastStatus.includes('posted')) && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
+                newStatus = OrderStatus.IN_TRANSIT;
+              }
+            }
+            const hasStatusChanged = newStatus !== order.status;
+
+            if (hasTrackingChanged || hasHistoryChanged || hasStatusChanged) {
+              const updates: Partial<Order> = {
+                trackingCode: result.tracking || order.trackingCode,
+                trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
+                status: newStatus as OrderStatus
+              };
+
+              await supabase.from('orders').update({
+                tracking_code: updates.trackingCode,
+                tracking_history: updates.trackingHistory,
+                status: updates.status === OrderStatus.IN_TRANSIT ? 'SHIPPED' : updates.status
+              }).eq('id', order.id);
+
+              onUpdateOrder(order.id, updates);
+            }
+          }
+        } catch (err) {
+          console.error(`[AutoSync] Error for order ${order.id}:`, err);
+        }
+      }
+    };
+
+    autoSyncTracking();
+  }, [orders, logisticsConfig, onUpdateOrder]);
 
   // Helper function to identify payment method from card BIN
   const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
@@ -493,9 +715,39 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       setIsSyncing(order.id);
       const result = await syncTrackingInfo(order.labelId, logisticsConfig.superFreteToken, logisticsConfig.isSandbox, order.createdAt);
 
+      let newOrderStatus = order.status;
+
+      // Verifica se o pacote foi entregue, postado ou cancelado baseado no histórico
+      if (result.history && result.history.length > 0) {
+        const hasDelivered = result.history.some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered');
+        const hasInTransit = result.history.some(h => h.status.toLowerCase().includes('postado') || h.status.toLowerCase().includes('trânsito') || h.status.toLowerCase() === 'posted' || h.status.toLowerCase().includes('transferência') || h.status.toLowerCase().includes('saiu para entrega'));
+        const hasCanceled = result.history.some(h => h.status.toLowerCase().includes('cancelado') || h.status.toLowerCase().includes('cancelada') || h.status.toLowerCase() === 'canceled' || h.status.toLowerCase() === 'cancelled');
+
+        if (hasCanceled && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.CANCELLED;
+        } else if (hasDelivered && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.DELIVERED;
+        } else if (hasInTransit && newOrderStatus !== OrderStatus.IN_TRANSIT && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.IN_TRANSIT;
+        }
+      }
+
+      // Também verifica o status direto do pacote
+      if (result.status) {
+        const rStatus = result.status.toLowerCase();
+        if ((rStatus === 'canceled' || rStatus === 'cancelled' || rStatus.includes('cancelado') || rStatus.includes('cancelada')) && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.CANCELLED;
+        } else if ((rStatus === 'delivered' || rStatus.includes('entregue')) && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.DELIVERED;
+        } else if ((rStatus === 'posted' || rStatus.includes('trânsito') || rStatus === 'in_transit') && newOrderStatus !== OrderStatus.IN_TRANSIT && newOrderStatus !== OrderStatus.DELIVERED && newOrderStatus !== OrderStatus.CANCELLED) {
+          newOrderStatus = OrderStatus.IN_TRANSIT;
+        }
+      }
+
       const updates: Partial<Order> = {
         trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
-        trackingCode: result.tracking || order.trackingCode
+        trackingCode: result.tracking || order.trackingCode,
+        status: newOrderStatus
       };
 
       onUpdateOrder(order.id, updates);
@@ -560,15 +812,32 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   };
 
   const getStatusInfo = (order: Order) => {
-    const { status, shippingLabelUrl } = order;
+    const { status, shippingLabelUrl, paymentStatus, createdAt } = order;
+    
+    // Profissionalismo: Forçar status de processamento por pelo menos 15 segundos para transição suave
+    const secondsSinceCreation = (now - new Date(createdAt).getTime()) / 1000;
+    const isUnderGracePeriod = secondsSinceCreation < 15;
+
     switch (status) {
       case OrderStatus.APPROVED: 
+        if (isUnderGracePeriod) {
+          return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+        }
         return shippingLabelUrl 
-          ? { label: 'Etiqueta Gerada', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
-          : { label: 'Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
-      case OrderStatus.PENDING: return { label: 'Pendente', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
-      case OrderStatus.LABEL_GENERATED: return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
-      case OrderStatus.PRINT_LABEL: return { label: 'Pronto p/ Envio', icon: <Truck className="text-indigo-500" size={18} />, color: 'text-indigo-600' };
+          ? { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
+          : { label: 'Pagamento Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
+      case OrderStatus.PENDING: 
+        if (paymentStatus === 'approved' || paymentStatus === 'in_process' || paymentStatus === 'processing' || paymentStatus === 'pending') {
+          return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+        }
+        return { label: 'Aguardando Pagamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
+      case OrderStatus.LABEL_GENERATED:
+      case OrderStatus.PRINT_LABEL: 
+        return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
+      case OrderStatus.IN_TRANSIT:
+        return { label: 'Postado', icon: <Truck className="text-cyan-500" size={18} />, color: 'text-cyan-600' };
+      case OrderStatus.DELIVERED:
+        return { label: 'Entregue', icon: <CheckCircle className="text-emerald-500" size={18} />, color: 'text-emerald-600' };
       case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <ShoppingBag className="text-red-500" size={18} />, color: 'text-red-600' };
       default: return { label: 'Processando', icon: <Clock className="text-blue-500" size={18} />, color: 'text-blue-600' };
     }
@@ -591,6 +860,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           <button onClick={() => setActiveTab('pedidos')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'pedidos' ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><Package size={16} /> Meus Pedidos</button>
           <button onClick={() => setActiveTab('dados')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'dados' ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><UserIcon size={16} /> Meus Dados</button>
           <button onClick={() => setActiveTab('seguranca')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'seguranca' ? 'bg-emerald-600 text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><Shield size={16} /> Segurança</button>
+          {user.role === 'MANAGER' && (
+            <button onClick={() => setActiveTab('indicacoes')} className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'indicacoes' ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}><LinkIcon size={16} /> Meus Convites</button>
+          )}
         </div>
       </header>
 
@@ -689,7 +961,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                      width: order.status === OrderStatus.REFUNDED || order.status === OrderStatus.CANCELLED ? '0%' :
                                             order.status === OrderStatus.APPROVED ? '25%' :
                                             order.status === OrderStatus.LABEL_GENERATED || order.status === OrderStatus.PRINT_LABEL ? '50%' :
-                                            order.trackingHistory?.some(h => h.status.toLowerCase().includes('entregue')) ? '100%' : '75%'
+                                            getDisplayTrackingHistory(order).some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered') ? '100%' : '75%'
                                    }} 
                                 />
                               </div>
@@ -703,8 +975,8 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                   const isCompleted = 
                                      (idx === 0 && [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
                                      (idx === 1 && [OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
-                                     (idx === 2 && order.trackingHistory && order.trackingHistory.length > 0) ||
-                                     (idx === 3 && order.trackingHistory?.some(h => h.status.toLowerCase().includes('entregue')));
+                                     (idx === 2 && getDisplayTrackingHistory(order).length > 0) ||
+                                     (idx === 3 && getDisplayTrackingHistory(order).some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered'));
                                   
                                   const Icon = step.icon;
                                   return (
@@ -735,9 +1007,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                   >
                                     {copyFeedback === order.id ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
                                   </button>
-                                  {getTrackingUrl(order.trackingCode, order.carrier) && (
+                                  {getTrackingUrl(order.trackingCode, order.carrier, order.shippingServiceId) && (
                                     <a 
-                                      href={getTrackingUrl(order.trackingCode, order.carrier)!}
+                                      href={getTrackingUrl(order.trackingCode, order.carrier, order.shippingServiceId)!}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       onClick={(e) => e.stopPropagation()}
@@ -751,21 +1023,41 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                               </div>
                             )}
 
-                            {order.trackingHistory && order.trackingHistory.length > 0 ? (
+                            {getDisplayTrackingHistory(order).length > 0 ? (
                                 <div className="space-y-3 pl-2">
-                                  {order.trackingHistory.map((event, idx) => (
+                                  {getDisplayTrackingHistory(order).map((event, idx) => {
+                                    const isDelivered = event.status.toLowerCase().includes('entregue') || event.status.toLowerCase() === 'delivered';
+                                    const isCancelled = event.status.toLowerCase().includes('cancelado') || event.status.toLowerCase().includes('cancelada') || event.status.toLowerCase() === 'cancelled' || event.status.toLowerCase() === 'canceled';
+                                    return (
                                     <div key={idx} className="flex gap-3 relative">
-                                      {(idx < order.trackingHistory!.length - 1) && <div className="absolute left-1.5 top-4 w-px h-full bg-slate-200" />}
-                                      <div className={`w-3 h-3 rounded-full mt-1 shrink-0 border-2 border-white ${idx === 0 ? 'bg-indigo-500 shadow-sm shadow-indigo-100' : 'bg-slate-300'}`} />
+                                      {(idx < getDisplayTrackingHistory(order).length - 1) && <div className="absolute left-1.5 top-4 w-px h-full bg-slate-200" />}
+                                      <div className={`w-3 h-3 rounded-full mt-1 shrink-0 border-2 border-white ${
+                                        idx === 0 
+                                          ? isDelivered
+                                            ? 'bg-emerald-500 shadow-sm shadow-emerald-100'
+                                            : isCancelled
+                                              ? 'bg-rose-500 shadow-sm shadow-rose-100'
+                                              : 'bg-indigo-500 shadow-sm shadow-indigo-100' 
+                                          : 'bg-slate-300'
+                                      }`} />
                                       <div className="min-w-0">
-                                        <p className={`text-[10px] font-bold uppercase tracking-tight leading-none mb-0.5 ${idx === 0 ? 'text-indigo-600' : 'text-slate-500'}`}>{event.status}</p>
+                                        <p className={`text-[10px] font-bold uppercase tracking-tight leading-none mb-0.5 ${
+                                          idx === 0 
+                                            ? isDelivered
+                                              ? 'text-emerald-600'
+                                              : isCancelled
+                                                ? 'text-rose-600'
+                                                : 'text-indigo-600' 
+                                            : 'text-slate-500'
+                                        }`}>{event.status}</p>
                                         <div className="flex items-center gap-2">
                                           <p className="text-[9px] text-slate-400 tracking-tight">{event.description}</p>
                                           <span className="text-[8px] text-slate-300 font-mono flex-shrink-0">{event.date}</span>
                                         </div>
                                       </div>
                                     </div>
-                                  ))}
+                                  );
+                                })}
                                 </div>
                             ) : (
                               <div className="flex items-center gap-3 py-1 opacity-40">
@@ -1107,6 +1399,100 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             <button className="text-[10px] font-black uppercase tracking-widest bg-white/10 hover:bg-white/20 px-6 py-3 rounded-xl transition-all flex items-center gap-2">
               <Globe size={14} /> Ler Documentação Completa
             </button>
+          </div>
+        </div>
+      ) : activeTab === 'indicacoes' ? (
+        <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+          <div className="bg-white p-8 md:p-10 rounded-[2.5rem] border border-slate-200 shadow-sm">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-10">
+              <div>
+                <h3 className="text-2xl font-black text-slate-900 tracking-tight uppercase italic flex items-center gap-3">
+                  <LinkIcon className="text-[#002b5c]" size={28} /> Links de Convite
+                </h3>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-2">
+                  Gerencie o acesso à sua rede de parceiros
+                </p>
+              </div>
+              <button
+                onClick={handleGenerateLink}
+                disabled={isGeneratingLink}
+                className="bg-[#002b5c] text-white px-8 py-4 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-3 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50 whitespace-nowrap w-full md:w-auto"
+              >
+                {isGeneratingLink ? <Clock className="animate-spin" size={18} /> : <Plus size={18} />}
+                Gerar Novo Link Único
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {invitationLinks.length === 0 ? (
+                <div className="py-16 text-center border-2 border-dashed border-slate-100 rounded-[2rem]">
+                  <LinkIcon size={40} className="mx-auto text-slate-200 mb-4" />
+                  <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Nenhum convite gerado</p>
+                  <p className="text-[10px] text-slate-400 mt-2">Clique no botão acima para criar o seu primeiro link de convite.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                        <th className="pb-4 pl-4">Status</th>
+                        <th className="pb-4">Link Exclusivo</th>
+                        <th className="pb-4">Data de Criação</th>
+                        <th className="pb-4 pr-4">Utilizado por</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {invitationLinks.map((link) => {
+                        const url = `${window.location.origin}?token=${link.code}`;
+                        return (
+                          <tr key={link.id} className={`hover:bg-slate-50/50 transition-colors ${link.used ? 'opacity-70' : ''}`}>
+                            <td className="py-4 pl-4">
+                              <div className={`inline-flex px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest items-center gap-1.5 ${link.used ? 'bg-slate-200 text-slate-500' : 'bg-emerald-100 text-emerald-700'}`}>
+                                {link.used ? <CheckCircle size={12} /> : <Zap size={12} />}
+                                {link.used ? 'Utilizado' : 'Disponível'}
+                              </div>
+                            </td>
+                            <td className="py-4">
+                              <div className="flex items-center gap-2 max-w-md bg-slate-50 p-2 pr-3 rounded-xl border border-slate-100/80">
+                                <code className="text-xs font-mono font-bold text-[#002b5c] truncate flex-1 pl-2">{url}</code>
+                                {!link.used && (
+                                  <button
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(url);
+                                      setCopyFeedback(link.id);
+                                      setTimeout(() => setCopyFeedback(null), 2000);
+                                    }}
+                                    className="p-1.5 bg-white rounded-lg border border-slate-200 text-slate-400 hover:text-[#5c56e9] transition-colors"
+                                    title="Copiar Link"
+                                  >
+                                    {copyFeedback === link.id ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-4">
+                              <span className="text-xs font-bold text-slate-500">
+                                {new Date(link.created_at).toLocaleDateString('pt-BR')}
+                              </span>
+                            </td>
+                            <td className="py-4 pr-4">
+                              {link.used && link.used_by_email ? (
+                                <div className="flex items-center gap-1.5">
+                                  <Users size={12} className="text-slate-400" />
+                                  <span className="text-xs font-bold text-slate-600">{link.used_by_email}</span>
+                                </div>
+                              ) : (
+                                <span className="text-xs font-medium text-slate-300">-</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : (

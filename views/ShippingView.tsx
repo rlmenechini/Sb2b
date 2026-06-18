@@ -64,6 +64,7 @@ const ShippingView: React.FC<ShippingViewProps> = ({ onBack }) => {
               'Eventuais atrasos podem ocorrer por fatores externos, como greve, problemas climáticos, restrições logísticas, endereço incorreto ou ausência de recebedor no local.',
               'É de responsabilidade do cliente preencher corretamente os dados de entrega.',
               'Caso o pedido retorne por endereço incorreto, incompleto, destinatário ausente ou recusa injustificada, um novo frete poderá ser cobrado para reenvio.',
+              'Em algumas localidades, os Correios ou transportadoras poderão, por critérios próprios de logística e operação, direcionar a encomenda para retirada na agência/unidade mais próxima do endereço informado no pedido. Essas definições são realizadas exclusivamente pela transportadora responsável e não podem ser alteradas pela Onbio.',
             ].map((item, idx) => (
               <li key={idx} className="flex items-start gap-4 bg-slate-50 rounded-[1.25rem] border border-slate-100 p-5">
                 <div className="w-6 h-6 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center shrink-0 text-[10px] font-black mt-0.5">

@@ -25,13 +25,28 @@ if ($_SERVER['REQUEST_METHOD'] == 'OPTIONS') {
 
 // 3. CAPTURE REQUEST DETAILS
 $method = $_SERVER['REQUEST_METHOD'];
-$path = isset($_SERVER['PATH_INFO']) ? $_SERVER['PATH_INFO'] : (isset($_SERVER['ORIG_PATH_INFO']) ? $_SERVER['ORIG_PATH_INFO'] : '');
-if (!$path) {
-    $uri_parts = explode('?', $_SERVER['REQUEST_URI'], 2);
-    $path = str_replace('/supabase-proxy.php', '', $uri_parts[0]);
+
+// Suporte a _path query parameter (para Edge Functions, evita dependência de PATH_INFO)
+// Chamada: /supabase-proxy.php?_path=/functions/v1/nome-da-funcao
+if (isset($_GET['_path']) && !empty($_GET['_path'])) {
+    $path = '/' . ltrim($_GET['_path'], '/');
+} else {
+    $path = isset($_SERVER['PATH_INFO']) ? $_SERVER['PATH_INFO'] : (isset($_SERVER['ORIG_PATH_INFO']) ? $_SERVER['ORIG_PATH_INFO'] : '');
+    if (!$path) {
+        $uri_parts = explode('?', $_SERVER['REQUEST_URI'], 2);
+        $path = str_replace('/supabase-proxy.php', '', $uri_parts[0]);
+    }
 }
 
-$queryString = $_SERVER['QUERY_STRING'] ? '?' . $_SERVER['QUERY_STRING'] : '';
+$queryString = '';
+if ($_SERVER['QUERY_STRING']) {
+    // Remove o nosso param _path do query string antes de repassar
+    $params = [];
+    parse_str($_SERVER['QUERY_STRING'], $params);
+    unset($params['_path']);
+    $queryString = count($params) > 0 ? '?' . http_build_query($params) : '';
+}
+
 $targetUrl = $SUPABASE_URL . $path . $queryString;
 $inputBody = file_get_contents('php://input');
 
@@ -55,7 +70,7 @@ if (!isset($incomingHeaders['Authorization']) && !isset($incomingHeaders['author
     }
 }
 
-$headersToForward = ['Authorization', 'apikey', 'Content-Type', 'Prefer', 'X-Client-Info', 'accept-profile', 'x-supabase-api-version'];
+$headersToForward = ['Authorization', 'apikey', 'Content-Type', 'Prefer', 'Accept', 'X-Client-Info', 'accept-profile', 'x-supabase-api-version'];
 
 foreach ($incomingHeaders as $name => $value) {
     $lowerName = strtolower($name);

@@ -111,7 +111,7 @@ serve(async (req) => {
                 .single();
 
             if (existingOrder) {
-                const isInProcess = existingOrder.payment_status === 'in_process' || existingOrder.payment_status === 'pending';
+                const isInProcess = existingOrder.payment_status === 'in_process';
                 const updatedAt = existingOrder.updated_at ? new Date(existingOrder.updated_at).getTime() : 0;
                 const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
 

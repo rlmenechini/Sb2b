@@ -1,5 +1,43 @@
 
-import { supabase, supabaseDirect } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
+
+// Edge Functions em produção: usa proxy dedicado (edge-function-proxy.php)
+// O nome da função vai no corpo JSON (_fn) - evita PATH_INFO e query param issues na Hostinger
+const SUPABASE_RAW_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const IS_PROD = import.meta.env.PROD;
+const EDGE_PROXY_URL = typeof window !== 'undefined' ? `${window.location.origin}/edge-function-proxy.php` : 'https://onbio.eco.br/edge-function-proxy.php';
+
+const invokeEdgeFunction = async (functionName: string, body: any): Promise<any> => {
+    // Adiciona timestamp para evitar cache do browser/proxy
+    const url = IS_PROD
+        ? `${EDGE_PROXY_URL}?v=${Date.now()}`
+        : `${SUPABASE_RAW_URL}/functions/v1/${functionName}`;
+
+    // Em produção inclui _fn no body para que o proxy saiba qual função chamar
+    const payload = IS_PROD ? { ...body, _fn: functionName } : body;
+
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+            'apikey': SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+        const errText = await response.text().catch(() => response.statusText);
+        throw new Error(`[v1.2.1] Edge Function error (${response.status}): ${errText.substring(0, 200)}`);
+    }
+    
+    try {
+        return await response.json();
+    } catch (e) {
+        const text = await response.text().catch(() => 'No body');
+        throw new Error(`[v1.2.1] Erro ao processar JSON: ${text.substring(0, 300)}`);
+    }
+};
 
 export interface ShippingItem {
     weight: number; // kg
@@ -55,8 +93,7 @@ export const calculateFreight = async (
         console.log("Origin:", originZip, "Destination:", destinationZip);
         console.log("Total Value:", totalValue);
 
-        const { data, error } = await supabaseDirect.functions.invoke('calculate-shipping', {
-            body: {
+        const data = await invokeEdgeFunction('calculate-shipping', {
                 action: 'calculate',
                 items,
                 originZip,
@@ -64,16 +101,9 @@ export const calculateFreight = async (
                 token,
                 isSandbox,
                 totalValue
-            }
-        });
-
-        if (error) {
-            console.error("Supabase Function Error:", error);
-            throw new Error(error.message || 'Erro ao conectar com serviço de frete');
-        }
+            });
 
         if (data && (data.error || data.message)) {
-            // Se for cotação, a API retorna um array. Se for erro, retorna objeto com error ou message.
             if (!Array.isArray(data)) {
                 throw new Error(data.error || data.message);
             }
@@ -117,17 +147,15 @@ export const emitShippingLabel = async (
     try {
         console.log("=== [SuperFrete] Iniciando geração de etiqueta otimizada ===");
 
-        const { data, error } = await supabaseDirect.functions.invoke('calculate-shipping', {
-            body: {
+        const data = await invokeEdgeFunction('calculate-shipping', {
                 action: 'emit-label',
                 orderData,
                 token,
                 isSandbox
-            }
-        });
+            });
 
-        if (error || data?.error || data?.message) {
-            const errorMsg = error?.message || data?.error || data?.message || 'Erro desconhecido na geração da etiqueta';
+        if (data?.error || data?.message) {
+            const errorMsg = data?.error || data?.message || 'Erro desconhecido na geração da etiqueta';
             const details = data?.details ? JSON.stringify(data.details) : '';
             throw new Error(`${errorMsg} ${details}`);
         }
@@ -159,17 +187,20 @@ export const syncTrackingInfo = async (
     orderCreatedAt?: string
 ): Promise<{ tracking: string; status: string; history: any[]; labelUrl?: string; isSandboxMock?: boolean }> => {
     try {
-        const { data, error } = await supabaseDirect.functions.invoke('calculate-shipping', {
-            body: {
+        const data = await invokeEdgeFunction('calculate-shipping', {
                 action: 'sync-tracking',
                 labelId,
                 token,
                 isSandbox,
                 orderCreatedAt
-            }
-        });
+            });
 
-        if (error || data.error || data.message) throw new Error(error?.message || data.error || data.message);
+        console.log("[SuperFrete] syncTrackingInfo response data:", data);
+
+        if (data.error || data.message) {
+            const errorMsg = data.message || data.error || 'Erro desconhecido na sincronização';
+            throw new Error(errorMsg);
+        }
 
         // Mapear eventos da Super Frete para o nosso formato TrackingEvent
         // Nota: A estrutura real depende da resposta da API.
