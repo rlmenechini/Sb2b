@@ -451,11 +451,11 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       </section>
 
       {/* 5. ONBIO EM AÇÃO (VIDEO SECTION) */}
-      <section className="max-w-[92%] mx-auto px-6 py-4">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+      <section className="w-full md:max-w-[92%] mx-auto px-0 md:px-6 py-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-12 items-center">
           
           {/* Informações à esquerda */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className="lg:col-span-5 space-y-6 px-4 md:px-0">
             <div className="space-y-3">
               <span className="text-xs font-black uppercase tracking-widest text-indigo-600">{config.videoSection.title}</span>
               <h2 className="text-3xl md:text-5xl font-black text-slate-900 leading-tight uppercase tracking-tight italic">
@@ -478,7 +478,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
           {/* Vídeo e Abas à direita */}
           <div className="lg:col-span-7 space-y-4">
             {/* Abas */}
-            <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-2">
+            <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-2 px-4 md:px-0">
               {config.videoSection.tabs.map((tab, idx) => (
                 <button
                   key={idx}
@@ -498,7 +498,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
             </div>
 
             {/* Video Player */}
-            <div className="relative rounded-[2rem] overflow-hidden aspect-video shadow-lg bg-slate-950 border border-slate-200 group">
+            <div className="relative md:rounded-[2rem] rounded-none overflow-hidden aspect-video shadow-lg bg-slate-950 border-y md:border border-slate-200 group">
               {isPlayingVideo ? (
                 (() => {
                   const videoUrl = config.videoSection.tabs[activeVideoTab]?.videoUrl || config.videoSection.youtubeUrl;
@@ -539,9 +539,9 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   <div className="absolute inset-0 bg-slate-900/30 z-10 flex items-center justify-center">
                     <button
                       onClick={() => setIsPlayingVideo(true)}
-                      className="bg-white text-indigo-600 p-6 rounded-full shadow-2xl hover:scale-110 transition-transform duration-300 z-20 flex items-center justify-center"
+                      className="w-20 h-20 rounded-full bg-white text-indigo-600 flex items-center justify-center shadow-2xl hover:scale-110 transition-transform z-20"
                     >
-                      <Play size={32} fill="currentColor" className="ml-1" />
+                      <Play size={32} fill="currentColor" className="ml-2 text-indigo-600" />
                     </button>
                   </div>
                 </>
