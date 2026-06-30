@@ -36,6 +36,7 @@ export interface HomeComercialConfig {
     description: string;
     imageUrl: string;
     buttonLink: string;
+    categoryId?: string;
     order: number;
   }[];
   videoSection: {
@@ -163,19 +164,19 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
 
 interface HomeComercialViewProps {
   products: Product[];
+  categories?: { id: string; name: string }[];
   testimonials?: Testimonial[];
   onAddToCart: (p: Product) => void;
-  onProductClick: (p: Product) => void;
   onCheckout: () => void;
-  onNavigate: (view: any) => void;
+  onNavigate: (view: any, categoryId?: string) => void;
   config?: HomeComercialConfig;
 }
 
 const HomeComercialView: React.FC<HomeComercialViewProps> = ({
   products,
+  categories = [],
   testimonials = [],
   onAddToCart,
-  onProductClick,
   onCheckout,
   onNavigate,
   config = DEFAULT_HOME_COMERCIAL_CONFIG
@@ -418,7 +419,10 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
               <div
                 key={line.id}
                 onClick={() => {
-                  if (line.buttonLink) {
+                  if (line.categoryId) {
+                    // Navega para a loja e seleciona a categoria vinculada
+                    onNavigate('store', line.categoryId);
+                  } else if (line.buttonLink) {
                     if (line.buttonLink.startsWith('#')) {
                       const el = document.getElementById(line.buttonLink.substring(1));
                       if (el) el.scrollIntoView({ behavior: 'smooth' });

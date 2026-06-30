@@ -65,9 +65,18 @@ export interface BlingOrderQueue {
   updatedAt: string;
 }
 
+export interface CategoryVideo {
+  id: string;
+  url: string;
+  title: string;
+  description?: string;
+}
+
 export interface SubCategory {
   id: string;
   name: string;
+  order?: number;
+  affiliateDiscountPercentage?: number;
 }
 
 export interface Category {
@@ -75,7 +84,10 @@ export interface Category {
   name: string;
   iconName: string;
   description?: string;
+  bannerUrl?: string;
+  infoImageUrl?: string;
   subCategories?: SubCategory[];
+  videos?: CategoryVideo[];
   affiliateDiscountPercentage?: number;
   isFeatured?: boolean;
   featuredOrder?: number;
@@ -118,7 +130,10 @@ export interface Product {
   };
   usageInstructions?: string;
   importantInfo?: string;
-  includedItems?: string;
+  variationImages?: {
+    [key: string]: string;
+  };
+  fragranceIcon?: string;
   is_enabled?: boolean;
 }
 
@@ -281,6 +296,7 @@ export interface SiteCustomization {
   banners: string[];
   primaryColor: string;
   secondaryColor: string;
+  footerImageUrl?: string;
 }
 
 export interface Testimonial {

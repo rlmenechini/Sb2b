@@ -1,35 +1,34 @@
-
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Product, Category, Testimonial } from '../types';
-import { Plus, ShoppingBag, LayoutGrid, Droplets, Wind, ChevronRight, Sparkles, Star, ArrowRight, ChevronLeft, Quote, Home } from 'lucide-react';
+import { Plus, ShoppingBag, LayoutGrid, Droplets, Wind, ChevronRight, Sparkles, Star, ArrowRight, Quote, Home, Edit, Trash2 } from 'lucide-react';
 
 interface StoreViewProps {
   products: Product[];
   categories: Category[];
   testimonials?: Testimonial[];
   onAddToCart: (p: Product) => void;
-  onProductClick: (p: Product) => void;
   onCheckout: () => void;
   banners?: string[];
   selectedCategoryId: string | null;
   onSelectCategory: (id: string | null) => void;
+  footerImageUrl?: string;
 }
 
-const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonials = [], onAddToCart, onProductClick, onCheckout, banners = [], selectedCategoryId, onSelectCategory }) => {
-  const [currentBanner, setCurrentBanner] = useState(0);
+const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonials = [], onAddToCart, onCheckout, banners = [], selectedCategoryId, onSelectCategory, footerImageUrl }) => {
+  const [activeVideoEmbed, setActiveVideoEmbed] = useState<string | null>(null);
 
   const formatCurrency = (value: number) => {
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  // Autoplay para o Carrossel
-  useEffect(() => {
-    if (banners.length <= 1) return;
-    const interval = setInterval(() => {
-      setCurrentBanner(prev => (prev + 1) % banners.length);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [banners.length]);
+  // Banner dinâmico: categoria selecionada ou primeiro banner padrão
+  const activeBannerUrl = useMemo(() => {
+    if (selectedCategoryId) {
+      const cat = categories.find(c => c.id === selectedCategoryId);
+      if (cat?.bannerUrl) return cat.bannerUrl;
+    }
+    return banners[0] || null;
+  }, [selectedCategoryId, categories, banners]);
 
   const featuredSections = useMemo(() => {
     return categories
@@ -50,11 +49,6 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       }))
       .filter(section => section.products.length > 0);
   }, [products, categories]);
-
-  const filteredProducts = useMemo(() => {
-    if (!selectedCategoryId) return null;
-    return products.filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false && p.id !== 'p_kit_adesao');
-  }, [products, selectedCategoryId]);
 
   const approvedTestimonials = useMemo(() =>
     testimonials.filter(t => t.status === 'APPROVED')
@@ -81,129 +75,356 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     return 'bg-indigo-600';
   };
 
-  const ProductCard: React.FC<{ product: Product }> = ({ product }) => (
-    <div
-      onClick={() => onProductClick(product)}
-      className="group cursor-pointer bg-white rounded-[1.5rem] border border-slate-200 overflow-hidden hover:border-[#002b5c]/30 hover:shadow-lg transition-all duration-300 flex flex-col h-full"
-    >
-      <div className="relative overflow-hidden aspect-[1.3/1] p-3 bg-[#fcfcfc] flex items-center justify-center">
-        <img
-          src={product.images[0]}
-          alt={product.name}
-          className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 ease-out"
-        />
-        {product.discountPrice && product.stock > 0 && (
-          <div className="absolute top-3 left-3 bg-emerald-600 text-white px-2 py-1 rounded-lg font-black text-[9px] uppercase tracking-widest shadow flex items-center gap-1 animate-pulse">
-            <Sparkles size={10} /> -{Math.round((1 - product.discountPrice / (product.originalPrice || product.price)) * 100)}%
-          </div>
-        )}
-      </div>
+  const ProductCard: React.FC<{ product: Product }> = ({ product }) => {
+    const [selectedSize, setSelectedSize] = useState<string>(product.sizes?.[0] || '');
 
-      <div className="p-4 sm:p-5 flex-1 flex flex-col">
-        <h3 className="text-[12px] sm:text-[15px] font-black text-slate-900 mb-2 group-hover:text-[#002b5c] transition-colors leading-tight uppercase italic line-clamp-3 min-h-[2.8rem] sm:min-h-[2.5rem]">
-          {product.name}
-        </h3>
-        
-        <div className="flex items-center justify-between pt-3 sm:pt-4 border-t border-slate-100 mt-auto gap-1">
-          <div className="flex flex-col min-w-0">
-            {product.stock <= 0 ? (
-              <div className="flex flex-col">
-                <span className="text-[8px] sm:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Status</span>
-                <span className="text-lg sm:text-xl font-black text-red-600 tracking-tighter italic uppercase leading-none">Esgotado</span>
-              </div>
-            ) : product.discountPrice ? (
-              <div className="flex flex-col min-w-0">
-                <span className="text-[7px] sm:text-[8px] font-black text-slate-400 uppercase tracking-widest leading-none mb-0.5 truncate">De R$ {formatCurrency(product.originalPrice || product.price)}</span>
-                <div className="flex flex-col">
-                  <span className="text-[8px] sm:text-[9px] font-black text-emerald-600 uppercase tracking-widest leading-none">Por</span>
-                  <span className="text-lg sm:text-xl font-black text-emerald-600 tracking-tighter whitespace-nowrap">R$ {formatCurrency(product.discountPrice)}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col">
-                <span className="text-[8px] sm:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Apenas</span>
-                <span className="text-lg sm:text-xl font-black text-slate-900 tracking-tighter whitespace-nowrap">R$ {formatCurrency(product.price)}</span>
-              </div>
-            )}
+    const selectedSizeIndex = useMemo(() => {
+      if (!selectedSize || !product.sizes) return -1;
+      return product.sizes.indexOf(selectedSize);
+    }, [selectedSize, product.sizes]);
+
+    const displayPrice = useMemo(() => {
+      if (selectedSizeIndex !== -1 && product.sizePrices && product.sizePrices[selectedSizeIndex] !== undefined) {
+        return product.sizePrices[selectedSizeIndex];
+      }
+      return product.discountPrice || product.price;
+    }, [selectedSizeIndex, product.sizePrices, product.discountPrice, product.price]);
+
+    const displayImage = useMemo(() => {
+      if (selectedSize && product.variationImages && product.variationImages[selectedSize]) {
+        return product.variationImages[selectedSize];
+      }
+      return product.images[0] || 'https://via.placeholder.com/400';
+    }, [selectedSize, product.variationImages, product.images]);
+
+    const getBuyButtonColor = () => {
+      const name = product.name.toLowerCase();
+      if (name.includes('lavanda')) return 'bg-indigo-700 hover:bg-indigo-850';
+      if (name.includes('algas') || name.includes('azul')) return 'bg-[#0052a3] hover:bg-[#003d7a]';
+      if (name.includes('campestre') || name.includes('vermelho') || name.includes('laranja')) return 'bg-orange-700 hover:bg-orange-850';
+      if (name.includes('citrus') || name.includes('limão') || name.includes('verde')) return 'bg-emerald-700 hover:bg-emerald-850';
+      return 'bg-slate-700 hover:bg-slate-800';
+    };
+
+    const getFragranceLabel = () => {
+      if (product.name.toLowerCase().includes('lavanda')) return { name: 'Lavanda', color: 'text-indigo-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/lavender-icon.png' };
+      if (product.name.toLowerCase().includes('algas')) return { name: 'Algas', color: 'text-[#0052a3]', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/algas-icon.png' };
+      if (product.name.toLowerCase().includes('campestre')) return { name: 'Campestre', color: 'text-orange-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/campestre-icon.png' };
+      if (product.name.toLowerCase().includes('citrus')) return { name: 'Cítrus', color: 'text-emerald-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/citrus-icon.png' };
+      return { name: 'Sem Aroma', color: 'text-slate-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/semaroma-icon.png' };
+    };
+
+    const fragrance = getFragranceLabel();
+
+    const handleBuyClick = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      const itemToCart: Product = {
+        ...product,
+        price: displayPrice,
+        discountPrice: undefined
+      };
+      onAddToCart({
+        ...itemToCart,
+        selectedSize: selectedSize || undefined
+      });
+    };
+
+    const renderFragranceIllustration = () => {
+      const name = fragrance.name.toLowerCase();
+      if (name === 'lavanda') {
+        return (
+          <div className="flex justify-center items-center gap-1 opacity-80 h-10">
+            <svg width="60" height="24" viewBox="0 0 60 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M30 22V8" stroke="#6366f1" strokeWidth="1.5" strokeLinecap="round" />
+              <circle cx="30" cy="6" r="3" fill="#818cf8" />
+              <circle cx="27" cy="10" r="2.5" fill="#a78bfa" />
+              <circle cx="33" cy="11" r="2.5" fill="#a78bfa" />
+            </svg>
           </div>
-          
-          <div className="flex items-center gap-0.5 sm:gap-1 text-[#002b5c] group-hover:translate-x-1 transition-transform shrink-0">
-            <span className="hidden sm:inline text-[9px] font-black uppercase tracking-widest">Ver detalhes</span>
-            <ChevronRight size={16} strokeWidth={3} />
-          </div>
+        );
+      }
+      return (
+        <div className="flex justify-center items-center gap-1 opacity-85 h-10">
+          <svg width="60" height="24" viewBox="0 0 60 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="30" cy="12" r="2.5" fill="#e2e8f0" stroke="#cbd5e1" strokeWidth="1" />
+            <circle cx="30" cy="12" r="1.5" fill="#eab308" />
+          </svg>
         </div>
+      );
+    };
+
+    const getCardStyles = () => {
+      const name = fragrance.name.toLowerCase();
+      if (name === 'lavanda') return { bg: 'bg-[#f6f3ff]', border: 'border-purple-100 hover:border-purple-200' };
+      if (name === 'algas') return { bg: 'bg-[#f0f7ff]', border: 'border-blue-100 hover:border-blue-200' };
+      if (name === 'campestre') return { bg: 'bg-[#fffbf5]', border: 'border-orange-100 hover:border-orange-200' };
+      if (name === 'cítrus') return { bg: 'bg-[#f5fbf0]', border: 'border-emerald-100 hover:border-emerald-200' };
+      return { bg: 'bg-[#fafafa]', border: 'border-slate-200/60 hover:border-slate-350' };
+    };
+
+    const cardStyle = getCardStyles();
+
+    return (
+      <div className={`group rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-4 space-y-3 ${cardStyle.bg} ${cardStyle.border}`}>
+        <div className="text-center">
+          <h4 className={`text-lg font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
+        </div>
+
+        {product.fragranceIcon ? (
+          <div className="flex justify-center items-center h-20 w-full overflow-hidden mt-0">
+            <img src={product.fragranceIcon} alt="Fragrância ícone" className="h-full object-contain mix-blend-multiply" />
+          </div>
+        ) : (
+          renderFragranceIllustration()
+        )}
+
+        <div className="relative aspect-[1/1.05] w-full flex items-center justify-center -my-2 overflow-hidden">
+          <img src={displayImage} alt={product.name} className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 mix-blend-multiply" />
+          {(() => {
+            const hasDiscount =
+              (product.originalSizePrices && product.sizePrices && selectedSizeIndex !== -1 &&
+                product.originalSizePrices[selectedSizeIndex] > product.sizePrices[selectedSizeIndex]) ||
+              (product.originalPrice && product.originalPrice > displayPrice);
+
+            if (!hasDiscount) return null;
+
+            const originalVal =
+              (product.originalSizePrices && selectedSizeIndex !== -1
+                ? product.originalSizePrices[selectedSizeIndex]
+                : product.originalPrice) || 0;
+            const currentVal =
+              (product.sizePrices && selectedSizeIndex !== -1
+                ? product.sizePrices[selectedSizeIndex]
+                : displayPrice) || displayPrice;
+            const pct = originalVal > 0 ? Math.round((1 - currentVal / originalVal) * 100) : 0;
+
+            if (pct <= 0) return null;
+
+            return (
+              <div className="absolute top-2 right-2 flex flex-col items-center justify-center bg-gradient-to-br from-emerald-500 to-green-600 text-white rounded-xl px-2.5 py-1.5 shadow-lg shadow-green-500/30 animate-in zoom-in duration-300">
+                <span className="text-[9px] font-black uppercase tracking-wider leading-none opacity-90">Parceiro</span>
+                <span className="text-lg font-black leading-tight">-{pct}%</span>
+              </div>
+            );
+          })()}
+        </div>
+
+        {product.sizes && product.sizes.length > 0 ? (
+          <div className="flex gap-2 justify-center items-center">
+            {product.sizes.map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedSize(size);
+                }}
+                className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${selectedSize === size
+                    ? 'bg-white border-indigo-600 text-indigo-900 shadow-sm'
+                    : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+              >
+                {size}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="h-[38px]" />
+        )}
+
+        <div className="text-center py-1 flex flex-col justify-center items-center min-h-[50px]">
+          {(() => {
+            const hasDiscount = selectedSizeIndex !== -1 && product.originalSizePrices && product.originalSizePrices[selectedSizeIndex] !== undefined && product.originalSizePrices[selectedSizeIndex] > displayPrice;
+            const originalVal = hasDiscount ? product.originalSizePrices![selectedSizeIndex] : (product.originalPrice && product.originalPrice > displayPrice ? product.originalPrice : null);
+
+            if (originalVal) {
+              return (
+                <>
+                  <p className="text-[10px] font-bold text-[#7a8a9e] uppercase tracking-wider leading-none">
+                    DE R$ {formatCurrency(originalVal)}
+                  </p>
+                  <p className="text-[10px] font-black text-[#0fa87f] uppercase tracking-wider mt-0.5 leading-none">POR</p>
+                  <p className="text-xl font-black text-[#0f8c6e] tracking-tight">R$ {formatCurrency(displayPrice)}</p>
+                </>
+              );
+            }
+            return (
+              <>
+                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Valor</p>
+                <p className="text-lg font-black text-[#002b5c] tracking-tight">R$ {formatCurrency(displayPrice)}</p>
+              </>
+            );
+          })()}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleBuyClick}
+          className={`w-full py-4 rounded-2xl text-white font-black text-xs uppercase tracking-widest transition-all ${getBuyButtonColor()} active:scale-98 shadow-md`}
+        >
+          COMPRAR
+        </button>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-12">
-      <section className="px-4 md:px-8 lg:px-12">
-        <div className="relative overflow-hidden bg-[#002b5c] rounded-[1.5rem] min-h-[200px] md:min-h-[300px] flex items-center shadow-lg group/banner">
-          {banners.length > 0 ? (
-            <>
-              {banners.map((img, idx) => (
-                <img
-                  key={idx}
-                  src={img}
-                  alt={`Banner Onbio ${idx + 1}`}
-                  className={`absolute inset-0 w-full h-full object-cover object-[center_20%] transition-opacity duration-1000 ease-in-out ${idx === currentBanner ? 'opacity-100' : 'opacity-0'}`}
-                />
-              ))}
-
-              {/* Controles de Navegação do Carrossel */}
-              {banners.length > 1 && (
-                <>
-                  <div className="absolute inset-y-0 left-4 flex items-center opacity-0 group-hover/banner:opacity-100 transition-opacity z-20">
-                    <button onClick={() => setCurrentBanner(prev => (prev - 1 + banners.length) % banners.length)} className="bg-white/10 backdrop-blur-md hover:bg-white/30 text-white p-3 rounded-full transition-all">
-                      <ChevronLeft size={24} />
-                    </button>
-                  </div>
-                  <div className="absolute inset-y-0 right-4 flex items-center opacity-0 group-hover/banner:opacity-100 transition-opacity z-20">
-                    <button onClick={() => setCurrentBanner(prev => (prev + 1) % banners.length)} className="bg-white/10 backdrop-blur-md hover:bg-white/30 text-white p-3 rounded-full transition-all">
-                      <ChevronRight size={24} />
-                    </button>
-                  </div>
-
-                  {/* Dots do Carrossel */}
-                  <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-3 z-20">
-                    {banners.map((_, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => setCurrentBanner(idx)}
-                        className={`h-2 rounded-full transition-all duration-300 ${idx === currentBanner ? 'w-8 bg-white shadow-lg' : 'w-2 bg-white/40'}`}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
-            </>
+      <section className="w-screen relative left-1/2 -translate-x-1/2">
+        <div className="w-full overflow-hidden bg-[#002b5c]">
+          {activeBannerUrl ? (
+            <img
+              key={activeBannerUrl}
+              src={activeBannerUrl}
+              alt="Banner"
+              className="w-full h-auto block transition-opacity duration-700 ease-in-out"
+            />
           ) : (
             <img
               src="https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=2000"
               alt="Banner Default"
-              className="absolute inset-0 w-full h-full object-cover object-center"
+              className="w-full h-auto block"
             />
           )}
         </div>
       </section>
 
-      <section className="flex items-center justify-center sticky top-24 z-30 -mt-8">
-        <div className="bg-white/90 backdrop-blur-md p-1.5 rounded-[1.5rem] flex gap-1 shadow-lg border border-slate-100 overflow-x-auto scrollbar-hide">
-          <button onClick={() => onSelectCategory(null)} className={`px-6 py-2.5 rounded-[1rem] font-black text-xs transition-all uppercase tracking-widest ${!selectedCategoryId ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>Início</button>
-          {categories.filter(c => c.is_enabled !== false).map(cat => (
-            <button key={cat.id} onClick={() => onSelectCategory(cat.id)} className={`px-6 py-2.5 rounded-[1rem] font-black text-xs transition-all uppercase tracking-widest ${selectedCategoryId === cat.id ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>{cat.name}</button>
-          ))}
-        </div>
-      </section>
+
+
+
+
 
       {selectedCategoryId ? (
-        <section className="animate-in fade-in duration-500 px-4 md:px-8 lg:px-16">
-          <h2 className="text-xl font-black text-slate-900 mb-6 tracking-tighter uppercase border-l-[6px] border-[#002b5c] pl-4 italic">{categories.find(c => c.id === selectedCategoryId)?.name}</h2>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-            {filteredProducts?.map(p => <ProductCard key={p.id} product={p} />)}
+        <div className="space-y-12">
+          <div className="animate-in fade-in duration-500 space-y-8">
+            {(() => {
+              const cat = categories.find(c => c.id === selectedCategoryId);
+              const titleText = cat ? `ESCOLHA OS PRODUTOS DE ${cat.name}` : '';
+              const subtitleText = cat ? `Soluções eficientes para limpeza de superfícies` : '';
+
+              return (
+                <section className="text-center px-4 max-w-4xl mx-auto my-8 space-y-2">
+                  <h3 className="text-[#1d1b84] font-bold text-xl md:text-2xl tracking-wide uppercase">
+                    {titleText}
+                  </h3>
+                  <p className="text-[#2b2b80] font-medium text-xs md:text-sm">
+                    {subtitleText}
+                  </p>
+                </section>
+              );
+            })()}
+
+            <div className="space-y-12">
+              {(() => {
+                const cat = categories.find(c => c.id === selectedCategoryId);
+                if (!cat) return null;
+
+                const subCategories = cat.subCategories ? [...cat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+                const catProducts = products.filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false);
+
+                if (subCategories.length === 0) {
+                  return (
+                    <section className="px-4 md:px-8 lg:px-16">
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+                        {catProducts.map(p => <ProductCard key={p.id} product={p} />)}
+                      </div>
+                    </section>
+                  );
+                }
+
+                return (
+                  <div className="space-y-12">
+                    {subCategories.map(sub => {
+                      const subProducts = catProducts.filter(p => p.subCategoryId === sub.id);
+                      if (subProducts.length === 0) return null;
+                      return (
+                        <section key={sub.id} className="px-4 md:px-8 lg:px-16">
+                          <div className="text-center mb-8">
+                            <h4 className="text-xl font-black text-[#002b5c] uppercase tracking-widest italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-[#002b5c] after:rounded-full">
+                              {sub.name}
+                            </h4>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+                            {subProducts.map(p => <ProductCard key={p.id} product={p} />)}
+                          </div>
+                        </section>
+                      );
+                    })}
+
+                    {(() => {
+                      const noSubProducts = catProducts.filter(p => !p.subCategoryId);
+                      if (noSubProducts.length === 0) return null;
+                      return (
+                        <section className="px-4 md:px-8 lg:px-16">
+                          <div className="text-center mb-8">
+                            <h4 className="text-xl font-black text-slate-400 uppercase tracking-widest italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-slate-300 after:rounded-full">
+                              Outros Produtos
+                            </h4>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+                            {noSubProducts.map(p => <ProductCard key={p.id} product={p} />)}
+                          </div>
+                        </section>
+                      );
+                    })()}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Seção de Vídeos de Uso da Categoria */}
+            {(() => {
+              const currentCat = categories.find(c => c.id === selectedCategoryId);
+              const videos = currentCat?.videos || [];
+              if (videos.length === 0) return null;
+
+              const getYouTubeId = (url: string) => {
+                const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+                const match = url.match(regExp);
+                return (match && match[2].length === 11) ? match[2] : null;
+              };
+
+              return (
+                <section className="py-16 px-4 md:px-8 lg:px-16 border-t border-slate-100 mt-16 bg-slate-50/50 rounded-[3rem]">
+                  <div className="text-center mb-10">
+                    <h2 className="text-3xl font-black text-slate-900 tracking-tighter uppercase italic">Como usar Onbio</h2>
+                    <p className="text-slate-500 font-medium mt-2">Assista aos vídeos e descubra como um único produto pode transformar toda a sua rotina.</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
+                    {videos.map((vid) => {
+                      const ytId = getYouTubeId(vid.url);
+                      const thumbUrl = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : 'https://via.placeholder.com/480x360';
+                      return (
+                        <div
+                          key={vid.id}
+                          onClick={() => ytId && setActiveVideoEmbed(ytId)}
+                          className="group bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer flex flex-col h-full"
+                        >
+                          <div className="relative aspect-video bg-slate-100 overflow-hidden">
+                            <img src={thumbUrl} alt={vid.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                            <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/40 transition-colors">
+                              <div className="w-12 h-12 rounded-full bg-white text-indigo-900 flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" className="ml-1 text-[#002b5c]">
+                                  <polygon points="5 3 19 12 5 21 5 3" />
+                                </svg>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="p-4 flex-1 flex flex-col justify-between">
+                            <div>
+                              <h4 className="font-black text-slate-800 text-sm leading-tight line-clamp-2">{vid.title}</h4>
+                              {vid.description && <p className="text-xs text-slate-500 mt-1 line-clamp-2 font-medium">{vid.description}</p>}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })()}
           </div>
-        </section>
+        </div>
       ) : (
         <div className="space-y-16">
           {featuredSections.length > 0 ? (
@@ -215,7 +436,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                   </div>
                   <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">{section.category.name}</h2>
                 </div>
-                <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
                   {section.products.map(p => <ProductCard key={p.id} product={p} />)}
                 </div>
               </section>
@@ -228,7 +449,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 </div>
                 <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Todos os Produtos</h2>
               </div>
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
                 {products.filter(p => p.is_enabled !== false && p.id !== 'p_kit_adesao').map(p => <ProductCard key={p.id} product={p} />)}
               </div>
             </section>
@@ -272,6 +493,53 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               </div>
             </section>
           )}
+        </div>
+      )}
+
+      {/* Imagem informativa por categoria (ou rodapé global na home) */}
+      {(() => {
+        const currentCat = selectedCategoryId ? categories.find(c => c.id === selectedCategoryId) : null;
+        const imageUrl = currentCat?.infoImageUrl || (!selectedCategoryId ? footerImageUrl : undefined);
+        if (!imageUrl) return null;
+        return (
+          <section className="w-screen relative left-1/2 -translate-x-1/2 mt-12 overflow-hidden">
+            <img
+              key={imageUrl}
+              src={imageUrl}
+              alt="Informações da categoria"
+              className="w-full h-auto block"
+            />
+          </section>
+        );
+      })()}
+
+      {/* Modal Iframe Player de Vídeo do YouTube */}
+      {activeVideoEmbed && (
+        <div
+          className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300"
+          onClick={() => setActiveVideoEmbed(null)}
+        >
+          <div
+            className="w-full max-w-4xl aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl relative border border-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => setActiveVideoEmbed(null)}
+              className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/90 text-white flex items-center justify-center transition-colors"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+            <iframe
+              src={`https://www.youtube.com/embed/${activeVideoEmbed}?autoplay=1`}
+              title="YouTube video player"
+              frameBorder="0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+              className="w-full h-full"
+            ></iframe>
+          </div>
         </div>
       )}
     </div>

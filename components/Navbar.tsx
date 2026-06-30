@@ -15,10 +15,11 @@ interface NavbarProps {
   onSelectCategory: (id: string | null) => void;
   onClearAffiliate: () => void;
   currentView?: string;
+  onOpenCart?: () => void;
 }
 
 const Navbar: React.FC<NavbarProps> = ({
-  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, onClearAffiliate, logo, categories, onSelectCategory, currentView
+  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, onClearAffiliate, logo, categories, onSelectCategory, currentView, onOpenCart
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [showCategoriesMenu, setShowCategoriesMenu] = useState(false);
@@ -125,7 +126,7 @@ const Navbar: React.FC<NavbarProps> = ({
                   onClick={() => setShowCategoriesMenu(!showCategoriesMenu)}
                   className={linkClass(showCategoriesMenu)}
                 >
-                  <List size={17} /> Produtos <ChevronDown size={14} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
+                  <List size={17} /> Linha de Produtos <ChevronDown size={14} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
                 </button>
                 {showCategoriesMenu && (
                   <div
@@ -233,7 +234,13 @@ const Navbar: React.FC<NavbarProps> = ({
 
             {/* Shopping Bag Icon */}
             <button
-              onClick={() => onViewChange('checkout')}
+              onClick={() => {
+                if (onOpenCart) {
+                  onOpenCart();
+                } else {
+                  onViewChange('checkout');
+                }
+              }}
               className="relative p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
               title="Sacola de Compras"
             >
@@ -261,7 +268,7 @@ const Navbar: React.FC<NavbarProps> = ({
             <Home size={18} /> Início
           </button>
           <div className="space-y-1">
-            <span className="text-[11px] font-bold text-slate-400 tracking-wider uppercase block pb-1">Produtos</span>
+            <span className="text-[11px] font-bold text-slate-400 tracking-wider uppercase block pb-1">Linha de Produtos</span>
             {categories.filter(cat => cat.is_enabled !== false).map((cat) => (
               <button
                 key={cat.id}

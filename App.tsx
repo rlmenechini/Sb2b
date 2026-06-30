@@ -10,7 +10,7 @@ const AdminView = lazy(() => import('./views/AdminView'));
 const CustomerDashboardView = lazy(() => import('./views/CustomerDashboardView'));
 const HomeComercialView = lazy(() => import('./views/HomeComercialView'));
 import CheckoutView from './views/CheckoutView';
-import ProductDetailView from './views/ProductDetailView';
+
 import LoginView from './views/LoginView';
 import AboutView from './views/AboutView';
 import ContactView from './views/ContactView';
@@ -23,6 +23,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import { CookieBanner } from './components/LGPDConsent';
 import { Alert } from './components/Alert';
+import { CartDrawer } from './components/CartDrawer';
 import SupabaseConnectionTest from './src/SupabaseConnectionTest';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -150,12 +151,13 @@ const App: React.FC = () => {
       return [];
     }
   });
-  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'product-detail' | 'customer-dashboard' | 'login' | 'about' | 'security' | 'contact' | 'pre-cadastro' | 'home-comercial'>('home-comercial');
+  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'customer-dashboard' | 'login' | 'about' | 'security' | 'contact' | 'pre-cadastro' | 'home-comercial'>('home-comercial');
   const [homeComercialConfig, setHomeComercialConfig] = useState<any>(null);
   const [dashboardInitialTab, setDashboardInitialTab] = useState<'pedidos' | 'dados' | 'seguranca'>('pedidos');
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [isSyncingBling, setIsSyncingBling] = useState(false);
   const [isCartLoading, setIsCartLoading] = useState(false);
+  const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
 
   // Buscar configuração ativa da Home Comercial se estiver na visualização dela
   useEffect(() => {
@@ -468,28 +470,35 @@ const App: React.FC = () => {
     secondaryColor: '#004a99'
   });
 
-  // Cálculo de Descontos por Categoria (Afiliado/Gerente)
+  // Cálculo de Descontos por Categoria/Subcategoria (Afiliado/Gerente)
+  // Regra: Desconto da Categoria tem prioridade. Se for 0, usa o desconto da Subcategoria do produto.
   const productsWithDiscounts = React.useMemo(() => {
-    // Agora o sistema considera como afiliado ativo tanto quem veio por link quanto o próprio usuário se ele for afiliado ou gestor
     const affiliate = activeAffiliate || (['AFFILIATE', 'MANAGER'].includes(currentUser?.role || '') ? currentUser : null);
-    
+
     if (!affiliate) return products;
 
     return products.map(product => {
       const category = categories.find(c => String(c.id) === String(product.categoryId));
-      const discountPct = category?.affiliateDiscountPercentage || 0;
+
+      // 1️⃣ Prioridade: desconto da Categoria (aplica a todos os produtos da categoria)
+      const categoryDiscount = category?.affiliateDiscountPercentage || 0;
+
+      // 2️⃣ Fallback: desconto da Subcategoria (só se categoria = 0)
+      const subCategory = category?.subCategories?.find(sc => String(sc.id) === String(product.subCategoryId));
+      const subCategoryDiscount = subCategory?.affiliateDiscountPercentage || 0;
+
+      const discountPct = categoryDiscount > 0 ? categoryDiscount : subCategoryDiscount;
 
       if (discountPct > 0) {
-        // Se o produto já possui um preço promocional (originalPrice), pulamos para não acumular
+        // Não acumula desconto sobre produto que já tem preço promocional
         if ((product as any).originalPrice) return product;
 
-        // Se o produto tem tamanhos e preços por tamanho, aplicamos o desconto em cada um
+        // Produto com tamanhos/variações
         if (product.sizes && product.sizePrices) {
           return {
             ...product,
-            originalSizePrices: [...product.sizePrices], // Preservamos os preços originais
+            originalSizePrices: [...product.sizePrices],
             sizePrices: product.sizePrices.map(p => Number((p * (1 - discountPct)).toFixed(2))),
-            // Para o preço base (usado no grid se não houver tamanho pré-selecionado)
             originalPrice: product.price > 0 ? product.price : undefined,
             discountPrice: product.price > 0 ? Number((product.price * (1 - discountPct)).toFixed(2)) : undefined
           };
@@ -498,11 +507,12 @@ const App: React.FC = () => {
         // Produto simples (sem tamanhos)
         return {
           ...product,
-          price: Number((product.price * (1 - discountPct)).toFixed(2)), // Atualiza o preço principal
+          price: Number((product.price * (1 - discountPct)).toFixed(2)),
           originalPrice: product.price,
           discountPrice: Number((product.price * (1 - discountPct)).toFixed(2))
         };
       }
+
       return product;
     });
   }, [products, categories, activeAffiliate, currentUser]);
@@ -620,6 +630,18 @@ const App: React.FC = () => {
     hasLoadedDeferredRef.current = true;
   }, [handleRefreshBlingQueue]);
 
+  // Invalidar cache de produtos e categorias no mount se houver parâmetro ref na URL
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const refCode = searchParams.get('ref') || (window.location.hash.includes('ref=') ? new URLSearchParams(window.location.hash.split('?')[1] || window.location.hash.replace('#', '')).get('ref') : null);
+    if (refCode) {
+      console.log('[Cache] Link de parceiro detectado na inicialização. Invalidando caches de dados para garantir descontos corretos.');
+      localStorage.removeItem('onbio_products_cache');
+      localStorage.removeItem('onbio_categories_cache');
+      localStorage.removeItem('onbio_cache_timestamp');
+    }
+  }, []);
+
   const loadData = useCallback(async () => {
     const startTime = performance.now();
     console.log('[ParallelLoad] Iniciando carregamento crítico...');
@@ -664,18 +686,20 @@ const App: React.FC = () => {
         ...p,
         images: Array.isArray(p.images) ? p.images.map(getProxiedUrl) : [],
         price: parseFloat(p.price),
-        discountPrice: p.discount_price ? parseFloat(p.discount_price) : undefined,
-        originalPrice: p.original_price ? parseFloat(p.original_price) : undefined,
-        categoryId: p.category_id,
-        subCategoryId: p.sub_category_id,
-        variationSkus: p.variation_skus,
-        variationDimensions: p.variation_dimensions,
-        sizePrices: p.size_prices,
-        originalSizePrices: p.original_size_prices,
-        usageInstructions: p.usage_instructions,
-        importantInfo: p.important_info,
-        includedItems: p.included_items,
-        cstCsosn: p.cst_csosn,
+        discountPrice: p.discount_price ? parseFloat(p.discount_price) : (p.discountPrice ? parseFloat(p.discountPrice) : undefined),
+        originalPrice: p.original_price ? parseFloat(p.original_price) : (p.originalPrice ? parseFloat(p.originalPrice) : undefined),
+        categoryId: p.category_id || p.categoryId,
+        subCategoryId: p.sub_category_id || p.subCategoryId,
+        variationSkus: p.variation_skus || p.variationSkus,
+        variationDimensions: p.variation_dimensions || p.variationDimensions,
+        variationImages: p.variation_images || p.variationImages,
+        fragranceIcon: p.fragrance_icon || p.fragranceIcon,
+        sizePrices: p.size_prices || p.sizePrices,
+        originalSizePrices: p.original_size_prices || p.originalSizePrices,
+        usageInstructions: p.usage_instructions || p.usageInstructions,
+        importantInfo: p.important_info || p.importantInfo,
+        includedItems: p.included_items || p.includedItems,
+        cstCsosn: p.cst_csosn || p.cstCsosn,
         weight: p.weight ? parseFloat(p.weight) : undefined,
         width: p.width ? parseFloat(p.width) : undefined,
         height: p.height ? parseFloat(p.height) : undefined,
@@ -719,7 +743,15 @@ const App: React.FC = () => {
         const sorted = categoriesRes.data.map((c: any) => ({
           ...c,
           iconName: c.icon_name,
-          subCategories: c.sub_categories,
+          bannerUrl: c.banner_url,
+          infoImageUrl: c.info_image_url,
+          subCategories: Array.isArray(c.sub_categories) ? c.sub_categories.map((sc: any) => ({
+            id: sc.id,
+            name: sc.name,
+            order: sc.order,
+            affiliateDiscountPercentage: sc.affiliateDiscountPercentage ?? parseFloat(sc.affiliate_discount_percentage || 0)
+          })) : undefined,
+          videos: Array.isArray(c.videos) ? c.videos : [],
           affiliateDiscountPercentage: parseFloat(c.affiliate_discount_percentage || 0),
           isFeatured: c.is_featured,
           featuredOrder: c.featured_order !== undefined ? parseInt(c.featured_order) : 0,
@@ -740,7 +772,8 @@ const App: React.FC = () => {
               ? customizationRes.data.banners.map(getProxiedUrl)
               : [],
             primaryColor: customizationRes.data.primary_color,
-            secondaryColor: customizationRes.data.secondary_color
+            secondaryColor: customizationRes.data.secondary_color,
+            footerImageUrl: customizationRes.data.footer_image_url || undefined
           });
         }
       }).catch(() => { /* customização opcional - ignora */ });
@@ -1059,15 +1092,10 @@ const App: React.FC = () => {
 
     // Sincronizar com Supabase se logado e não estiver em processo de carga
     if (currentUser && !isLoadingAuth && !isCartLoading) {
-      // Se o carrinho está vazio, limpamos o banco IMEDIATAMENTE para evitar "itens fantasmas"
-      if (cart.length === 0) {
-        syncCartToSupabase(currentUser.id, []);
-        return;
-      }
-
+      // Debounce unificado de 1.5s — evita bloquear o click handler em qualquer caso
       const syncTimeout = setTimeout(() => {
         syncCartToSupabase(currentUser.id, cart);
-      }, 1000); // Debounce de 1s para edições de quantidade
+      }, 1500);
       return () => clearTimeout(syncTimeout);
     }
   }, [cart, currentUser, isLoadingAuth, isCartLoading]);
@@ -1500,43 +1528,11 @@ const App: React.FC = () => {
             name: affiliate.name,
             managerId: affiliate.managerId || null,
           }));
+        } else if (!affiliate) {
+          handleClearAffiliate();
         }
       } else {
-        // Lê o objeto completo da sessão salva (fallback para chave legada por compatibilidade)
-        const sessionStr = localStorage.getItem('onbio_affiliate_session');
-        const savedSession = sessionStr ? JSON.parse(sessionStr) : null;
-        const savedId = savedSession?.id || localStorage.getItem('onbio_active_affiliate_id');
-
-        if (savedId && !activeAffiliateRef.current) {
-          const affiliate = usersRef.current.find(u => u.id === savedId);
-          if (affiliate) {
-            setActiveAffiliate(affiliate);
-            // Atualiza a sessão com dados atuais do usuário
-            localStorage.setItem('onbio_affiliate_session', JSON.stringify({
-              id: affiliate.id,
-              name: affiliate.name,
-              managerId: affiliate.managerId || null,
-            }));
-          } else if (savedSession) {
-            // Sessao completa no storage: usa diretamente sem busca no banco
-            setActiveAffiliate(savedSession as any);
-          } else {
-            // Fallback: busca por ID no banco
-            supabase.from('users').select('*').eq('id', savedId).maybeSingle().then(({ data }) => {
-              if (data && isMounted) {
-                const foundAff = formatUserData(data);
-                if (foundAff.id !== activeAffiliateRef.current?.id) {
-                  setActiveAffiliate(foundAff);
-                  localStorage.setItem('onbio_affiliate_session', JSON.stringify({
-                    id: foundAff.id,
-                    name: foundAff.name,
-                    managerId: foundAff.managerId || null,
-                  }));
-                }
-              }
-            });
-          }
-        }
+        handleClearAffiliate();
       }
     };
 
@@ -1591,9 +1587,13 @@ const App: React.FC = () => {
   
   // Sincronização automática de Afiliados/Gestores logados
   useEffect(() => {
+    // Apenas auto-atribui se NÃO houver parâmetro ref na URL que explicitamente indique outro afiliado
+    const searchParams = new URLSearchParams(window.location.search);
+    const refCode = searchParams.get('ref') || (window.location.hash.includes('ref=') ? new URLSearchParams(window.location.hash.split('?')[1] || window.location.hash.replace('#', '')).get('ref') : null);
+    
     if (currentUser && (currentUser.role === 'AFFILIATE' || currentUser.role === 'MANAGER')) {
-      // Só sincroniza automaticamente se NÃO houver nenhum afiliado ativo (indicação externa)
-      if (!activeAffiliate) {
+      // Se não há parâmetro de afiliado na URL nem afiliado ativo, define o próprio usuário logado
+      if (!refCode && !activeAffiliate) {
         console.log('[App] Iniciando auto-atribuição para usuário logado:', currentUser.name);
         setActiveAffiliate(currentUser);
         localStorage.setItem('onbio_affiliate_session', JSON.stringify({
@@ -2855,13 +2855,14 @@ const App: React.FC = () => {
   };
 
   const handleAddToCart = (product: Product, quantity: number = 1, variation?: string, size?: string) => {
+    const resolvedSize = size || product.selectedSize || (product as any).selected_size;
     let itemPrice = product.price;
     let itemOriginalPrice = product.originalPrice;
     let itemDiscountPrice = product.discountPrice;
 
     // ALWAYS ensure originalPrice reflects the catalog price (without discounts)
-    if (size && product.sizes && product.sizePrices) {
-      const sizeIndex = product.sizes.indexOf(size);
+    if (resolvedSize && product.sizes && product.sizePrices) {
+      const sizeIndex = product.sizes.indexOf(resolvedSize);
       if (sizeIndex !== -1 && product.sizePrices[sizeIndex] !== undefined) {
         // O preço atual (itemPrice) vem do array sizePrices que já pode ter desconto aplicado
         itemPrice = product.sizePrices[sizeIndex];
@@ -2902,18 +2903,18 @@ const App: React.FC = () => {
       const existing = prev.find(item =>
         item.id === product.id &&
         item.selectedVariation === variation &&
-        item.selectedSize === size
+        item.selectedSize === resolvedSize
       );
       if (existing) {
         return prev.map(item =>
-          (item.id === product.id && item.selectedVariation === variation && item.selectedSize === size)
+          (item.id === product.id && item.selectedVariation === variation && item.selectedSize === resolvedSize)
             ? {
-              ...item,
-              quantity: item.quantity + quantity,
-              price: itemPrice,
-              originalPrice: itemOriginalPrice,
-              discountPrice: itemDiscountPrice
-            }
+                ...item,
+                quantity: item.quantity + quantity,
+                price: itemPrice,
+                originalPrice: itemOriginalPrice,
+                discountPrice: itemDiscountPrice
+              }
             : item
         );
       }
@@ -2924,18 +2925,15 @@ const App: React.FC = () => {
         discountPrice: itemDiscountPrice,
         quantity,
         selectedVariation: variation,
-        selectedSize: size,
+        selectedSize: resolvedSize,
         selected: true
       }];
     });
+    setIsCartDrawerOpen(true);
   };
 
 
-  const handleOpenProduct = (product: Product) => {
-    setSelectedProduct(product);
-    setView('product-detail');
-    window.scrollTo(0, 0);
-  };
+
 
   const handleNavbarLogin = (role: UserRole) => {
     setRedirectAfterLogin(null);
@@ -3034,7 +3032,8 @@ const App: React.FC = () => {
         logo: newCustomization.logo,
         banners: newCustomization.banners,
         primary_color: newCustomization.primaryColor,
-        secondary_color: newCustomization.secondaryColor
+        secondary_color: newCustomization.secondaryColor,
+        footer_image_url: newCustomization.footerImageUrl || null
       });
 
       let error;
@@ -3090,9 +3089,13 @@ const App: React.FC = () => {
         name: c.name,
         description: c.description,
         icon_name: c.iconName,
+        banner_url: c.bannerUrl,
+        info_image_url: c.infoImageUrl,
         affiliate_discount_percentage: c.affiliateDiscountPercentage,
         is_featured: c.isFeatured,
         featured_order: c.featuredOrder || 0,
+        sub_categories: c.subCategories,
+        videos: c.videos || [],
         is_enabled: c.is_enabled
       }));
 
@@ -3451,6 +3454,8 @@ const App: React.FC = () => {
         cfop: product.cfop,
         cst_csosn: product.cstCsosn,
         variation_dimensions: product.variationDimensions,
+        variation_images: product.variationImages,
+        fragrance_icon: product.fragranceIcon,
         usage_instructions: product.usageInstructions,
         important_info: product.importantInfo,
         included_items: product.includedItems,
@@ -3499,6 +3504,8 @@ const App: React.FC = () => {
         cfop: updatedProduct.cfop,
         cst_csosn: updatedProduct.cstCsosn,
         variation_dimensions: updatedProduct.variationDimensions,
+        variation_images: updatedProduct.variationImages,
+        fragrance_icon: updatedProduct.fragranceIcon,
         usage_instructions: updatedProduct.usageInstructions,
         important_info: updatedProduct.importantInfo,
         included_items: updatedProduct.includedItems,
@@ -3782,6 +3789,20 @@ const App: React.FC = () => {
         categories={categories}
         onSelectCategory={handleSelectCategory}
         currentView={view}
+        onOpenCart={() => setIsCartDrawerOpen(true)}
+      />
+
+      <CartDrawer
+        isOpen={isCartDrawerOpen}
+        onClose={() => setIsCartDrawerOpen(false)}
+        cart={cart}
+        onUpdateQty={(id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, quantity: Math.max(1, i.quantity + delta) } : i))}
+        onRemove={handleRemoveFromCart}
+        onCheckout={() => {
+          setIsCartDrawerOpen(false);
+          setView('checkout');
+          window.scrollTo(0, 0);
+        }}
       />
 
       {globalAlert && (
@@ -3914,7 +3935,6 @@ const App: React.FC = () => {
               categories={categories}
               testimonials={testimonials}
               onAddToCart={(p) => handleAddToCart(p, 1)}
-              onProductClick={handleOpenProduct}
               onCheckout={() => { 
                 if (!currentUser) {
                   setRedirectAfterLogin('checkout');
@@ -3927,6 +3947,7 @@ const App: React.FC = () => {
               banners={customization.banners}
               selectedCategoryId={selectedStoreCategory}
               onSelectCategory={setSelectedStoreCategory}
+              footerImageUrl={customization.footerImageUrl}
             />
           )}
 
@@ -3939,9 +3960,9 @@ const App: React.FC = () => {
             }>
               <HomeComercialView
                 products={productsWithDiscounts}
+                categories={categories}
                 testimonials={testimonials}
                 onAddToCart={(p) => handleAddToCart(p, 1)}
-                onProductClick={handleOpenProduct}
                 onCheckout={() => { 
                   if (!currentUser) {
                     setRedirectAfterLogin('checkout');
@@ -3951,7 +3972,15 @@ const App: React.FC = () => {
                   }
                   window.scrollTo(0, 0); 
                 }}
-                onNavigate={(v) => { setView(v); window.scrollTo(0, 0); }}
+                onNavigate={(v, categoryId?) => {
+                  if (v === 'store' && categoryId) {
+                    setSelectedStoreCategory(categoryId);
+                  } else if (v === 'store') {
+                    setSelectedStoreCategory(null);
+                  }
+                  setView(v);
+                  window.scrollTo(0, 0);
+                }}
                 config={homeComercialConfig || undefined}
               />
             </Suspense>
@@ -3995,17 +4024,7 @@ const App: React.FC = () => {
             />
           )}
 
-          {view === 'product-detail' && selectedProduct && (
-            <ProductDetailView
-              product={productsWithDiscounts.find(p => p.id === selectedProduct?.id) || selectedProduct!}
-              categoryName={categories.find(c => c.id === (productsWithDiscounts.find(p => p.id === selectedProduct?.id) || selectedProduct!).categoryId)?.name}
-              onAddToCart={handleAddToCart}
-              onBack={() => setView('store')}
-              currentUser={currentUser}
-              testimonials={testimonials}
-              onAddTestimonial={handleAddTestimonial}
-            />
-          )}
+
 
           {view === 'checkout' && (
             <CheckoutView

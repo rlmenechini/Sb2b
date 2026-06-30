@@ -163,7 +163,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   onReprocessBlingOrder, onForceSyncBling,
   currentUser, onWithdrawalRequest
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'design' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial'>('orders');
 
   // Filtros de Pedidos
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
@@ -206,7 +206,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         .order('created_at', { ascending: false });
       if (error) throw error;
       setHomeVersions(data || []);
-      
+
       const active = data?.find((v: any) => v.is_active);
       if (active) {
         setHomeConfig(active.config);
@@ -263,14 +263,14 @@ const AdminView: React.FC<AdminViewProps> = ({
         .from('home_comercial_versions')
         .update({ is_active: false })
         .neq('id', versionId);
-      
+
       // 2. Ativar a selecionada
       const { error } = await supabase
         .from('home_comercial_versions')
         .update({ is_active: true })
         .eq('id', versionId);
       if (error) throw error;
-      
+
       alert('Versão da Home Comercial ativada com sucesso!');
       await loadHomeVersions();
     } catch (err) {
@@ -304,7 +304,7 @@ const AdminView: React.FC<AdminViewProps> = ({
     setIsLoadingHome(true);
     try {
       const activeVersion = homeVersions.find((v: any) => v.is_active) || homeVersions[0];
-      
+
       if (activeVersion) {
         const { error } = await supabase
           .from('home_comercial_versions')
@@ -343,11 +343,13 @@ const AdminView: React.FC<AdminViewProps> = ({
     const file = e.target.files?.[0];
     if (file) {
       try {
-        const compressedBlob = await compressImage(file, 1200, 0.6) as Blob;
-        const fileName = `${pathPrefix}_${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
+        const sanitized = file.name
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-zA-Z0-9._-]/g, '_');
+        const fileName = `${pathPrefix}_${Date.now()}_${sanitized}`;
         const { data, error } = await supabase.storage
           .from('onbio-images')
-          .upload(`home-comercial/${pathPrefix}/${fileName}`, compressedBlob, { contentType: 'image/webp' });
+          .upload(`home-comercial/${pathPrefix}/${fileName}`, file, { contentType: file.type });
         if (error) throw error;
         const { data: { publicUrl } } = supabase.storage
           .from('onbio-images')
@@ -384,6 +386,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [newCategoryOrder, setNewCategoryOrder] = useState('0');
   const [newCategoryIsFeatured, setNewCategoryIsFeatured] = useState(false);
   const [newCategoryIsEnabled, setNewCategoryIsEnabled] = useState(true);
+  const [newCategoryBannerUrl, setNewCategoryBannerUrl] = useState('');
+  const [newCategoryInfoImageUrl, setNewCategoryInfoImageUrl] = useState('');
+  const [newCategorySubCategories, setNewCategorySubCategories] = useState<SubCategory[]>([]);
+  const [newCategoryVideos, setNewCategoryVideos] = useState<any[]>([]);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
   // Estados para Produtos
@@ -396,6 +402,8 @@ const AdminView: React.FC<AdminViewProps> = ({
     weight: '', width: '', height: '', length: '',
     variationDimensions: {} as { [key: string]: { weight: number, height: number, width: number, length: number } },
     variationSkus: {} as { [key: string]: string },
+    variationImages: {} as { [key: string]: string },
+    fragranceIcon: '',
     is_enabled: true
   });
 
@@ -1133,10 +1141,10 @@ const AdminView: React.FC<AdminViewProps> = ({
           // Ordem padrão se a cotação falhar
           cheapestServices = [
             { id: 31, name: 'Loggi', price: 0 },
-            { id: 3,  name: 'Jadlog (PACKAGE)', price: 1 },
-            { id: 4,  name: 'Jadlog (COM)', price: 2 },
-            { id: 1,  name: 'Correios (PAC)', price: 3 },
-            { id: 2,  name: 'Correios (SEDEX)', price: 4 },
+            { id: 3, name: 'Jadlog (PACKAGE)', price: 1 },
+            { id: 4, name: 'Jadlog (COM)', price: 2 },
+            { id: 1, name: 'Correios (PAC)', price: 3 },
+            { id: 2, name: 'Correios (SEDEX)', price: 4 },
             { id: 17, name: 'Correios (MINI ENVIOS)', price: 5 },
           ].filter(s => s.id !== serviceId);
         }
@@ -1447,7 +1455,11 @@ const AdminView: React.FC<AdminViewProps> = ({
       affiliateDiscountPercentage: discount,
       isFeatured: newCategoryIsFeatured,
       featuredOrder: parseInt(newCategoryOrder) || 0,
-      is_enabled: newCategoryIsEnabled
+      is_enabled: newCategoryIsEnabled,
+      bannerUrl: newCategoryBannerUrl || undefined,
+      infoImageUrl: newCategoryInfoImageUrl || undefined,
+      subCategories: newCategorySubCategories.length > 0 ? newCategorySubCategories : undefined,
+      videos: newCategoryVideos.length > 0 ? newCategoryVideos : undefined
     };
 
     if (editingCategory) {
@@ -1462,6 +1474,10 @@ const AdminView: React.FC<AdminViewProps> = ({
     setNewCategoryOrder('0');
     setNewCategoryIsFeatured(false);
     setNewCategoryIsEnabled(true);
+    setNewCategoryBannerUrl('');
+    setNewCategoryInfoImageUrl('');
+    setNewCategorySubCategories([]);
+    setNewCategoryVideos([]);
     setEditingCategory(null);
     alert(editingCategory ? 'Categoria atualizada!' : 'Categoria adicionada com sucesso!');
   };
@@ -1551,7 +1567,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       sizes: [...prev.sizes, ''],
       sizePrices: [...prev.sizePrices, ''],
       variationDimensions: { ...prev.variationDimensions },
-      variationSkus: { ...prev.variationSkus }
+      variationSkus: { ...prev.variationSkus },
+      variationImages: { ...prev.variationImages }
     }));
   };
 
@@ -1563,11 +1580,20 @@ const AdminView: React.FC<AdminViewProps> = ({
     newPrices.splice(index, 1);
     const newVariationDimensions = { ...productForm.variationDimensions };
     const newVariationSkus = { ...productForm.variationSkus };
+    const newVariationImages = { ...productForm.variationImages };
     if (removedSize) {
       delete newVariationDimensions[removedSize];
       delete newVariationSkus[removedSize];
+      delete newVariationImages[removedSize];
     }
-    setProductForm(prev => ({ ...prev, sizes: newSizes, sizePrices: newPrices, variationDimensions: newVariationDimensions, variationSkus: newVariationSkus }));
+    setProductForm(prev => ({
+      ...prev,
+      sizes: newSizes,
+      sizePrices: newPrices,
+      variationDimensions: newVariationDimensions,
+      variationSkus: newVariationSkus,
+      variationImages: newVariationImages
+    }));
   };
 
   const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1642,6 +1668,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       length: parseFloat(productForm.length) || undefined,
       variationDimensions: productForm.variationDimensions,
       variationSkus: Object.keys(productForm.variationSkus).length > 0 ? productForm.variationSkus : undefined,
+      variationImages: Object.keys(productForm.variationImages).length > 0 ? productForm.variationImages : undefined,
+      fragranceIcon: productForm.fragranceIcon || undefined,
       is_enabled: productForm.is_enabled
     };
     if (editingProduct) onUpdateProduct(data);
@@ -1975,19 +2003,27 @@ const AdminView: React.FC<AdminViewProps> = ({
     });
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, field: 'logo' | 'banner') => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, field: 'logo' | 'banner' | 'footer_image') => {
     const file = e.target.files?.[0];
     if (file) {
       try {
-        // Compress differently based on use case
-        const compressedBlob = await compressImage(file, field === 'logo' ? 600 : 1600, 0.6) as Blob;
+        // Logo: mantém compressão leve para arquivos menores. Banner e rodapé: sem compressão para qualidade máxima.
+        const uploadData = field === 'logo'
+          ? await compressImage(file, 600, 0.85) as Blob
+          : file;
 
-        const pathPrefix = field === 'logo' ? 'branding' : 'banners';
-        const fileName = `${field}_${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
+        const pathPrefix = field === 'logo' ? 'branding' : (field === 'footer_image' ? 'branding' : 'banners');
+        // Sanitiza o nome do arquivo para remover acentos, caracteres especiais e espaços
+        const cleanName = file.name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '') // remove acentos
+          .replace(/[^a-zA-Z0-9.-]/g, '_'); // substitui caracteres inválidos por underline
+
+        const fileName = `${field}_${Date.now()}_${cleanName}`;
 
         const { data, error } = await supabase.storage
           .from('onbio-images')
-          .upload(`${pathPrefix}/${fileName}`, compressedBlob, { contentType: 'image/webp' });
+          .upload(`${pathPrefix}/${fileName}`, uploadData, { contentType: file.type || 'image/webp' });
 
         if (error) throw error;
 
@@ -1997,6 +2033,8 @@ const AdminView: React.FC<AdminViewProps> = ({
 
         if (field === 'logo') {
           onUpdateCustomization({ ...customization, logo: publicUrl });
+        } else if (field === 'footer_image') {
+          onUpdateCustomization({ ...customization, footerImageUrl: publicUrl });
         } else {
           if (customization.banners.length < 3) {
             onUpdateCustomization({
@@ -2020,6 +2058,13 @@ const AdminView: React.FC<AdminViewProps> = ({
     onUpdateCustomization({
       ...customization,
       banners: customization.banners.filter((_, i) => i !== idx)
+    });
+  };
+
+  const handleRemoveFooterImage = () => {
+    onUpdateCustomization({
+      ...customization,
+      footerImageUrl: undefined
     });
   };
 
@@ -2139,12 +2184,10 @@ const AdminView: React.FC<AdminViewProps> = ({
     <div className="flex bg-slate-50 min-h-[calc(100vh-5rem)] animate-in fade-in">
       <aside className="w-80 bg-white border-r border-slate-100 flex flex-col p-10 space-y-12 sticky top-20 h-[calc(100vh-5rem)] overflow-y-auto">
         <div>
-          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-8 ml-2">GESTÃO DE OPERAÇÕES</p>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-2">GESTÃO E OPERAÇÕES</p>
           <nav className="space-y-2">
             <SidebarItem id="orders" label="Pedidos" badge={orders.filter(o => o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)).length} icon={<ShoppingBag size={18} />} />
             <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />
-            <SidebarItem id="withdrawals" label="Saques Parceiros" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
-            <SidebarItem id="finance" label="Saque Plataforma" icon={<Banknote size={18} />} />
             <SidebarItem id="users" label="Usuários" icon={<Users size={18} />} />
             <SidebarItem id="products" label="Produtos" icon={<Package size={18} />} />
             <SidebarItem id="categories" label="Categorias" icon={<LayoutList size={18} />} />
@@ -2152,18 +2195,29 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
 
         <div>
-          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-8 ml-2">MARKETING & FINANCEIRO</p>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-2">FINANCEIRO</p>
+          <nav className="space-y-2">
+            <SidebarItem id="withdrawals" label="Saques Parceiros" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
+            <SidebarItem id="finance" label="Saque Plataforma" icon={<Banknote size={18} />} />
+            <SidebarItem id="payments" label="Comissões" icon={<DollarSign size={18} />} />
+          </nav>
+        </div>
+
+        <div>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-2">MARKETING</p>
           <nav className="space-y-2">
             <SidebarItem id="coupons" label="Cupons" icon={<Ticket size={18} />} />
             <SidebarItem id="testimonials" label="Depoimentos" icon={<Star size={18} />} />
-            <SidebarItem id="payments" label="Comissões" icon={<DollarSign size={18} />} />
-            <SidebarItem id="config" label="Configurações" icon={<Settings size={18} />} />
-            <SidebarItem id="design" label="Identidade Visual" icon={<Palette size={18} />} />
-            <SidebarItem id="contracts" label="Contratos" icon={<ShieldCheck size={18} />} />
+          </nav>
+        </div>
+
+        <div>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-2">CONFIGURAÇÕES</p>
+          <nav className="space-y-2">
+            <SidebarItem id="config" label="Configurações Gerais" icon={<Settings size={18} />} />
             <SidebarItem id="home-comercial" label="Home Comercial V2" icon={<Layers size={18} />} />
-            <div className="pt-4 mt-4 border-t border-indigo-500/30">
-              <SidebarItem id="bling" label="Integração Bling" badge={blingQueue.filter(q => q.status === 'error').length} icon={<Database size={18} />} />
-            </div>
+            <SidebarItem id="bling" label="Integração Bling" badge={blingQueue.filter(q => q.status === 'error').length} icon={<Database size={18} />} />
+            <SidebarItem id="contracts" label="Contratos" icon={<ShieldCheck size={18} />} />
           </nav>
         </div>
       </aside>
@@ -2201,17 +2255,15 @@ const AdminView: React.FC<AdminViewProps> = ({
               {/* Cards de KPI Filtráveis */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 {/* Card 1: Aguardando Pagamento */}
-                <div 
+                <div
                   onClick={() => setAffiliateFilter(prev => prev === 'PENDING_PAYMENT' ? 'ALL' : 'PENDING_PAYMENT')}
-                  className={`cursor-pointer p-6 rounded-[2rem] border shadow-sm flex items-center gap-4 group transition-all duration-300 ${
-                    affiliateFilter === 'PENDING_PAYMENT'
-                      ? 'bg-amber-50 border-amber-300 text-amber-900 shadow-md ring-2 ring-amber-300/30'
-                      : 'bg-white border-slate-100 hover:border-amber-200 hover:bg-amber-50/5'
-                  }`}
+                  className={`cursor-pointer p-6 rounded-[2rem] border shadow-sm flex items-center gap-4 group transition-all duration-300 ${affiliateFilter === 'PENDING_PAYMENT'
+                    ? 'bg-amber-50 border-amber-300 text-amber-900 shadow-md ring-2 ring-amber-300/30'
+                    : 'bg-white border-slate-100 hover:border-amber-200 hover:bg-amber-50/5'
+                    }`}
                 >
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${
-                    affiliateFilter === 'PENDING_PAYMENT' ? 'bg-amber-100 text-amber-700' : 'bg-amber-50 text-amber-600'
-                  }`}>
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${affiliateFilter === 'PENDING_PAYMENT' ? 'bg-amber-100 text-amber-700' : 'bg-amber-50 text-amber-600'
+                    }`}>
                     <Clock size={24} />
                   </div>
                   <div className="min-w-0">
@@ -2221,17 +2273,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 {/* Card 2: Aguardando Aprovação */}
-                <div 
+                <div
                   onClick={() => setAffiliateFilter(prev => prev === 'PENDING' ? 'ALL' : 'PENDING')}
-                  className={`cursor-pointer p-6 rounded-[2rem] border shadow-sm flex items-center gap-4 group transition-all duration-300 ${
-                    affiliateFilter === 'PENDING'
-                      ? 'bg-indigo-50 border-indigo-300 text-indigo-900 shadow-md ring-2 ring-indigo-300/30'
-                      : 'bg-white border-slate-100 hover:border-indigo-100 hover:bg-indigo-50/5'
-                  }`}
+                  className={`cursor-pointer p-6 rounded-[2rem] border shadow-sm flex items-center gap-4 group transition-all duration-300 ${affiliateFilter === 'PENDING'
+                    ? 'bg-indigo-50 border-indigo-300 text-indigo-900 shadow-md ring-2 ring-indigo-300/30'
+                    : 'bg-white border-slate-100 hover:border-indigo-100 hover:bg-indigo-50/5'
+                    }`}
                 >
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${
-                    affiliateFilter === 'PENDING' ? 'bg-indigo-100 text-indigo-700' : 'bg-indigo-50 text-indigo-600'
-                  }`}>
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${affiliateFilter === 'PENDING' ? 'bg-indigo-100 text-indigo-700' : 'bg-indigo-50 text-indigo-600'
+                    }`}>
                     <CheckCircle size={24} />
                   </div>
                   <div className="min-w-0">
@@ -2246,7 +2296,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <div className="bg-white py-24 rounded-[2.5rem] border border-slate-200 border-dashed text-center">
                     <UserPlus className="mx-auto text-slate-200 mb-4" size={48} />
                     <p className="text-sm font-black text-slate-400 uppercase tracking-widest">
-                      {affiliateFilter === 'ALL' 
+                      {affiliateFilter === 'ALL'
                         ? 'Nenhuma solicitação pendente no momento.'
                         : affiliateFilter === 'PENDING_PAYMENT'
                           ? 'Nenhuma solicitação aguardando pagamento.'
@@ -2260,14 +2310,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                     const isPendingPayment = req.status === 'PENDING_PAYMENT';
                     return (
                       <div key={req.id} className={`bg-white rounded-[2rem] border-2 p-8 shadow-sm transition-all group relative overflow-hidden ${isPendingPayment
-                          ? 'border-amber-200 hover:border-amber-300 bg-amber-50/5'
-                          : 'border-slate-200 hover:border-indigo-100'
+                        ? 'border-amber-200 hover:border-amber-300 bg-amber-50/5'
+                        : 'border-slate-200 hover:border-indigo-100'
                         }`}>
                         {/* Status Badge */}
                         <div className="absolute top-0 right-0">
                           <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${isPendingPayment
-                              ? 'bg-amber-100 text-amber-700'
-                              : 'bg-emerald-100 text-emerald-700'
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-emerald-100 text-emerald-700'
                             }`}>
                             {isPendingPayment ? 'Aguardando Pagamento' : 'Aguardando Aprovação'}
                           </span>
@@ -2317,8 +2367,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                               onClick={() => !isPendingPayment && onApproveAffiliate(req.id)}
                               disabled={isPendingPayment}
                               className={`w-full py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl flex items-center justify-center gap-2 transition-all ${isPendingPayment
-                                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none'
-                                  : 'bg-[#002b5c] text-white hover:brightness-125'
+                                ? 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none'
+                                : 'bg-[#002b5c] text-white hover:brightness-125'
                                 }`}
                               title={isPendingPayment ? 'Aprovação bloqueada: candidato ainda não realizou o pagamento do Kit' : 'Aprovar novo parceiro de rede'}
                             >
@@ -2642,11 +2692,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       }
                                     }}
                                     className={`px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest border-0 cursor-pointer focus:ring-2 focus:ring-indigo-500/20 outline-none appearance-none text-center ${(o.status === OrderStatus.APPROVED && !o.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
-                                        o.status === OrderStatus.APPROVED ? 'bg-blue-50 text-blue-700' :
-                                          o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                            o.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
-                                              o.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
-                                                'bg-red-50 text-red-700'
+                                      o.status === OrderStatus.APPROVED ? 'bg-blue-50 text-blue-700' :
+                                        o.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                          o.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
+                                            o.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
+                                              'bg-red-50 text-red-700'
                                       }`}
                                     style={{ textAlignLast: 'center' }}
                                   >
@@ -2708,10 +2758,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       onClick={() => handleGenerateLabel(o.id)}
                                       disabled={generatingLabelOrderId !== null}
                                       className={`p-2.5 rounded-xl transition-all shadow-sm flex items-center justify-center ${generatingLabelOrderId === o.id
-                                          ? 'bg-indigo-600 text-white cursor-not-allowed opacity-80'
-                                          : generatingLabelOrderId !== null
-                                            ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                            : 'bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white'
+                                        ? 'bg-indigo-600 text-white cursor-not-allowed opacity-80'
+                                        : generatingLabelOrderId !== null
+                                          ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                          : 'bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white'
                                         }`}
                                       title={generatingLabelOrderId === o.id ? 'Gerando etiqueta...' : 'Gerar Etiqueta'}
                                     >
@@ -2813,8 +2863,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     disabled={isGeneratingLabel || !!(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) || selectedOrderForView.status !== OrderStatus.APPROVED}
                                     onClick={() => handleGenerateLabel(selectedOrderForView.id)}
                                     className={`w-full py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center justify-center gap-3 shadow-sm ${(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId)
-                                        ? "bg-emerald-50 text-emerald-600 border-emerald-100 cursor-not-allowed"
-                                        : "bg-white border-2 border-indigo-100 text-indigo-600 hover:bg-indigo-50"
+                                      ? "bg-emerald-50 text-emerald-600 border-emerald-100 cursor-not-allowed"
+                                      : "bg-white border-2 border-indigo-100 text-indigo-600 hover:bg-indigo-50"
                                       }`}
                                   >
                                     {isGeneratingLabel ? <Clock className="animate-spin" size={16} /> : (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) ? <Check size={16} strokeWidth={3} /> : <Receipt size={16} />}
@@ -2869,21 +2919,21 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         <div key={idx} className="flex gap-4 relative">
                                           {idx < getDisplayTrackingHistory(selectedOrderForView).length - 1 && <div className="absolute left-1.5 top-5 w-px h-full bg-indigo-50" />}
                                           <div className={`w-3 h-3 rounded-full mt-1 shrink-0 ${idx === 0
-                                              ? isDelivered
-                                                ? 'bg-emerald-500 shadow-sm shadow-emerald-100'
-                                                : isCancelled
-                                                  ? 'bg-rose-500 shadow-sm shadow-rose-100'
-                                                  : 'bg-indigo-600 shadow-sm shadow-indigo-100'
-                                              : 'bg-indigo-200'
+                                            ? isDelivered
+                                              ? 'bg-emerald-500 shadow-sm shadow-emerald-100'
+                                              : isCancelled
+                                                ? 'bg-rose-500 shadow-sm shadow-rose-100'
+                                                : 'bg-indigo-600 shadow-sm shadow-indigo-100'
+                                            : 'bg-indigo-200'
                                             }`} />
                                           <div className="space-y-1">
                                             <p className={`text-[10px] font-black uppercase leading-none ${idx === 0
-                                                ? isDelivered
-                                                  ? 'text-emerald-600'
-                                                  : isCancelled
-                                                    ? 'text-rose-600'
-                                                    : 'text-indigo-600'
-                                                : 'text-indigo-300'
+                                              ? isDelivered
+                                                ? 'text-emerald-600'
+                                                : isCancelled
+                                                  ? 'text-rose-600'
+                                                  : 'text-indigo-600'
+                                              : 'text-indigo-300'
                                               }`}>{event.status}</p>
                                             <p className="text-xs font-bold text-slate-700 leading-tight">{event.description}</p>
                                             <p className="text-[9px] text-slate-400 font-medium">{event.date} • {event.location}</p>
@@ -3059,11 +3109,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <div className="flex items-center justify-between mb-2">
                                 <span className="text-[10px] font-bold text-slate-400 uppercase">Status Atual:</span>
                                 <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${(selectedOrderForView.status === OrderStatus.APPROVED && !selectedOrderForView.shippingLabelUrl) ? 'bg-[#5c56e9]/10 text-[#5c56e9]' :
-                                    (selectedOrderForView.status === OrderStatus.APPROVED || selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
-                                      selectedOrderForView.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
-                                        selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
-                                          selectedOrderForView.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
-                                            'bg-red-50 text-red-700'
+                                  (selectedOrderForView.status === OrderStatus.APPROVED || selectedOrderForView.status === OrderStatus.LABEL_GENERATED || selectedOrderForView.status === OrderStatus.PRINT_LABEL) ? 'bg-blue-50 text-blue-700' :
+                                    selectedOrderForView.status === OrderStatus.PENDING ? 'bg-orange-50 text-orange-700' :
+                                      selectedOrderForView.status === OrderStatus.IN_TRANSIT ? 'bg-cyan-50 text-cyan-700' :
+                                        selectedOrderForView.status === OrderStatus.DELIVERED ? 'bg-emerald-50 text-emerald-700' :
+                                          'bg-red-50 text-red-700'
                                   }`}>
                                   {selectedOrderForView.status === OrderStatus.APPROVED ? (
                                     (now - new Date(selectedOrderForView.createdAt).getTime()) / 1000 < 15 ? 'Pagamento em processamento' :
@@ -3882,7 +3932,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <div className="space-y-6">
               <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
                 <div className="relative w-full max-w-md"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} /><input type="text" placeholder="Pesquisar produtos..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-12 py-3.5 rounded-2xl font-medium outline-none focus:border-[#002b5c] transition-all" /></div>
-                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, is_enabled: true }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
+                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={20} /> Novo Produto</button>
               </div>
               {showAddProduct && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -3894,7 +3944,59 @@ const AdminView: React.FC<AdminViewProps> = ({
                       ))}
                     </div>
                     <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-10 space-y-8">
-                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2 flex items-center pt-6"><label className="flex items-center gap-3 cursor-pointer group"><div className="relative"><input type="checkbox" className="sr-only peer" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} /><div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div></div><div className="flex flex-col"><span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Produto Ativo</span><span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Disponível para venda na loja</span></div></label></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div></div>}
+                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories ? [...selectedCat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : []; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2 flex items-center pt-6"><label className="flex items-center gap-3 cursor-pointer group"><div className="relative"><input type="checkbox" className="sr-only peer" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} /><div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div></div><div className="flex flex-col"><span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Produto Ativo</span><span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Disponível para venda na loja</span></div></label></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div></div>                  <div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div>
+
+                        {/* UPLOAD DO ÍCONE DA FRAGRÂNCIA */}
+                        <div className="space-y-3 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
+                          <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🎨 Ícone/Ilustração da Fragrância (No topo do card)</label>
+                          <p className="text-[9px] text-slate-400 font-medium ml-1">Imagem que aparecerá logo acima do frasco do produto (ex: ramo de lavanda, folhas, etc.)</p>
+
+                          {productForm.fragranceIcon && (
+                            <div className="relative w-28 h-12 rounded-xl overflow-hidden border border-slate-200 bg-white flex items-center justify-center">
+                              <img src={productForm.fragranceIcon} alt="Preview fragrância" className="h-full object-contain" />
+                              <button type="button" onClick={() => setProductForm({ ...productForm, fragranceIcon: '' })} className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 hover:bg-red-650"><X size={10} /></button>
+                            </div>
+                          )}
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              placeholder="URL da imagem da fragrância..."
+                              value={productForm.fragranceIcon}
+                              onChange={e => setProductForm({ ...productForm, fragranceIcon: e.target.value })}
+                              className="flex-1 bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold outline-none focus:border-[#002b5c]"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const compressed = await compressImage(file, 400, 0.8) as Blob;
+                                    const ext = file.name.split('.').pop();
+                                    const path = `products/frag_${Date.now()}.${ext}`;
+                                    const { data, error } = await supabase.storage
+                                      .from('onbio-images')
+                                      .upload(path, compressed, { contentType: file.type, upsert: true });
+                                    if (error) throw error;
+                                    const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                                    setProductForm({ ...productForm, fragranceIcon: urlData.publicUrl });
+                                  } catch (err) {
+                                    alert('Erro ao fazer upload da ilustração da fragrância.');
+                                  }
+                                }}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                      </div>}
                       {productFormTab === 'tech' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-8"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 border-t border-slate-50"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div></div>}
                       {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300">
                         <div className="space-y-6">
@@ -3924,7 +4026,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         delete nvs[oldName];
                                       }
 
-                                      setProductForm({ ...productForm, sizes: ns, variationDimensions: nvd, variationSkus: nvs });
+                                      const nvi = { ...productForm.variationImages };
+                                      if (oldName && nvi[oldName] !== undefined) {
+                                        nvi[newName] = nvi[oldName];
+                                        delete nvi[oldName];
+                                      }
+
+                                      setProductForm({ ...productForm, sizes: ns, variationDimensions: nvd, variationSkus: nvs, variationImages: nvi });
                                     }}
                                     className="w-full bg-white border border-slate-200 px-6 py-3.5 rounded-2xl font-bold"
                                   />
@@ -3947,6 +4055,63 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   <input type="number" step="0.01" value={productForm.sizePrices[idx]} onChange={e => { const np = [...productForm.sizePrices]; np[idx] = e.target.value; setProductForm({ ...productForm, sizePrices: np }); }} className="w-full bg-white border border-slate-200 px-6 py-3.5 rounded-2xl font-bold" />
                                 </div>
                                 <button type="button" onClick={() => handleRemoveSize(idx)} className="mt-7 p-3.5 text-red-400 bg-white border border-red-100 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-sm"><Trash2 size={18} /></button>
+                              </div>
+
+                              {/* Upload de Imagem da Variação */}
+                              <div className="flex gap-4 items-center bg-white p-4 rounded-2xl border border-slate-200/60">
+                                <div className="w-14 h-14 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-center overflow-hidden shrink-0">
+                                  {productForm.variationImages?.[s] ? (
+                                    <img src={productForm.variationImages[s]} alt={`Preview ${s}`} className="w-full h-full object-contain" />
+                                  ) : (
+                                    <ImageIcon className="text-slate-350" size={24} />
+                                  )}
+                                </div>
+                                <div className="flex-1 space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Imagem desta Variação</label>
+                                  <div className="flex gap-2">
+                                    <input
+                                      type="text"
+                                      placeholder="URL da Imagem para esta variação..."
+                                      value={productForm.variationImages?.[s] || ''}
+                                      onChange={e => {
+                                        const nvi = { ...(productForm.variationImages || {}) };
+                                        nvi[s] = e.target.value;
+                                        setProductForm({ ...productForm, variationImages: nvi });
+                                      }}
+                                      className="flex-1 bg-slate-50 border border-slate-200 px-4 py-2 rounded-xl text-xs font-bold"
+                                    />
+                                    <div className="relative">
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={async (e) => {
+                                          const file = e.target.files?.[0];
+                                          if (!file) return;
+                                          try {
+                                            const compressed = await compressImage(file, 800, 0.8) as Blob;
+                                            const ext = file.name.split('.').pop();
+                                            const path = `products/var_${Date.now()}.${ext}`;
+                                            const { data, error } = await supabase.storage
+                                              .from('onbio-images')
+                                              .upload(path, compressed, { contentType: file.type, upsert: true });
+                                            if (error) throw error;
+                                            const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+
+                                            const nvi = { ...(productForm.variationImages || {}) };
+                                            nvi[s] = urlData.publicUrl;
+                                            setProductForm({ ...productForm, variationImages: nvi });
+                                          } catch (err) {
+                                            alert('Erro ao fazer upload da imagem da variação.');
+                                          }
+                                        }}
+                                        className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                                      />
+                                      <button type="button" className="px-4 py-2 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap">
+                                        <Upload size={12} /> Upload
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
                               </div>
 
                               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-200/50">
@@ -4066,7 +4231,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </td>
                               <td className="px-8 py-5 text-right">
                                 <div className="flex justify-end gap-2">
-                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, is_enabled: p.is_enabled !== false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button>
+                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-xl"><Edit size={18} /></button>
                                   <button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-xl"><Trash2 size={18} /></button>
                                 </div>
                               </td>
@@ -4159,6 +4324,274 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Descrição</label>
                     <textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl resize-none h-24" />
                   </div>
+
+                  {/* BANNER DA CATEGORIA */}
+                  <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                    <label className="text-[10px] font-black uppercase text-slate-400 block">🖼️ Banner da Categoria</label>
+                    <p className="text-[9px] text-slate-400 font-medium">Formato recomendado: JPG/WebP · Proporção 16:4 · Mín. 1200×300px</p>
+
+                    {newCategoryBannerUrl && (
+                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                        <img
+                          src={newCategoryBannerUrl}
+                          alt="Preview do banner"
+                          className="w-full h-24 object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewCategoryBannerUrl('')}
+                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newCategoryBannerUrl}
+                        onChange={e => setNewCategoryBannerUrl(e.target.value)}
+                        placeholder="Cole a URL da imagem do banner..."
+                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                      />
+                      <div className="relative">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            try {
+                              const sanitized = file.name
+                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                .replace(/[^a-zA-Z0-9._-]/g, '_');
+                              const path = `categories/banner_${Date.now()}_${sanitized}`;
+                              const { data, error } = await supabase.storage
+                                .from('onbio-images')
+                                .upload(path, file, { contentType: file.type, upsert: true });
+                              if (error) throw error;
+                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                              setNewCategoryBannerUrl(urlData.publicUrl);
+                            } catch (err) {
+                              console.error('Error uploading banner:', err);
+                              alert('Erro ao fazer upload do banner.');
+                            }
+                          }}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        />
+                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                          <Upload size={14} /> Upload
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* IMAGEM INFORMATIVA DA CATEGORIA */}
+                  <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                    <label className="text-[10px] font-black uppercase text-slate-400 block">📋 Imagem Informativa da Categoria</label>
+                    <p className="text-[9px] text-slate-400 font-medium">Exibida abaixo dos produtos. Ex: modo de uso, benefícios, composição. Proporção livre · Sem compressão</p>
+
+                    {newCategoryInfoImageUrl && (
+                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                        <img
+                          src={newCategoryInfoImageUrl}
+                          alt="Preview da imagem informativa"
+                          className="w-full h-24 object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewCategoryInfoImageUrl('')}
+                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newCategoryInfoImageUrl}
+                        onChange={e => setNewCategoryInfoImageUrl(e.target.value)}
+                        placeholder="Cole a URL da imagem informativa..."
+                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                      />
+                      <div className="relative">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            try {
+                              const sanitized = file.name
+                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                .replace(/[^a-zA-Z0-9._-]/g, '_');
+                              const path = `categories/info_${Date.now()}_${sanitized}`;
+                              const { data, error } = await supabase.storage
+                                .from('onbio-images')
+                                .upload(path, file, { contentType: file.type, upsert: true });
+                              if (error) throw error;
+                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                              setNewCategoryInfoImageUrl(urlData.publicUrl);
+                            } catch (err) {
+                              console.error('Error uploading info image:', err);
+                              alert('Erro ao fazer upload da imagem informativa.');
+                            }
+                          }}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        />
+                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                          <Upload size={14} /> Upload
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-4 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
+                    <div className="flex justify-between items-center">
+                      <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🏷️ Subcategorias desta Categoria</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = prompt('Digite o nome da subcategoria:');
+                          if (!name) return;
+                          const ordStr = prompt('Ordem de exposição (ex: 1, 2, 3):', '0');
+                          const order = parseInt(ordStr || '0') || 0;
+                          const discStr = prompt('Porcentagem de desconto para Afiliados/Gestores (ex: 10 para 10%):', '0');
+                          const discount = (parseFloat(discStr || '0') || 0) / 100;
+                          const newSub: SubCategory = {
+                            id: `sub_${Date.now()}`,
+                            name,
+                            order,
+                            affiliateDiscountPercentage: discount
+                          };
+                          setNewCategorySubCategories(prev => [...prev, newSub].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
+                        }}
+                        className="text-[9px] font-black uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg hover:bg-blue-600 hover:text-white transition-all"
+                      >
+                        + Adicionar Subcategoria
+                      </button>
+                    </div>
+
+                    {newCategorySubCategories.length > 0 ? (
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {newCategorySubCategories.map((sub, idx) => (
+                          <div key={sub.id} className="flex gap-2 items-center bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm justify-between">
+                            <div className="flex gap-2 items-center">
+                              <span className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-[9px] font-black text-slate-500">
+                                {sub.order ?? 0}
+                              </span>
+                              <div>
+                                <span className="text-xs font-bold text-slate-800">{sub.name}</span>
+                                {sub.affiliateDiscountPercentage !== undefined && sub.affiliateDiscountPercentage > 0 && (
+                                  <p className="text-[8px] font-black text-emerald-600 uppercase tracking-wider">
+                                    {(sub.affiliateDiscountPercentage * 100).toFixed(0)}% Desconto
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const name = prompt('Editar nome da subcategoria:', sub.name);
+                                  if (!name) return;
+                                  const ordStr = prompt('Editar ordem:', (sub.order ?? 0).toString());
+                                  const order = parseInt(ordStr || '0') || 0;
+                                  const discStr = prompt('Editar porcentagem de desconto (ex: 10 para 10%):', ((sub.affiliateDiscountPercentage || 0) * 100).toString());
+                                  const discount = (parseFloat(discStr || '0') || 0) / 100;
+                                  setNewCategorySubCategories(prev =>
+                                    prev.map((s, i) => i === idx ? { ...s, name, order, affiliateDiscountPercentage: discount } : s).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+                                  );
+                                }}
+                                className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                              >
+                                <Edit size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNewCategorySubCategories(prev => prev.filter((_, i) => i !== idx))}
+                                className="p-1 text-red-500 hover:bg-red-50 rounded"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-slate-400 text-center py-2 font-medium">Nenhuma subcategoria cadastrada</p>
+                    )}
+                  </div>
+
+                  {/* GERENCIAMENTO DE VÍDEOS */}
+                  <div className="space-y-4 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
+                    <div className="flex justify-between items-center">
+                      <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🎬 Vídeos de Uso da Categoria</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = prompt('Digite a URL do vídeo do YouTube (Ex: https://www.youtube.com/watch?v=XXXXXX):');
+                          if (!url) return;
+                          const title = prompt('Título do vídeo:');
+                          if (!title) return;
+                          const description = prompt('Descrição curta (opcional):') || '';
+                          const newVid = {
+                            id: `vid_${Date.now()}`,
+                            url,
+                            title,
+                            description
+                          };
+                          setNewCategoryVideos(prev => [...prev, newVid]);
+                        }}
+                        className="text-[9px] font-black uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg hover:bg-blue-600 hover:text-white transition-all"
+                      >
+                        + Adicionar Vídeo
+                      </button>
+                    </div>
+
+                    {newCategoryVideos.length > 0 ? (
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {newCategoryVideos.map((vid, idx) => (
+                          <div key={vid.id} className="flex gap-2 items-center bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm justify-between">
+                            <div className="flex-1 min-w-0 pr-4">
+                              <span className="text-xs font-bold text-slate-800 block truncate">{vid.title}</span>
+                              <span className="text-[9px] text-slate-400 font-mono block truncate">{vid.url}</span>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const url = prompt('Editar URL:', vid.url);
+                                  if (!url) return;
+                                  const title = prompt('Editar Título:', vid.title);
+                                  if (!title) return;
+                                  const description = prompt('Editar Descrição:', vid.description || '');
+                                  setNewCategoryVideos(prev =>
+                                    prev.map((v, i) => i === idx ? { ...v, url, title, description } : v)
+                                  );
+                                }}
+                                className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                              >
+                                <Edit size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNewCategoryVideos(prev => prev.filter((_, i) => i !== idx))}
+                                className="p-1 text-red-500 hover:bg-red-50 rounded"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-slate-400 text-center py-2 font-medium">Nenhum vídeo cadastrado</p>
+                    )}
+                  </div>
+
                   <div className="flex gap-2">
                     {editingCategory && (
                       <button
@@ -4171,6 +4604,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryOrder('0');
                           setNewCategoryIsFeatured(false);
                           setNewCategoryIsEnabled(true);
+                          setNewCategoryBannerUrl('');
+                          setNewCategoryInfoImageUrl('');
+                          setNewCategorySubCategories([]);
                         }}
                         className="flex-1 bg-slate-100 text-slate-400 py-4 rounded-xl font-black uppercase"
                       >
@@ -4205,6 +4641,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest mt-1 border ${cat.is_enabled !== false ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-slate-50 text-slate-400 border-slate-100'}`}>
                           {cat.is_enabled !== false ? 'Visível' : 'Oculto'}
                         </span>
+                        {cat.subCategories && cat.subCategories.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-2">
+                            {cat.subCategories.map(sc => (
+                              <span key={sc.id} className="px-2 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-700 text-[8px] font-bold rounded-full flex items-center gap-1">
+                                <span>{sc.name} ({sc.order ?? 0})</span>
+                                {sc.affiliateDiscountPercentage !== undefined && sc.affiliateDiscountPercentage > 0 && (
+                                  <span className="text-[7px] bg-emerald-100 text-emerald-800 font-extrabold px-1 rounded-full">
+                                    {(sc.affiliateDiscountPercentage * 100).toFixed(0)}% desc
+                                  </span>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-all">
@@ -4217,6 +4667,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryOrder((cat.featuredOrder || 0).toString());
                           setNewCategoryIsFeatured(cat.isFeatured || false);
                           setNewCategoryIsEnabled(cat.is_enabled !== false);
+                          setNewCategoryBannerUrl(cat.bannerUrl || '');
+                          setNewCategoryInfoImageUrl(cat.infoImageUrl || '');
+                          setNewCategorySubCategories(cat.subCategories || []);
+                          setNewCategoryVideos(cat.videos || []);
                         }}
                         className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all"
                       >
@@ -4533,13 +4987,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             )
           }
 
-          {
-            activeTab === 'design' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8"><h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2"><Palette /> Identidade Visual</h3><div className="space-y-10"><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Logo</label><div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'logo')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><Upload size={18} /> Selecionar Logo</div></div></div><div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 block tracking-widest">Banners (Até 3)</label><div className="grid gap-3">{customization.banners.map((banner, idx) => (<div key={idx} className="flex items-center gap-3 bg-slate-50 p-2 rounded-xl border group"><img src={banner} className="w-16 h-10 object-cover rounded-lg" /><span className="flex-1 text-[10px] font-bold text-slate-400">Banner #{idx + 1}</span><button onClick={() => handleRemoveBanner(idx)} className="p-2 text-red-400"><Trash2 size={16} /></button></div>))}{customization.banners.length < 3 && (<div className="relative group"><input type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'banner')} className="absolute inset-0 opacity-0 cursor-pointer" /><div className="bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-xl flex items-center justify-center gap-3 text-xs font-bold uppercase"><PlusCircle size={18} /> Novo Banner</div></div>)}</div></div></div></div>
-              </div>
-            )
-          }
+
 
           {
             activeTab === 'finance' && (
@@ -4664,7 +5112,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <td className="px-8 py-6 font-black text-slate-900 text-xs">R$ {formatCurrency(req.amount)}</td>
                               <td className="px-8 py-6 text-right">
                                 <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-600' :
-                                    req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
+                                  req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
                                   }`}>
                                   {req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
                                 </span>
@@ -5820,8 +6268,8 @@ const AdminView: React.FC<AdminViewProps> = ({
               <div className="grid grid-cols-1 gap-6">
                 {contracts.map((c) => (
                   <div key={c.id} className={`bg-white p-8 rounded-[2.5rem] border ${c.is_active
-                      ? 'border-blue-200 ring-2 ring-blue-50'
-                      : 'border-amber-200 ring-2 ring-amber-50/50'
+                    ? 'border-blue-200 ring-2 ring-blue-50'
+                    : 'border-amber-200 ring-2 ring-amber-50/50'
                     } shadow-sm flex flex-col md:flex-row gap-6 items-start transition-all hover:border-slate-200`}>
                     <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${c.is_active ? 'bg-blue-600 text-white' : 'bg-amber-100 text-amber-500'
                       }`}>
@@ -5916,11 +6364,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <button
                         key={tab}
                         onClick={() => setActiveHomeSubTab(tab)}
-                        className={`w-full text-left px-5 py-3 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${
-                          activeHomeSubTab === tab
-                            ? 'bg-indigo-50 text-indigo-600'
-                            : 'text-slate-500 hover:bg-slate-50'
-                        }`}
+                        className={`w-full text-left px-5 py-3 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${activeHomeSubTab === tab
+                          ? 'bg-indigo-50 text-indigo-600'
+                          : 'text-slate-500 hover:bg-slate-50'
+                          }`}
                       >
                         {tab === 'banners' && '1. Hero & Banners'}
                         {tab === 'sobre' && '2. O que é Onbio'}
@@ -6093,7 +6540,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {activeHomeSubTab === 'sobre' && (
                       <div className="space-y-6">
                         <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Apresentação: O que é Onbio</h4>
-                        
+
                         <div className="space-y-2">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Link de Destino (Ao clicar na imagem)</label>
                           <input
@@ -6234,6 +6681,32 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </div>
 
                               <div className="space-y-2">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider flex items-center gap-1">
+                                  🏷️ Vincular à Página de Categoria
+                                  <span className="text-slate-300 normal-case font-medium ml-1">(prioridade sobre o link acima)</span>
+                                </label>
+                                <select
+                                  value={line.categoryId || ''}
+                                  onChange={e => {
+                                    const newLines = [...homeConfig.lines];
+                                    newLines[index].categoryId = e.target.value || undefined;
+                                    setHomeConfig({ ...homeConfig, lines: newLines });
+                                  }}
+                                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                >
+                                  <option value="">— Nenhuma categoria vinculada —</option>
+                                  {categories.filter(c => c.is_enabled !== false).map((cat: any) => (
+                                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                                  ))}
+                                </select>
+                                {line.categoryId && (
+                                  <p className="text-[9px] text-emerald-600 font-bold">
+                                    ✓ Ao clicar, irá para: {categories.find((c: any) => c.id === line.categoryId)?.name || line.categoryId}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="space-y-2">
                                 <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem de Capa (Recomendado WebP 600x450px)</label>
                                 <div className="flex gap-4 items-center">
                                   <img src={line.imageUrl} className="w-16 h-12 object-cover rounded border" />
@@ -6282,7 +6755,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {activeHomeSubTab === 'videos' && (
                       <div className="space-y-6">
                         <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Vídeo Publicitário</h4>
-                        
+
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div className="space-y-2">
                             <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Título da Seção de Vídeo</label>
@@ -6571,7 +7044,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {activeHomeSubTab === 'beneficios' && (
                       <div className="space-y-6">
                         <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Benefícios "Por que Onbio?"</h4>
-                        
+
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {homeConfig?.benefits?.items.map((benefit: any, index: number) => (
                             <div key={benefit.id} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
@@ -6650,7 +7123,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {activeHomeSubTab === 'afiliados' && (
                       <div className="space-y-6">
                         <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Programa de Afiliados</h4>
-                        
+
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div className="space-y-2">
                             <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Título Principal</label>

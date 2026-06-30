@@ -510,30 +510,30 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
             </div>
 
             {errors.reset && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-xl text-xs font-black uppercase tracking-tight flex items-center gap-3">
+              <div className="bg-red-50 text-red-600 p-4 rounded-xl text-xs font-bold flex items-center gap-3">
                 <AlertCircle size={16} /> {errors.reset}
               </div>
             )}
 
             <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 space-y-3">
-              <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Requisitos Mínimos:</p>
+              <p className="text-xs font-bold text-slate-400">Requisitos Mínimos:</p>
               <ul className="text-[10px] font-bold text-slate-500 space-y-2">
                 <li className="flex items-center gap-2">
                   {newPassword.length >= 8 ? <CheckCircle size={12} className="text-emerald-500" /> : <div className="w-3 h-3 rounded-full bg-slate-200" />}
-                  MÍNIMO 8 CARACTERES
+                  Mínimo 8 caracteres
                 </li>
                 <li className="flex items-center gap-2">
                   {/[a-zA-Z]/.test(newPassword) && /\d/.test(newPassword) ? <CheckCircle size={12} className="text-emerald-500" /> : <div className="w-3 h-3 rounded-full bg-slate-200" />}
-                  LETRAS E NÚMEROS
+                  Letras e números
                 </li>
                 <li className="flex items-center gap-2">
                   {/[!@#$%^&*()_+={}\[\]:;"'<>,.?/\\|]/.test(newPassword) ? <CheckCircle size={12} className="text-emerald-500" /> : <div className="w-3 h-3 rounded-full bg-slate-200" />}
-                  CARACTERES ESPECIAIS (@, #, $, etc)
+                  Caracteres especiais (@, #, $, etc)
                 </li>
               </ul>
             </div>
 
-            <button type="submit" className="w-full bg-[#002b5c] text-white py-5 rounded-2xl font-black uppercase tracking-widest shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-3">
+            <button type="submit" className="w-full bg-[#48236d] text-white py-5 rounded-2xl font-bold shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-3">
               Atualizar Senha <ArrowRight size={20} />
             </button>
           </form>
@@ -548,7 +548,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
         <div className="bg-white rounded-[2.5rem] border-2 border-slate-100 p-8 md:p-12 shadow-2xl">
           <div className="text-center mb-10">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight mb-2">Recuperar Senha</h2>
-            <p className="text-slate-500 font-medium italic">Enviaremos um link para você redefinir sua senha.</p>
+            <p className="text-slate-500 font-semibold">Enviaremos um link para você redefinir sua senha.</p>
           </div>
 
           <form onSubmit={handleSendResetEmail} className="space-y-6">
@@ -569,7 +569,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-5 rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#1a2b6d] text-white shadow-blue-900/20 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-5 rounded-2xl font-bold flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#48236d] text-white shadow-purple-900/20 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <div className="w-6 h-6 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
@@ -586,7 +586,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                 setEmail('');
                 setErrors({});
               }}
-              className="text-slate-400 font-black uppercase tracking-widest text-xs hover:underline"
+              className="text-slate-400 font-bold text-xs hover:underline"
             >
               Voltar para Login
             </button>
@@ -603,7 +603,6 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
           <h2 className="text-3xl font-black text-slate-900 tracking-tight mb-2">
             {isRegistering ? 'Criar Conta' : 'Acesse seu Portal'}
           </h2>
-          <p className="text-slate-500 font-medium italic">Onbio: A inteligência que move seu negócio.</p>
         </div>
 
         <form onSubmit={isRegistering ? handleRegister : handleLogin} className="space-y-6">
@@ -613,7 +612,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
           {isRegistering && (
             <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="space-y-4">
-                <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2"><Fingerprint size={14} /> Identificação Pessoal</p>
+                <p className="text-xs font-bold text-slate-400 border-b border-slate-100 pb-2 flex items-center gap-2"><Fingerprint size={14} /> Identificação Pessoal</p>
                 <div className="relative">
                   {errors.name && <AlertCircle className="absolute right-4 top-1/2 -translate-y-1/2 text-red-500" size={18} />}
                   <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
@@ -685,7 +684,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
               </div>
 
               <div className="space-y-4">
-                <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-2 flex items-center gap-2">
+                <p className="text-xs font-bold text-slate-400 border-b border-slate-100 pb-2 flex items-center gap-2">
                   <MapIcon size={14} /> Endereço Residencial
                 </p>
 
@@ -701,7 +700,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                       className={`w-full bg-white border-2 rounded-2xl pl-12 pr-4 py-4 font-black text-blue-900 outline-none transition-all focus:ring-2 focus:ring-blue-500 ${cepError ? 'border-red-500 bg-red-50' : 'border-blue-500/10'}`}
                     />
                     {errors.cep && (
-                      <div className="absolute -bottom-6 left-1 text-[8px] font-black text-red-500 uppercase tracking-widest animate-in fade-in duration-300">
+                      <div className="absolute -bottom-6 left-1 text-[9px] font-bold text-red-500 animate-in fade-in duration-300">
                         {errors.cep}
                       </div>
                     )}
@@ -766,7 +765,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
           )}
 
           <div className="space-y-4">
-            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 pb-2">Acesso e Segurança</p>
+            <p className="text-xs font-bold text-slate-400 border-b border-slate-100 pb-2">Acesso e Segurança</p>
             <div className="relative">
               {errors.email && <Tooltip message={errors.email} />}
               <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.email ? 'text-red-500' : 'text-slate-400'}`} size={18} />
@@ -827,7 +826,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
             )}
 
             {errors.password && (
-              <div className="bg-red-50 text-red-600 p-4 rounded-xl text-[10px] font-black uppercase tracking-tight flex items-center gap-3">
+              <div className="bg-red-50 text-red-600 p-4 rounded-xl text-xs font-bold flex items-center gap-3">
                 <AlertCircle size={14} /> {errors.password}
               </div>
             )}
@@ -876,7 +875,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
           <button
             type="submit"
             disabled={isLoading || (isRegistering && !lgpdAccepted)}
-            className="w-full py-5 rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#1a2b6d] text-white shadow-blue-900/20 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-5 rounded-2xl font-bold flex items-center justify-center gap-2 shadow-xl transition-all active:scale-95 bg-[#48236d] text-white shadow-purple-900/20 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isLoading ? (
               <div className="w-6 h-6 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
@@ -898,7 +897,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
               setConfirmPassword('');
               setErrors({});
             }}
-            className="text-blue-600 font-black uppercase tracking-widest text-xs hover:underline"
+            className="text-blue-600 font-bold text-xs hover:underline"
           >
             {isRegistering ? 'Voltar para Login' : 'Criar minha conta grátis'}
           </button>

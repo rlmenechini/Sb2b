@@ -54,6 +54,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [couponInput, setCouponInput] = useState('');
   const [cpf, setCpf] = useState(currentUser?.cpf || '');
   const [payerEmail, setPayerEmail] = useState(currentUser?.email || '');
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
 
   /* Removed debug use effect */
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
@@ -1357,8 +1358,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         </div>
       )}
 
-      <button onClick={onBack} className="flex items-center gap-2 text-slate-400 hover:text-[#002b5c] font-black uppercase text-[10px] tracking-widest mb-10 group">
-        <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" /> VOLTAR PARA A LOJA
+      <button onClick={onBack} className="flex items-center gap-2 text-slate-500 hover:text-[#002b5c] font-bold text-sm mb-10 group">
+        <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" /> Voltar para a loja
       </button>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -1375,17 +1376,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 />
                 <div className="flex items-center gap-2">
                   <ShoppingBag className="text-[#002b5c]" size={18} />
-                  <h3 className="text-lg font-black text-[#002b5c] italic">Sua Sacola</h3>
+                  <h3 className="text-lg font-bold text-[#002b5c]">Sua Sacola</h3>
                 </div>
               </div>
               <div className="flex items-center gap-4">
                 <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-50 rounded-lg border border-slate-100">
                   <Scale size={12} className="text-blue-600" />
-                  <span className="text-[9px] font-black uppercase text-slate-500">{physicalStats.weight.toFixed(2)} kg</span>
+                  <span className="text-[10px] font-bold text-slate-500">{physicalStats.weight.toFixed(2)} kg</span>
                 </div>
                 <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-50 rounded-lg border border-slate-100">
                   <Ruler size={10} className="text-blue-600" />
-                  <span className="text-[8px] font-black uppercase text-slate-500">{(physicalStats.volume / 1000).toFixed(1)} L</span>
+                  <span className="text-[9px] font-bold text-slate-500">{(physicalStats.volume / 1000).toFixed(1)} L</span>
                 </div>
               </div>
             </div>
@@ -1402,9 +1403,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                     <img src={item.images[0]} className="w-full h-full object-contain" />
                   </div>
                   <div className="flex-1">
-                    <h4 className="font-black text-slate-900 text-xs mb-0.5 tracking-tighter uppercase italic">{item.name}</h4>
+                    <h4 className="font-bold text-slate-800 text-sm leading-tight pr-6">{item.name}</h4>
                     <div className="flex items-center gap-3">
-                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-tight">{item.selectedSize || 'Unico'} • {item.weight}kg</p>
+                      <p className="text-[11px] font-medium text-slate-500">{item.selectedSize ? `Tam: ${item.selectedSize}` : 'Único'} • {item.weight}kg</p>
                       <div className="flex items-center gap-1.5 bg-slate-50 rounded-lg border border-slate-100 px-1.5 py-0.5">
                         <button
                           onClick={() => onUpdateQty(item.id, -1)}
@@ -1426,19 +1427,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                     {item.discountPrice ? (
                       <>
                         <div className="flex items-center gap-1 justify-end">
-                          <span className="text-[8px] font-bold text-slate-400 uppercase italic">De:</span>
-                          <p className="text-[9px] font-bold text-slate-400 line-through leading-none">R$ {formatCurrency((item.originalPrice || item.price) * item.quantity)}</p>
+                          <span className="text-[10px] font-medium text-slate-400">De:</span>
+                          <p className="text-[10px] font-medium text-slate-400 line-through leading-none">R$ {formatCurrency((item.originalPrice || item.price) * item.quantity)}</p>
                         </div>
                         <div className="flex items-center gap-1 justify-end">
-                          <span className="text-[9px] font-black text-emerald-600 uppercase italic">Por:</span>
-                          <p className="text-sm font-black text-emerald-600 italic flex items-center gap-1">
+                          <span className="text-[10px] font-bold text-emerald-600">Por:</span>
+                          <p className="text-sm font-bold text-emerald-600 flex items-center gap-1">
                             R$ {formatCurrency(item.discountPrice * item.quantity)}
                             <Sparkles size={10} className="animate-pulse" />
                           </p>
                         </div>
                       </>
                     ) : (
-                      <p className="text-sm font-black text-slate-900 italic">R$ {formatCurrency(item.price * item.quantity)}</p>
+                      <p className="text-sm font-bold text-slate-900">R$ {formatCurrency(item.price * item.quantity)}</p>
                     )}
                   </div>
                   <button onClick={() => onRemove(item.id, item.selectedSize, item.selectedVariation)} className="p-1.5 text-slate-300 hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
@@ -1447,11 +1448,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+          {checkoutStep === 1 && (
+            <>
+              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-center gap-2 text-[#002b5c]">
                 <MapPin size={20} />
-                <h3 className="text-base font-black italic uppercase">Endereço de Entrega</h3>
+                <h3 className="text-base font-bold text-[#002b5c]">Endereço de Entrega</h3>
               </div>
               {currentUser && (
                 <button
@@ -1565,11 +1568,31 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
           </div>
 
+          {selectedShipping && (
+            <div className="flex justify-end mt-4">
+               <button
+                 onClick={() => { setCheckoutStep(2); window.scrollTo(0, 0); }}
+                 className="bg-[#05a31a] hover:bg-[#048815] text-white px-8 py-4 rounded-full font-black text-sm uppercase tracking-wider transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
+               >
+                 Continuar para Pagamento <ArrowRight size={18} />
+               </button>
+            </div>
+          )}
+          </>
+          )}
+
+          {checkoutStep === 2 && (
+            <>
+              <div className="flex items-center gap-2 mb-6 cursor-pointer" onClick={() => { setCheckoutStep(1); window.scrollTo(0, 0); }}>
+                <ArrowLeft size={16} className="text-slate-400" />
+                <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest hover:text-[#002b5c]">Voltar para Frete</span>
+              </div>
+
           {selectedShipping || pixData ? (
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-4">
               <div className="flex items-center gap-2 text-[#002b5c]">
                 <ShieldCheck size={20} />
-                <h3 className="text-base font-black italic uppercase">Pagamento</h3>
+                <h3 className="text-base font-bold text-[#002b5c]">Pagamento</h3>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1688,7 +1711,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                           </div>
                         </div>
                       </div>
-                    )}
+                      )}
 
                     <div className="md:col-span-2 space-y-2">
                       <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Parcelas</label>
@@ -1788,15 +1811,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               </div>
             </div>
           )}
+          </>
+          )}
         </div>
 
         <div className="lg:col-span-4">
           <div className="bg-[#050b1d] rounded-[1.5rem] p-6 text-white shadow-xl space-y-6 sticky top-24 border border-white/5">
             <div className="flex items-center gap-2">
               <ReceiptText className="text-blue-400" size={20} />
-              <h3 className="text-lg font-black italic tracking-tighter uppercase">Resumo</h3>
+              <h3 className="text-lg font-bold text-white">Resumo</h3>
             </div>
-            <div className="space-y-4 text-[11px] font-black uppercase tracking-widest text-slate-500">
+            <div className="space-y-4 text-[11px] font-bold tracking-wider text-slate-400">
               <div className="flex justify-between items-center">
                 <span>Subtotal Real</span>
                 <span className="text-white text-sm">R$ {formatCurrency(realSubtotal)}</span>
@@ -1830,46 +1855,46 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             </div>
 
             <div className="space-y-3 pt-6 border-t border-white/10">
-              <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">CUPOM DE DESCONTO</p>
+              <p className="text-[10px] font-bold text-slate-400 tracking-wider ml-1">Cupom de Desconto</p>
               <div className="flex gap-2">
                 <input
-                  placeholder="INSIRA SEU CUPOM"
+                  placeholder="Insira seu cupom"
                   value={couponInput}
                   onChange={e => setCouponInput(e.target.value.toUpperCase())}
-                  className="flex-1 bg-white/5 border border-white/10 px-4 py-3 rounded-xl font-black text-[10px] outline-none focus:border-blue-400 transition-all text-white placeholder:text-slate-600 uppercase"
+                  className="flex-1 bg-white/5 border border-white/10 px-4 py-3 rounded-xl font-semibold text-xs outline-none focus:border-blue-400 transition-all text-white placeholder:text-slate-600"
                 />
                 <button
                   onClick={handleApplyCoupon}
-                  className="bg-blue-600 hover:bg-blue-500 text-white px-5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all"
+                  className="bg-blue-600 hover:bg-blue-500 text-white px-5 rounded-xl font-bold text-xs transition-all"
                 >
-                  APLICAR
+                  Aplicar
                 </button>
               </div>
             </div>
             <div className="border-t border-white/10 pt-4 flex justify-between items-end">
               <div>
-                <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-0.5">Total a Pagar</p>
-                <p className="text-3xl font-black tracking-tighter italic text-white leading-none">R$ {formatCurrency(totalWithInterest)}</p>
+                <p className="text-xs font-bold text-slate-400 mb-0.5">Total a Pagar</p>
+                <p className="text-3xl font-bold tracking-tighter text-white leading-none">R$ {formatCurrency(totalWithInterest)}</p>
                 {totalWithInterest > total && (
-                  <p className="text-[8px] font-black text-blue-400 uppercase tracking-widest mt-1 italic">Incluindo taxas de parcelamento</p>
+                  <p className="text-[10px] font-semibold text-blue-400 mt-1">Incluindo taxas de parcelamento</p>
                 )}
               </div>
               {(affiliateSavings + discountAmount) > 0 && (
                 <div className="text-right">
-                  <p className="text-[8px] font-black text-emerald-400 uppercase tracking-widest mb-0.5">Economia</p>
-                  <p className="text-lg font-black text-emerald-400 italic leading-none">R$ {formatCurrency(affiliateSavings + discountAmount)}</p>
+                  <p className="text-xs font-bold text-emerald-400 mb-0.5">Economia</p>
+                  <p className="text-lg font-bold text-emerald-400 leading-none">R$ {formatCurrency(affiliateSavings + discountAmount)}</p>
                 </div>
               )}
             </div>
 
             {!currentUser && (
               <div className="bg-orange-500/10 border border-orange-500/20 p-4 rounded-xl mb-4 text-center">
-                <p className="text-orange-400 text-[10px] font-black uppercase tracking-widest mb-3">
+                <p className="text-orange-400 text-xs font-semibold mb-3">
                   Atenção: É necessário estar logado para realizar o pedido.
                 </p>
                 <button
                   onClick={onRequireLogin}
-                  className="bg-orange-500 hover:bg-orange-600 text-white px-6 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all shadow-lg shadow-orange-900/40"
+                  className="bg-orange-500 hover:bg-orange-600 text-white px-6 py-2.5 rounded-lg text-xs font-bold transition-all shadow-lg shadow-orange-900/40"
                 >
                   Fazer Login / Cadastrar
                 </button>
@@ -1880,7 +1905,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <button
                 disabled={isProcessing || cart.length === 0 || !selectedShipping}
                 onClick={handleCheckout}
-                className={`w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg ${
+                className={`w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-lg ${
                   isProcessing
                     ? 'bg-slate-600 text-slate-300 cursor-not-allowed opacity-80'
                     : validationErrors.length > 0
@@ -1889,26 +1914,26 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 }`}
               >
                 {isProcessing ? (
-                  <><Loader2 size={14} className="animate-spin" /> PROCESSANDO...</>
+                  <><Loader2 size={14} className="animate-spin" /> Processando...</>
                 ) : (
-                  <>FECHAR PEDIDO <ArrowRight size={14} /></>
+                  <>Fechar Pedido <ArrowRight size={14} /></>
                 )}
               </button>
             ) : (
               <button
                 onClick={onRequireLogin}
-                className="w-full py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg bg-orange-600 hover:bg-orange-500 text-white shadow-orange-900/40 active:scale-95"
+                className="w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-lg bg-orange-600 hover:bg-orange-500 text-white shadow-orange-900/40 active:scale-95"
               >
-                FAÇA LOGIN PARA FINALIZAR <Lock size={14} />
+                Faça login para finalizar <Lock size={14} />
               </button>
             )}
 
             <button
               onClick={onBack}
               disabled={isProcessing}
-              className="w-full py-2 rounded-lg flex items-center justify-center gap-2 border border-blue-400/10 text-blue-400/60 hover:bg-blue-400/5 transition-all text-[9px] font-black uppercase tracking-widest"
+              className="w-full py-2.5 rounded-lg flex items-center justify-center gap-2 border border-blue-400/10 text-blue-400/60 hover:bg-blue-400/5 transition-all text-xs font-bold"
             >
-              <ShoppingBag size={12} /> continuar comprando
+              <ShoppingBag size={14} /> Continuar comprando
             </button>
             <div className="flex flex-col items-center gap-4 opacity-40">
               <div className="h-px w-full bg-white/10" />
