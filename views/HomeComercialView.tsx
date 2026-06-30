@@ -342,7 +342,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 src={banner.imageUrl}
                 alt="Banner"
                 loading="eager"
-                className="w-full h-auto"
+                className="w-full h-[220px] sm:h-auto object-cover object-center"
               />
             </div>
           ))
@@ -398,14 +398,14 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
               <img
                 src={config.about.imageUrl}
                 alt="O que é Onbio"
-                className="w-full h-auto md:rounded-2xl rounded-none"
+                className="w-full h-[220px] sm:h-auto object-cover object-center md:rounded-2xl rounded-none"
               />
             </a>
           ) : (
             <img
               src={config.about.imageUrl}
               alt="O que é Onbio"
-              className="w-full h-auto md:rounded-2xl rounded-none"
+              className="w-full h-[220px] sm:h-auto object-cover object-center md:rounded-2xl rounded-none"
             />
           )}
         </div>
