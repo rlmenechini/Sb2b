@@ -371,7 +371,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
 
 
       {/* 3. O QUE É ONBIO */}
-      <section id="sobre-nos" className="max-w-[92%] mx-auto px-2 py-0">
+      <section id="sobre-nos" className="w-full md:max-w-[92%] mx-auto px-0 md:px-2 py-0">
         <div className="w-full">
           {config.about.linkUrl ? (
             <a
@@ -398,29 +398,28 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
               <img
                 src={config.about.imageUrl}
                 alt="O que é Onbio"
-                className="w-full h-auto rounded-2xl"
+                className="w-full h-auto md:rounded-2xl rounded-none"
               />
             </a>
           ) : (
             <img
               src={config.about.imageUrl}
               alt="O que é Onbio"
-              className="w-full h-auto rounded-2xl"
+              className="w-full h-auto md:rounded-2xl rounded-none"
             />
           )}
         </div>
       </section>
 
       {/* 4. LINHAS DE PRODUTOS */}
-      <section className="bg-slate-50 py-6 border-y border-slate-100">
-        <div className="max-w-[92%] mx-auto px-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+      <section className="bg-slate-50 py-6 border-y border-slate-100 w-full">
+        <div className="w-full md:max-w-[92%] mx-auto px-0 md:px-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
             {config.lines.sort((a,b) => a.order - b.order).map((line) => (
               <div
                 key={line.id}
                 onClick={() => {
                   if (line.categoryId) {
-                    // Navega para a loja e seleciona a categoria vinculada
                     onNavigate('store', line.categoryId);
                   } else if (line.buttonLink) {
                     if (line.buttonLink.startsWith('#')) {
@@ -436,7 +435,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                     onNavigate('store');
                   }
                 }}
-                className="group bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer border border-slate-200"
+                className="group bg-white overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer border-y md:border border-slate-200 md:rounded-3xl rounded-none"
               >
                 <div className="relative overflow-hidden aspect-[4/3] bg-slate-100">
                   <img
