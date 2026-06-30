@@ -6503,7 +6503,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
                                     }}
                                     className="flex-1 bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
-                                    placeholder="URL da Imagem"
+                                    placeholder="URL da Imagem Desktop"
                                   />
                                   <div className="relative">
                                     <input
@@ -6516,8 +6516,41 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       })}
                                       className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                                     />
-                                    <button className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
-                                      <Upload size={14} /> Upload
+                                    <button type="button" className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                      <Upload size={14} /> Upload Desktop
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem Opcional para Celular (Recomendado proporção vertical ou quadrada ex: 800x1000px)</label>
+                                <div className="flex gap-4 items-center">
+                                  <img src={banner.imageUrlMobile || 'https://via.placeholder.com/80x100?text=Sem+Imagem'} className="w-24 h-12 object-cover rounded border border-slate-200" />
+                                  <input
+                                    type="text"
+                                    value={banner.imageUrlMobile || ''}
+                                    onChange={e => {
+                                      const newBanners = [...homeConfig.hero.banners];
+                                      newBanners[index].imageUrlMobile = e.target.value;
+                                      setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                    }}
+                                    className="flex-1 bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                                    placeholder="URL da Imagem Mobile (Opcional)"
+                                  />
+                                  <div className="relative">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={e => handleHomeMediaUpload(e, 'hero_mobile', (url) => {
+                                        const newBanners = [...homeConfig.hero.banners];
+                                        newBanners[index].imageUrlMobile = url;
+                                        setHomeConfig({ ...homeConfig, hero: { ...homeConfig.hero, banners: newBanners } });
+                                      })}
+                                      className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                                    />
+                                    <button type="button" className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                      <Upload size={14} /> Upload Mobile
                                     </button>
                                   </div>
                                 </div>
@@ -6555,7 +6588,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         </div>
 
                         <div className="space-y-2">
-                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem de Destaque (Recomendado WebP 1200x800px ou Banner Proporcional)</label>
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem de Destaque Desktop (Recomendado WebP 1200x800px)</label>
                           <div className="flex gap-4 items-center">
                             {homeConfig?.about?.imageUrl && (
                               <img src={homeConfig.about.imageUrl} className="w-24 h-16 object-cover rounded border" />
@@ -6581,8 +6614,41 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 })}
                                 className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                               />
-                              <button className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
-                                <Upload size={14} /> Upload
+                              <button type="button" className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                <Upload size={14} /> Upload Desktop
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Imagem Opcional Destaque Mobile (Recomendado proporção vertical ou quadrada)</label>
+                          <div className="flex gap-4 items-center">
+                            <img src={homeConfig?.about?.imageUrlMobile || 'https://via.placeholder.com/80x100?text=Sem+Imagem'} className="w-24 h-16 object-cover rounded border" />
+                            <input
+                              type="text"
+                              value={homeConfig?.about?.imageUrlMobile || ''}
+                              onChange={e => setHomeConfig({
+                                ...homeConfig,
+                                about: { ...homeConfig.about, imageUrlMobile: e.target.value }
+                              })}
+                              className="flex-1 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
+                              placeholder="URL da Imagem Mobile (Opcional)"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={e => handleHomeMediaUpload(e, 'about_mobile', (url) => {
+                                  setHomeConfig({
+                                    ...homeConfig,
+                                    about: { ...homeConfig.about, imageUrlMobile: url }
+                                  });
+                                })}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button type="button" className="px-4 py-2.5 bg-slate-200 hover:bg-slate-350 text-slate-700 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                                <Upload size={14} /> Upload Mobile
                               </button>
                             </div>
                           </div>

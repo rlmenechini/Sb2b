@@ -15,6 +15,7 @@ export interface HomeComercialConfig {
       subtitle: string;
       description: string;
       imageUrl: string;
+      imageUrlMobile?: string;
       buttonText: string;
       buttonLink: string;
       isActive: boolean;
@@ -26,6 +27,7 @@ export interface HomeComercialConfig {
     headline: string;
     description: string;
     imageUrl: string;
+    imageUrlMobile?: string;
     linkText: string;
     linkUrl: string;
     items: { icon: string; title: string; description: string }[];
@@ -78,6 +80,7 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
         subtitle: "E uma vida mais leve.",
         description: "Do chão ao teto, limpeza eficiente para todos os ambientes da sua casa.",
         imageUrl: "https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=2000",
+        imageUrlMobile: "",
         buttonText: "COMPRAR AGORA",
         buttonLink: "#produtos",
         isActive: true
@@ -96,6 +99,7 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
     headline: "Menos tempo limpando. Mais tempo vivendo.",
     description: "Um único produto para cuidar da casa inteira com praticidade, eficiência e um cheirinho que acolhe.",
     imageUrl: "https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&q=80&w=1200",
+    imageUrlMobile: "",
     linkText: "CONHEÇA MAIS SOBRE NÓS",
     linkUrl: "#sobre-nos",
     items: [
@@ -338,12 +342,29 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 }
               }}
             >
-              <img
-                src={banner.imageUrl}
-                alt="Banner"
-                loading="eager"
-                className="w-full h-[220px] sm:h-auto object-cover object-center"
-              />
+              {banner.imageUrlMobile ? (
+                <>
+                  <img
+                    src={banner.imageUrlMobile}
+                    alt="Banner Mobile"
+                    loading="eager"
+                    className="w-full h-auto block sm:hidden"
+                  />
+                  <img
+                    src={banner.imageUrl}
+                    alt="Banner Desktop"
+                    loading="eager"
+                    className="w-full h-auto hidden sm:block"
+                  />
+                </>
+              ) : (
+                <img
+                  src={banner.imageUrl}
+                  alt="Banner"
+                  loading="eager"
+                  className="w-full h-auto block"
+                />
+              )}
             </div>
           ))
         ) : (
@@ -395,18 +416,48 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
               }}
               className="block cursor-pointer transition-transform hover:scale-[1.01]"
             >
+              {config.about.imageUrlMobile ? (
+                <>
+                  <img
+                    src={config.about.imageUrlMobile}
+                    alt="O que é Onbio Mobile"
+                    className="w-full h-auto block sm:hidden rounded-none"
+                  />
+                  <img
+                    src={config.about.imageUrl}
+                    alt="O que é Onbio Desktop"
+                    className="w-full h-auto hidden sm:block md:rounded-2xl"
+                  />
+                </>
+              ) : (
+                <img
+                  src={config.about.imageUrl}
+                  alt="O que é Onbio"
+                  className="w-full h-auto md:rounded-2xl rounded-none"
+                />
+              )}
+            </a>
+          ) : (
+            config.about.imageUrlMobile ? (
+              <>
+                <img
+                  src={config.about.imageUrlMobile}
+                  alt="O que é Onbio Mobile"
+                  className="w-full h-auto block sm:hidden rounded-none"
+                />
+                <img
+                  src={config.about.imageUrl}
+                  alt="O que é Onbio Desktop"
+                  className="w-full h-auto hidden sm:block md:rounded-2xl"
+                />
+              </>
+            ) : (
               <img
                 src={config.about.imageUrl}
                 alt="O que é Onbio"
-                className="w-full h-[220px] sm:h-auto object-cover object-center md:rounded-2xl rounded-none"
+                className="w-full h-auto md:rounded-2xl rounded-none"
               />
-            </a>
-          ) : (
-            <img
-              src={config.about.imageUrl}
-              alt="O que é Onbio"
-              className="w-full h-[220px] sm:h-auto object-cover object-center md:rounded-2xl rounded-none"
-            />
+            )
           )}
         </div>
       </section>
