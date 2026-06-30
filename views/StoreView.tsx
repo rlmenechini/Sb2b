@@ -304,10 +304,10 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
               return (
                 <section className="text-center px-4 max-w-4xl mx-auto my-8 space-y-2">
-                  <h3 className="text-[#1d1b84] font-bold text-xl md:text-2xl tracking-wide uppercase">
+                  <h3 className="text-slate-900 font-black text-3xl tracking-tighter uppercase italic">
                     {titleText}
                   </h3>
-                  <p className="text-[#2b2b80] font-medium text-xs md:text-sm">
+                  <p className="text-slate-500 font-medium text-sm">
                     {subtitleText}
                   </p>
                 </section>
@@ -340,7 +340,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                       return (
                         <section key={sub.id} className="px-4 md:px-8 lg:px-16">
                           <div className="text-center mb-8">
-                            <h4 className="text-xl font-black text-[#002b5c] uppercase tracking-widest italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-[#002b5c] after:rounded-full">
+                            <h4 className="text-3xl font-black text-slate-900 uppercase tracking-tighter italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-slate-900 after:rounded-full">
                               {sub.name}
                             </h4>
                           </div>
@@ -357,7 +357,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                       return (
                         <section className="px-4 md:px-8 lg:px-16">
                           <div className="text-center mb-8">
-                            <h4 className="text-xl font-black text-slate-400 uppercase tracking-widest italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-slate-300 after:rounded-full">
+                            <h4 className="text-3xl font-black text-slate-400 uppercase tracking-tighter italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-slate-300 after:rounded-full">
                               Outros Produtos
                             </h4>
                           </div>
