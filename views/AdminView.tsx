@@ -387,7 +387,9 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [newCategoryIsFeatured, setNewCategoryIsFeatured] = useState(false);
   const [newCategoryIsEnabled, setNewCategoryIsEnabled] = useState(true);
   const [newCategoryBannerUrl, setNewCategoryBannerUrl] = useState('');
+  const [newCategoryBannerUrlMobile, setNewCategoryBannerUrlMobile] = useState('');
   const [newCategoryInfoImageUrl, setNewCategoryInfoImageUrl] = useState('');
+  const [newCategoryInfoImageUrlMobile, setNewCategoryInfoImageUrlMobile] = useState('');
   const [newCategorySubCategories, setNewCategorySubCategories] = useState<SubCategory[]>([]);
   const [newCategoryVideos, setNewCategoryVideos] = useState<any[]>([]);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
@@ -1457,7 +1459,9 @@ const AdminView: React.FC<AdminViewProps> = ({
       featuredOrder: parseInt(newCategoryOrder) || 0,
       is_enabled: newCategoryIsEnabled,
       bannerUrl: newCategoryBannerUrl || undefined,
+      bannerUrlMobile: newCategoryBannerUrlMobile || undefined,
       infoImageUrl: newCategoryInfoImageUrl || undefined,
+      infoImageUrlMobile: newCategoryInfoImageUrlMobile || undefined,
       subCategories: newCategorySubCategories.length > 0 ? newCategorySubCategories : undefined,
       videos: newCategoryVideos.length > 0 ? newCategoryVideos : undefined
     };
@@ -1475,7 +1479,9 @@ const AdminView: React.FC<AdminViewProps> = ({
     setNewCategoryIsFeatured(false);
     setNewCategoryIsEnabled(true);
     setNewCategoryBannerUrl('');
+    setNewCategoryBannerUrlMobile('');
     setNewCategoryInfoImageUrl('');
+    setNewCategoryInfoImageUrlMobile('');
     setNewCategorySubCategories([]);
     setNewCategoryVideos([]);
     setEditingCategory(null);
@@ -4375,13 +4381,71 @@ const AdminView: React.FC<AdminViewProps> = ({
                               setNewCategoryBannerUrl(urlData.publicUrl);
                             } catch (err) {
                               console.error('Error uploading banner:', err);
-                              alert('Erro ao fazer upload do banner.');
+                              alert('Erro ao fazer upload del banner.');
                             }
                           }}
                           className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                         />
                         <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
-                          <Upload size={14} /> Upload
+                          <Upload size={14} /> Upload Desktop
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* BANNER MOBILE */}
+                    <label className="text-[10px] font-black uppercase text-slate-400 block pt-3">📱 Banner Mobile da Categoria (Opcional)</label>
+                    {newCategoryBannerUrlMobile && (
+                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                        <img
+                          src={newCategoryBannerUrlMobile}
+                          alt="Preview do banner mobile"
+                          className="w-full h-24 object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewCategoryBannerUrlMobile('')}
+                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newCategoryBannerUrlMobile}
+                        onChange={e => setNewCategoryBannerUrlMobile(e.target.value)}
+                        placeholder="Cole a URL da imagem do banner mobile..."
+                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                      />
+                      <div className="relative">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            try {
+                              const sanitized = file.name
+                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                .replace(/[^a-zA-Z0-9._-]/g, '_');
+                              const path = `categories/banner_mobile_${Date.now()}_${sanitized}`;
+                              const { data, error } = await supabase.storage
+                                .from('onbio-images')
+                                .upload(path, file, { contentType: file.type, upsert: true });
+                              if (error) throw error;
+                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                              setNewCategoryBannerUrlMobile(urlData.publicUrl);
+                            } catch (err) {
+                              console.error('Error uploading mobile banner:', err);
+                              alert('Erro ao fazer upload do banner mobile.');
+                            }
+                          }}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        />
+                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                          <Upload size={14} /> Upload Mobile
                         </button>
                       </div>
                     </div>
@@ -4443,7 +4507,65 @@ const AdminView: React.FC<AdminViewProps> = ({
                           className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                         />
                         <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
-                          <Upload size={14} /> Upload
+                          <Upload size={14} /> Upload Desktop
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* IMAGEM INFORMATIVA MOBILE */}
+                    <label className="text-[10px] font-black uppercase text-slate-400 block pt-3">📱 Imagem Informativa Mobile (Opcional)</label>
+                    {newCategoryInfoImageUrlMobile && (
+                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                        <img
+                          src={newCategoryInfoImageUrlMobile}
+                          alt="Preview da imagem informativa mobile"
+                          className="w-full h-24 object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewCategoryInfoImageUrlMobile('')}
+                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newCategoryInfoImageUrlMobile}
+                        onChange={e => setNewCategoryInfoImageUrlMobile(e.target.value)}
+                        placeholder="Cole a URL da imagem informativa mobile..."
+                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                      />
+                      <div className="relative">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            try {
+                              const sanitized = file.name
+                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                .replace(/[^a-zA-Z0-9._-]/g, '_');
+                              const path = `categories/info_mobile_${Date.now()}_${sanitized}`;
+                              const { data, error } = await supabase.storage
+                                .from('onbio-images')
+                                .upload(path, file, { contentType: file.type, upsert: true });
+                              if (error) throw error;
+                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                              setNewCategoryInfoImageUrlMobile(urlData.publicUrl);
+                            } catch (err) {
+                              console.error('Error uploading mobile info image:', err);
+                              alert('Erro ao fazer upload da imagem informativa mobile.');
+                            }
+                          }}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        />
+                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                          <Upload size={14} /> Upload Mobile
                         </button>
                       </div>
                     </div>
@@ -4605,7 +4727,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryIsFeatured(false);
                           setNewCategoryIsEnabled(true);
                           setNewCategoryBannerUrl('');
+                          setNewCategoryBannerUrlMobile('');
                           setNewCategoryInfoImageUrl('');
+                          setNewCategoryInfoImageUrlMobile('');
                           setNewCategorySubCategories([]);
                         }}
                         className="flex-1 bg-slate-100 text-slate-400 py-4 rounded-xl font-black uppercase"
@@ -4668,7 +4792,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           setNewCategoryIsFeatured(cat.isFeatured || false);
                           setNewCategoryIsEnabled(cat.is_enabled !== false);
                           setNewCategoryBannerUrl(cat.bannerUrl || '');
+                          setNewCategoryBannerUrlMobile(cat.bannerUrlMobile || '');
                           setNewCategoryInfoImageUrl(cat.infoImageUrl || '');
+                          setNewCategoryInfoImageUrlMobile(cat.infoImageUrlMobile || '');
                           setNewCategorySubCategories(cat.subCategories || []);
                           setNewCategoryVideos(cat.videos || []);
                         }}

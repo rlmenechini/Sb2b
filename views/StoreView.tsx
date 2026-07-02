@@ -272,20 +272,48 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     <div className="space-y-12">
       <section className="w-screen relative left-1/2 -translate-x-1/2">
         <div className="w-full overflow-hidden bg-[#002b5c]">
-          {activeBannerUrl ? (
-            <img
-              key={activeBannerUrl}
-              src={activeBannerUrl}
-              alt="Banner"
-              className="w-full h-auto block transition-opacity duration-700 ease-in-out"
-            />
-          ) : (
-            <img
-              src="https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=2000"
-              alt="Banner Default"
-              className="w-full h-auto block"
-            />
-          )}
+          {(() => {
+            const cat = selectedCategoryId ? categories.find(c => c.id === selectedCategoryId) : null;
+            if (cat) {
+              if (cat.bannerUrlMobile) {
+                return (
+                  <>
+                    <img
+                      key={cat.bannerUrlMobile}
+                      src={cat.bannerUrlMobile}
+                      alt="Banner Mobile"
+                      className="w-full h-auto block sm:hidden transition-opacity duration-700 ease-in-out"
+                    />
+                    <img
+                      key={cat.bannerUrl || 'default'}
+                      src={cat.bannerUrl || 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=2000'}
+                      alt="Banner Desktop"
+                      className="w-full h-auto hidden sm:block transition-opacity duration-700 ease-in-out"
+                    />
+                  </>
+                );
+              }
+              if (cat.bannerUrl) {
+                return (
+                  <img
+                    key={cat.bannerUrl}
+                    src={cat.bannerUrl}
+                    alt="Banner"
+                    className="w-full h-auto block transition-opacity duration-700 ease-in-out"
+                  />
+                );
+              }
+            }
+            
+            const defaultBanner = banners[0] || "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=2000";
+            return (
+              <img
+                src={defaultBanner}
+                alt="Banner Default"
+                className="w-full h-auto block"
+              />
+            );
+          })()}
         </div>
       </section>
 
@@ -499,18 +527,55 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       {/* Imagem informativa por categoria (ou rodapé global na home) */}
       {(() => {
         const currentCat = selectedCategoryId ? categories.find(c => c.id === selectedCategoryId) : null;
-        const imageUrl = currentCat?.infoImageUrl || (!selectedCategoryId ? footerImageUrl : undefined);
-        if (!imageUrl) return null;
-        return (
-          <section className="w-screen relative left-1/2 -translate-x-1/2 mt-12 overflow-hidden">
-            <img
-              key={imageUrl}
-              src={imageUrl}
-              alt="Informações da categoria"
-              className="w-full h-auto block"
-            />
-          </section>
-        );
+        if (!selectedCategoryId) {
+          if (!footerImageUrl) return null;
+          return (
+            <section className="w-screen relative left-1/2 -translate-x-1/2 mt-12 overflow-hidden">
+              <img
+                key={footerImageUrl}
+                src={footerImageUrl}
+                alt="Informações da categoria"
+                className="w-full h-auto block"
+              />
+            </section>
+          );
+        }
+
+        if (!currentCat) return null;
+
+        if (currentCat.infoImageUrlMobile) {
+          return (
+            <section className="w-screen relative left-1/2 -translate-x-1/2 mt-12 overflow-hidden">
+              <img
+                key={currentCat.infoImageUrlMobile}
+                src={currentCat.infoImageUrlMobile}
+                alt="Informações Mobile"
+                className="w-full h-auto block sm:hidden"
+              />
+              <img
+                key={currentCat.infoImageUrl || 'info-desktop'}
+                src={currentCat.infoImageUrl || ''}
+                alt="Informações Desktop"
+                className="w-full h-auto hidden sm:block"
+              />
+            </section>
+          );
+        }
+
+        if (currentCat.infoImageUrl) {
+          return (
+            <section className="w-screen relative left-1/2 -translate-x-1/2 mt-12 overflow-hidden">
+              <img
+                key={currentCat.infoImageUrl}
+                src={currentCat.infoImageUrl}
+                alt="Informações"
+                className="w-full h-auto block"
+              />
+            </section>
+          );
+        }
+
+        return null;
       })()}
 
       {/* Modal Iframe Player de Vídeo do YouTube */}

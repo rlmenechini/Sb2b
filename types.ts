@@ -85,7 +85,9 @@ export interface Category {
   iconName: string;
   description?: string;
   bannerUrl?: string;
+  bannerUrlMobile?: string;
   infoImageUrl?: string;
+  infoImageUrlMobile?: string;
   subCategories?: SubCategory[];
   videos?: CategoryVideo[];
   affiliateDiscountPercentage?: number;
