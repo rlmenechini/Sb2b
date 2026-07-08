@@ -465,7 +465,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       {/* 4. LINHAS DE PRODUTOS */}
       <section className="bg-slate-50 py-6 border-y border-slate-100 w-full">
         <div className="w-full md:max-w-[92%] mx-auto px-0 md:px-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-8">
             {config.lines.sort((a,b) => a.order - b.order).map((line) => (
               <div
                 key={line.id}
