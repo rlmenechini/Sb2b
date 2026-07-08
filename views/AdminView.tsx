@@ -2609,6 +2609,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {paginated.map(o => {
+                          // NORMALIZAÇÃO DE SEGURANÇA: Se o banco mandar SHIPPED, força para IN_TRANSIT
+                          if ((o.status as string) === 'SHIPPED' || (o.status && String(o.status).trim().toUpperCase() === 'SHIPPED')) {
+                            o.status = OrderStatus.IN_TRANSIT;
+                          }
                           const customer = users.find(u => u.id === o.customerId);
                           const needsLabel = o.status === OrderStatus.APPROVED && !o.shippingLabelUrl && !o.labelId;
                           return (

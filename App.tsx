@@ -576,7 +576,7 @@ const App: React.FC = () => {
           productId: item.product_id, quantity: item.quantity, price: parseFloat(item.price),
           selectedVariation: item.selected_variation, selectedSize: item.selected_size
         })),
-        total: parseFloat(o.total), status: o.status === 'SHIPPED' ? OrderStatus.IN_TRANSIT : o.status, paymentMethod: o.payment_method,
+        total: parseFloat(o.total), status: (o.status && String(o.status).trim().toUpperCase() === 'SHIPPED') ? OrderStatus.IN_TRANSIT : o.status, paymentMethod: o.payment_method,
         affiliateId: o.affiliate_id, managerId: o.manager_id, createdAt: o.created_at,
         commissionCalculated: o.commission_calculated, trackingCode: o.tracking_code,
         carrier: o.carrier, shippingAddress: o.shipping_address, shippingLabelUrl: o.shipping_label_url,
@@ -1306,7 +1306,7 @@ const App: React.FC = () => {
               platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
               discountApplied: o.discount_applied ? parseFloat(o.discount_applied) : undefined,
               couponCode: o.coupon_code,
-              status: o.status === 'SHIPPED' ? OrderStatus.IN_TRANSIT : o.status,
+              status: (o.status && String(o.status).trim().toUpperCase() === 'SHIPPED') ? OrderStatus.IN_TRANSIT : o.status,
               paymentMethod: o.payment_method,
               affiliateId: o.affiliate_id,
               managerId: o.manager_id,

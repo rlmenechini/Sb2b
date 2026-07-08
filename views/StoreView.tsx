@@ -353,7 +353,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 if (subCategories.length === 0) {
                   return (
                     <section className="px-4 md:px-8 lg:px-16">
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+                      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
                         {catProducts.map(p => <ProductCard key={p.id} product={p} />)}
                       </div>
                     </section>
@@ -372,7 +372,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                               {sub.name}
                             </h4>
                           </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+                          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
                             {subProducts.map(p => <ProductCard key={p.id} product={p} />)}
                           </div>
                         </section>
@@ -389,7 +389,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                               Outros Produtos
                             </h4>
                           </div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+                          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
                             {noSubProducts.map(p => <ProductCard key={p.id} product={p} />)}
                           </div>
                         </section>
@@ -464,7 +464,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                   </div>
                   <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">{section.category.name}</h2>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+                <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
                   {section.products.map(p => <ProductCard key={p.id} product={p} />)}
                 </div>
               </section>
@@ -477,7 +477,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 </div>
                 <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Todos os Produtos</h2>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1.5rem' }}>
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
                 {products.filter(p => p.is_enabled !== false && p.id !== 'p_kit_adesao').map(p => <ProductCard key={p.id} product={p} />)}
               </div>
             </section>
