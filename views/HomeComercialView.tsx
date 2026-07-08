@@ -503,78 +503,88 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      </section>
+       {/* 5. ONBIO EM AÇÃO (VIDEO SECTION) */}
+      {(config.videoSection.tabs.length > 0 || config.videoSection.youtubeUrl || config.videoSection.thumbnailUrl) && (() => {
+        // Se não há tabs, cria um card único com o vídeo principal
+        const videoItems = config.videoSection.tabs.length > 0
+          ? config.videoSection.tabs
+          : [{ name: config.videoSection.headline || 'Assista agora', videoUrl: config.videoSection.youtubeUrl }];
 
-      {/* 5. ONBIO EM AÇÃO (VIDEO SECTION) */}
-      <section className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 py-6 md:py-10">
-        <div className="space-y-5 sm:space-y-8">
-          <div className="text-center space-y-1.5">
-            <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-indigo-600">{config.videoSection.title}</span>
-            <h2 className="text-lg sm:text-3xl md:text-5xl font-bold text-slate-900 leading-tight uppercase tracking-tight">
-              {config.videoSection.headline}
-            </h2>
-            <p className="text-slate-500 text-xs sm:text-base font-medium leading-relaxed max-w-lg mx-auto">
-              {config.videoSection.description}
-            </p>
-          </div>
+        return (
+          <section className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 py-6 md:py-10">
+            <div className="space-y-5 sm:space-y-8">
+              <div className="text-center space-y-1.5">
+                <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-indigo-600">{config.videoSection.title}</span>
+                <h2 className="text-lg sm:text-3xl md:text-5xl font-bold text-slate-900 leading-tight uppercase tracking-tight">
+                  {config.videoSection.headline}
+                </h2>
+                <p className="text-slate-500 text-xs sm:text-base font-medium leading-relaxed max-w-lg mx-auto">
+                  {config.videoSection.description}
+                </p>
+              </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6">
-            {config.videoSection.tabs.map((tab, idx) => {
-              const videoId = (() => {
-                const regExp = /^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
-                const match = (tab.videoUrl || '').match(regExp);
-                return (match && match[2].length === 11) ? match[2] : null;
-              })();
-              const thumbUrl = videoId
-                ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
-                : config.videoSection.thumbnailUrl;
-              return (
-                <div
-                  key={idx}
-                  onClick={() => { setActiveVideoTab(idx); setIsPlayingVideo(true); }}
-                  className="group bg-white rounded-2xl sm:rounded-3xl border border-slate-100 overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer flex flex-col"
-                >
-                  <div className="relative aspect-video bg-slate-100 overflow-hidden">
-                    <img src={thumbUrl} alt={tab.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                    <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/40 transition-colors">
-                      <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-full bg-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                        <Play size={14} fill="currentColor" className="ml-0.5 text-indigo-600 sm:hidden" />
-                        <Play size={20} fill="currentColor" className="ml-1 text-indigo-600 hidden sm:block" />
+              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6">
+                {videoItems.map((tab, idx) => {
+                  const videoId = (() => {
+                    const regExp = /^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+                    const match = (tab.videoUrl || '').match(regExp);
+                    return (match && match[2].length === 11) ? match[2] : null;
+                  })();
+                  const thumbUrl = videoId
+                    ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
+                    : config.videoSection.thumbnailUrl;
+                  return (
+                    <div
+                      key={idx}
+                      onClick={() => { setActiveVideoTab(idx); setIsPlayingVideo(true); }}
+                      className="group bg-white rounded-2xl sm:rounded-3xl border border-slate-100 overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer flex flex-col"
+                    >
+                      <div className="relative aspect-video bg-slate-100 overflow-hidden">
+                        {thumbUrl ? (
+                          <img src={thumbUrl} alt={tab.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                        ) : (
+                          <div className="w-full h-full bg-slate-200 flex items-center justify-center">
+                            <Play size={32} className="text-slate-400" />
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/40 transition-colors">
+                          <div className="w-8 h-8 sm:w-12 sm:h-12 rounded-full bg-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                            <Play size={14} fill="currentColor" className="ml-0.5 text-indigo-600 sm:hidden" />
+                            <Play size={20} fill="currentColor" className="ml-1 text-indigo-600 hidden sm:block" />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="p-2 sm:p-3">
+                        <h4 className="font-bold text-slate-800 text-xs sm:text-sm leading-tight">{tab.name}</h4>
                       </div>
                     </div>
-                  </div>
-                  <div className="p-2 sm:p-3">
-                    <h4 className="font-bold text-slate-800 text-xs sm:text-sm leading-tight">{tab.name}</h4>
+                  );
+                })}
+              </div>
+            </div>
+
+            {isPlayingVideo && (() => {
+              const videoUrl = config.videoSection.tabs[activeVideoTab]?.videoUrl || config.videoSection.youtubeUrl;
+              const isYouTube = videoUrl && (videoUrl.includes('youtube.com') || videoUrl.includes('youtu.be'));
+              const embedUrl = videoUrl ? getEmbedUrl(videoUrl) : '';
+              const finalUrl = embedUrl.includes('?') ? `${embedUrl}&autoplay=1&controls=1` : `${embedUrl}?autoplay=1&controls=1`;
+              return (
+                <div className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-md flex items-center justify-center p-4" onClick={() => setIsPlayingVideo(false)}>
+                  <div className="w-full max-w-3xl aspect-video bg-black rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => setIsPlayingVideo(false)} className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 hover:bg-black/90 text-white flex items-center justify-center transition-colors">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                    {isYouTube ? (
+                      <iframe className="w-full h-full" src={finalUrl} title="YouTube video player" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowFullScreen />
+                    ) : videoUrl ? (
+                      <video className="w-full h-full bg-black" src={videoUrl} controls autoPlay playsInline />
+                    ) : null}
                   </div>
                 </div>
               );
-            })}
-          </div>
-        </div>
-
-        {isPlayingVideo && (() => {
-          const videoUrl = config.videoSection.tabs[activeVideoTab]?.videoUrl || config.videoSection.youtubeUrl;
-          const isYouTube = videoUrl.includes('youtube.com') || videoUrl.includes('youtu.be');
-          const embedUrl = getEmbedUrl(videoUrl);
-          const finalUrl = embedUrl.includes('?') ? `${embedUrl}&autoplay=1&controls=1` : `${embedUrl}?autoplay=1&controls=1`;
-          return (
-            <div className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-md flex items-center justify-center p-4" onClick={() => setIsPlayingVideo(false)}>
-              <div className="w-full max-w-3xl aspect-video bg-black rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
-                <button onClick={() => setIsPlayingVideo(false)} className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 hover:bg-black/90 text-white flex items-center justify-center transition-colors">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
-                {isYouTube ? (
-                  <iframe className="w-full h-full" src={finalUrl} title="YouTube video player" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowFullScreen />
-                ) : (
-                  <video className="w-full h-full bg-black" src={videoUrl} controls autoPlay playsInline />
-                )}
-              </div>
-            </div>
-          );
-        })()}
-      </section>
+            })()}
+          </section>
+        );
 
       {/* 6. ONDE USAR */}
       <section id="onde-usar" className="bg-[#FAF9FC] py-10 border-y border-slate-100">
