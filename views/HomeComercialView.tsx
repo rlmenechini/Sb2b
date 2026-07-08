@@ -503,7 +503,11 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 </div>
               </div>
             ))}
-       {/* 5. ONBIO EM AÇÃO (VIDEO SECTION) */}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. ONBIO EM AÇÃO (VIDEO SECTION) */}
       {(config.videoSection.tabs.length > 0 || config.videoSection.youtubeUrl || config.videoSection.thumbnailUrl) && (() => {
         // Se não há tabs, cria um card único com o vídeo principal
         const videoItems = config.videoSection.tabs.length > 0
