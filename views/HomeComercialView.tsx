@@ -585,6 +585,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
             })()}
           </section>
         );
+      })()}
 
       {/* 6. ONDE USAR */}
       <section id="onde-usar" className="bg-[#FAF9FC] py-10 border-y border-slate-100">
