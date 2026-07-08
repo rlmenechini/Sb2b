@@ -119,6 +119,8 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
     const handleBuyClick = (e: React.MouseEvent) => {
       e.stopPropagation();
+      trackEvent('product_click', product.id);
+      
       const itemToCart: Product = {
         ...product,
         price: displayPrice,
@@ -221,6 +223,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  trackEvent('product_click', product.id);
                   setSelectedSize(size);
                 }}
                 className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${selectedSize === size
