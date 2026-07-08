@@ -508,20 +508,20 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
           {/* Informações à esquerda */}
           <div className="lg:col-span-5 space-y-6 px-4 md:px-0">
             <div className="space-y-3">
-              <span className="text-xs font-black uppercase tracking-widest text-indigo-600">{config.videoSection.title}</span>
-              <h2 className="text-3xl md:text-5xl font-black text-slate-900 leading-tight uppercase tracking-tight italic">
+              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-indigo-600">{config.videoSection.title}</span>
+              <h2 className="text-xl sm:text-3xl md:text-5xl font-bold text-slate-900 leading-tight uppercase tracking-tight">
                 {config.videoSection.headline}
               </h2>
-              <p className="text-slate-500 font-medium leading-relaxed">
+              <p className="text-slate-500 text-sm sm:text-base font-medium leading-relaxed">
                 {config.videoSection.description}
               </p>
             </div>
             
             <button
               onClick={() => setIsPlayingVideo(true)}
-              className="inline-flex items-center gap-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-8 py-4 rounded-full shadow-lg shadow-indigo-600/30 transition-all"
+              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-3 sm:px-8 sm:py-4 text-xs sm:text-sm rounded-full shadow-lg shadow-indigo-600/30 transition-all"
             >
-              <Play size={18} fill="currentColor" />
+              <Play size={16} fill="currentColor" />
               {config.videoSection.buttonText}
             </button>
           </div>
@@ -605,9 +605,9 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       {/* 6. ONDE USAR */}
       <section id="onde-usar" className="bg-[#FAF9FC] py-10 border-y border-slate-100">
         <div className="max-w-[92%] mx-auto px-6 space-y-10">
-          <div className="text-center max-w-xl mx-auto space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-widest text-[#8F47EB]">{config.environments.title}</span>
-            <h2 className="text-xl md:text-2xl font-bold text-[#2E1A47] tracking-tight">{config.environments.headline}</h2>
+          <div className="text-center max-w-xl mx-auto space-y-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[#8F47EB]">{config.environments.title}</span>
+            <h2 className="text-base sm:text-xl md:text-2xl font-bold text-[#2E1A47] tracking-tight">{config.environments.headline}</h2>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-6 gap-6 justify-center">
@@ -620,11 +620,11 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                 </div>
-                <div className="flex items-center justify-center gap-2 py-4 px-2">
+                <div className="flex items-center justify-center gap-1.5 py-2.5 sm:py-4 px-2">
                   <span className="text-[#8F47EB]">
-                    {renderEnvironmentIcon(env.name, "w-5 h-5")}
+                    {renderEnvironmentIcon(env.name, "w-4 h-4")}
                   </span>
-                  <span className="text-sm font-bold text-[#2E1A47]">
+                  <span className="text-xs sm:text-sm font-bold text-[#2E1A47]">
                     {env.name}
                   </span>
                 </div>
@@ -639,8 +639,8 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Esquerda: Titulo e Chamada */}
           <div className="lg:col-span-5 space-y-4 text-left">
-            <span className="text-[11px] font-bold uppercase tracking-widest text-[#8F47EB] block">{config.benefits.title}</span>
-            <h2 className="text-2xl md:text-3xl font-bold text-[#2E1A47] leading-tight tracking-tight">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[#8F47EB] block">{config.benefits.title}</span>
+            <h2 className="text-lg sm:text-2xl md:text-3xl font-bold text-[#2E1A47] leading-tight tracking-tight">
               {config.benefits.headline}
             </h2>
           </div>
@@ -652,12 +652,12 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 key={benefit.id}
                 className="flex flex-col items-center text-center space-y-3 p-2 group"
               >
-                <div className="w-16 h-16 rounded-full border border-purple-300 flex items-center justify-center text-[#8F47EB] transition-colors duration-300 group-hover:border-purple-500 group-hover:bg-purple-50/50">
-                  {renderIcon(benefit.icon, "w-6 h-6")}
+                <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full border border-purple-300 flex items-center justify-center text-[#8F47EB] transition-colors duration-300 group-hover:border-purple-500 group-hover:bg-purple-50/50">
+                  {renderIcon(benefit.icon, "w-5 h-5")}
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-[#2E1A47]">{benefit.title}</h3>
-                  <p className="text-[10px] text-slate-500 font-medium leading-normal mt-1">{benefit.description}</p>
+                  <h3 className="text-[11px] sm:text-xs font-bold text-[#2E1A47]">{benefit.title}</h3>
+                  <p className="text-[9px] sm:text-[10px] text-slate-500 font-medium leading-normal mt-1">{benefit.description}</p>
                 </div>
               </div>
             ))}
