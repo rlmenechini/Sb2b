@@ -331,11 +331,11 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               const subtitleText = cat ? `Soluções eficientes para limpeza de superfícies` : '';
 
               return (
-                <section className="text-center px-4 max-w-4xl mx-auto my-8 space-y-2">
-                  <h3 className="text-slate-900 font-black text-3xl tracking-tighter uppercase italic">
+                <section className="text-center px-4 max-w-4xl mx-auto my-5 sm:my-8 space-y-1.5">
+                  <h3 className="text-slate-900 font-bold text-base sm:text-2xl tracking-tight uppercase rounded-sm">
                     {titleText}
                   </h3>
-                  <p className="text-slate-500 font-medium text-sm">
+                  <p className="text-slate-400 font-medium text-xs sm:text-sm">
                     {subtitleText}
                   </p>
                 </section>
@@ -367,8 +367,8 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                       if (subProducts.length === 0) return null;
                       return (
                         <section key={sub.id} className="px-4 md:px-8 lg:px-16">
-                          <div className="text-center mb-8">
-                            <h4 className="text-3xl font-black text-slate-900 uppercase tracking-tighter italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-slate-900 after:rounded-full">
+                          <div className="text-center mb-6">
+                            <h4 className="text-lg sm:text-2xl font-bold text-slate-800 uppercase tracking-wide relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[2px] after:bg-slate-300 after:rounded-full">
                               {sub.name}
                             </h4>
                           </div>
@@ -384,8 +384,8 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                       if (noSubProducts.length === 0) return null;
                       return (
                         <section className="px-4 md:px-8 lg:px-16">
-                          <div className="text-center mb-8">
-                            <h4 className="text-3xl font-black text-slate-400 uppercase tracking-tighter italic relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[3px] after:bg-slate-300 after:rounded-full">
+                          <div className="text-center mb-6">
+                            <h4 className="text-lg sm:text-2xl font-bold text-slate-400 uppercase tracking-wide relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[2px] after:bg-slate-200 after:rounded-full">
                               Outros Produtos
                             </h4>
                           </div>
@@ -413,12 +413,12 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               };
 
               return (
-                <section className="py-16 px-4 md:px-8 lg:px-16 border-t border-slate-100 mt-16 bg-slate-50/50 rounded-[3rem]">
-                  <div className="text-center mb-10">
-                    <h2 className="text-3xl font-black text-slate-900 tracking-tighter uppercase italic">Como usar Onbio</h2>
-                    <p className="text-slate-500 font-medium mt-2">Assista aos vídeos e descubra como um único produto pode transformar toda a sua rotina.</p>
+                <section className="py-10 sm:py-16 px-4 md:px-8 lg:px-16 border-t border-slate-100 mt-10 sm:mt-16 bg-slate-50/50 rounded-[2rem] sm:rounded-[3rem]">
+                  <div className="text-center mb-6 sm:mb-10">
+                    <h2 className="text-lg sm:text-2xl font-bold text-slate-800 tracking-wide uppercase">Como usar Onbio</h2>
+                    <p className="text-slate-400 font-medium text-xs sm:text-sm mt-1.5">Assista aos vídeos e descubra como um único produto pode transformar toda a sua rotina.</p>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6">
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-6">
                     {videos.map((vid) => {
                       const ytId = getYouTubeId(vid.url);
                       const thumbUrl = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : 'https://via.placeholder.com/480x360';
@@ -438,10 +438,10 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                               </div>
                             </div>
                           </div>
-                          <div className="p-4 flex-1 flex flex-col justify-between">
+                          <div className="p-2 sm:p-4 flex-1 flex flex-col justify-between">
                             <div>
-                              <h4 className="font-black text-slate-800 text-sm leading-tight line-clamp-2">{vid.title}</h4>
-                              {vid.description && <p className="text-xs text-slate-500 mt-1 line-clamp-2 font-medium">{vid.description}</p>}
+                              <h4 className="font-bold text-slate-800 text-xs sm:text-sm leading-tight line-clamp-2">{vid.title}</h4>
+                              {vid.description && <p className="text-[10px] sm:text-xs text-slate-500 mt-1 line-clamp-2 font-medium">{vid.description}</p>}
                             </div>
                           </div>
                         </div>
@@ -462,7 +462,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                   <div className={`w-10 h-10 rounded-xl ${getCategoryColor(section.category.name)} text-white flex items-center justify-center shadow-md`}>
                     {getCategoryIcon(section.category.name)}
                   </div>
-                  <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">{section.category.name}</h2>
+                  <h2 className="text-sm sm:text-lg font-bold text-slate-700 tracking-wide uppercase">{section.category.name}</h2>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6">
                   {section.products.map(p => <ProductCard key={p.id} product={p} />)}
