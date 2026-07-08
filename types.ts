@@ -322,3 +322,51 @@ export interface PaymentResponse {
   error?: string;
   details?: any;
 }
+
+// ==========================================
+// Analytics & Events
+// ==========================================
+export type SiteEventType = 'product_click' | 'add_to_cart' | 'checkout_start' | 'payment_success';
+
+export interface SiteEvent {
+  id: string;
+  eventType: SiteEventType;
+  productId?: string;
+  sessionId?: string;
+  userId?: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+}
+
+export interface FunnelMetrics {
+  period: string;
+  productClicks: number;
+  addToCart: number;
+  checkoutStart: number;
+  paymentSuccess: number;
+  conversionClickToCart: number;    // %
+  conversionCartToCheckout: number; // %
+  conversionCheckoutToPayment: number; // %
+  conversionTotal: number;          // %
+}
+
+// ==========================================
+// Campaigns
+// ==========================================
+export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ENDED';
+
+export interface Campaign {
+  id: string;
+  name: string;
+  objective: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  status: CampaignStatus;
+  productIds: string[];
+  salesGoal?: number;
+  revenueGoal?: number;
+  salesAchieved: number;
+  revenueAchieved: number;
+  createdAt: string;
+  updatedAt: string;
+}

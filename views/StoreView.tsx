@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Product, Category, Testimonial } from '../types';
 import { Plus, ShoppingBag, LayoutGrid, Droplets, Wind, ChevronRight, Sparkles, Star, ArrowRight, Quote, Home, Edit, Trash2 } from 'lucide-react';
+import { trackEvent } from '../src/services/analytics';
 
 interface StoreViewProps {
   products: Product[];
@@ -165,7 +166,10 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     const cardStyle = getCardStyles();
 
     return (
-      <div className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-4 space-y-2 sm:space-y-3 ${cardStyle.bg} ${cardStyle.border}`}>
+      <div 
+        onClick={() => trackEvent('product_click', product.id)}
+        className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-4 space-y-2 sm:space-y-3 ${cardStyle.bg} ${cardStyle.border}`}
+      >
         <div className="text-center">
           <h4 className={`text-sm sm:text-lg font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
         </div>

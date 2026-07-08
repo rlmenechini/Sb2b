@@ -10,7 +10,7 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle, AlertCircle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -18,6 +18,8 @@ import { compressImage } from '../src/utils/imageUtils';
 import { Alert } from '../components/Alert';
 import { contractService } from '../src/services/contractService';
 import { DEFAULT_HOME_COMERCIAL_CONFIG, HomeComercialConfig } from './HomeComercialView';
+import { AdminAnalytics } from './AdminAnalytics';
+import { AdminCampaigns } from './AdminCampaigns';
 
 interface AdminViewProps {
   users: User[];
@@ -163,7 +165,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   onReprocessBlingOrder, onForceSyncBling,
   currentUser, onWithdrawalRequest
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns'>('orders');
 
   // Filtros de Pedidos
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
@@ -2210,8 +2212,10 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
 
         <div>
-          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-2">MARKETING</p>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-2">MARKETING E VENDAS</p>
           <nav className="space-y-2">
+            <SidebarItem id="analytics" label="Desempenho" icon={<Activity size={18} />} />
+            <SidebarItem id="campaigns" label="Campanhas" icon={<Megaphone size={18} />} />
             <SidebarItem id="coupons" label="Cupons" icon={<Ticket size={18} />} />
             <SidebarItem id="testimonials" label="Depoimentos" icon={<Star size={18} />} />
           </nav>
@@ -7524,6 +7528,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {activeTab === 'analytics' && (
+            <div className="animate-in fade-in duration-300">
+              <AdminAnalytics />
+            </div>
+          )}
+
+          {activeTab === 'campaigns' && (
+            <div className="animate-in fade-in duration-300">
+              <AdminCampaigns products={products} />
             </div>
           )}
         </div>

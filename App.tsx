@@ -28,6 +28,7 @@ import SupabaseConnectionTest from './src/SupabaseConnectionTest';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { hashPassword } from './src/lib/auth';
+import { trackEvent } from './src/services/analytics';
 import { sendOrderConfirmationEmail, sendAdminOrderNotification, sendCommissionNotification, sendOrderNotification } from './src/services/email';
 import { ContractModal } from './components/ContractModal';
 import { contractService, Contract } from './src/services/contractService';
@@ -2908,6 +2909,7 @@ const App: React.FC = () => {
         item.selectedSize === resolvedSize
       );
       if (existing) {
+        trackEvent('add_to_cart', product.id, { quantity });
         return prev.map(item =>
           (item.id === product.id && item.selectedVariation === variation && item.selectedSize === resolvedSize)
             ? {
@@ -2920,6 +2922,8 @@ const App: React.FC = () => {
             : item
         );
       }
+      
+      trackEvent('add_to_cart', product.id, { quantity });
       return [...prev, {
         ...product,
         price: itemPrice,
@@ -3803,6 +3807,7 @@ const App: React.FC = () => {
         onUpdateQty={(id, delta) => setCart(prev => prev.map(i => i.id === id ? { ...i, quantity: Math.max(1, i.quantity + delta) } : i))}
         onRemove={handleRemoveFromCart}
         onCheckout={() => {
+          trackEvent('checkout_start');
           setIsCartDrawerOpen(false);
           setView('checkout');
           window.scrollTo(0, 0);
@@ -4042,6 +4047,7 @@ const App: React.FC = () => {
               activeAffiliate={activeAffiliate}
               onPlaceOrder={handlePlaceOrder}
               onCheckoutSuccess={(shouldRedirect = true, tab?: string) => {
+                trackEvent('payment_success');
                 setCart(prev => prev.filter(i => i.selected === false));
                 if (shouldRedirect) {
                   if (tab === 'orders') {
