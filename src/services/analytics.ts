@@ -146,6 +146,7 @@ export async function getCampaigns(): Promise<Campaign[]> {
     endDate: c.end_date,
     status: c.status as CampaignStatus,
     productIds: c.product_ids || [],
+    couponId: c.coupon_id,
     salesGoal: c.sales_goal,
     revenueGoal: c.revenue_goal,
     salesAchieved: c.sales_achieved,
@@ -163,8 +164,9 @@ export async function createCampaign(campaign: Omit<Campaign, 'id' | 'createdAt'
     end_date: campaign.endDate,
     status: campaign.status,
     product_ids: campaign.productIds,
-    sales_goal: campaign.salesGoal,
-    revenue_goal: campaign.revenueGoal
+    coupon_id: campaign.couponId || null,
+    sales_goal: campaign.salesGoal || null,
+    revenue_goal: campaign.revenueGoal || null,
   });
 
   if (error) throw error;
@@ -179,6 +181,7 @@ export async function updateCampaign(id: string, campaign: Partial<Campaign>): P
   if (campaign.endDate !== undefined) updateData.end_date = campaign.endDate;
   if (campaign.status !== undefined) updateData.status = campaign.status;
   if (campaign.productIds !== undefined) updateData.product_ids = campaign.productIds;
+  if (campaign.couponId !== undefined) updateData.coupon_id = campaign.couponId;
   if (campaign.salesGoal !== undefined) updateData.sales_goal = campaign.salesGoal;
   if (campaign.revenueGoal !== undefined) updateData.revenue_goal = campaign.revenueGoal;
   

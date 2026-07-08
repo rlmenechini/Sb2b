@@ -363,6 +363,7 @@ export interface Campaign {
   endDate: string;   // YYYY-MM-DD
   status: CampaignStatus;
   productIds: string[];
+  couponId?: string;
   salesGoal?: number;
   revenueGoal?: number;
   salesAchieved: number;

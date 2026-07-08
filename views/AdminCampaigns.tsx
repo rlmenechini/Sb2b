@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { getCampaigns, createCampaign, updateCampaign, deleteCampaign } from '../src/services/analytics';
-import { Campaign, CampaignStatus, Product } from '../types';
-import { Megaphone, Plus, Edit, Trash2, Calendar, Target, CheckCircle, Activity, Search, X } from 'lucide-react';
+import { Campaign, CampaignStatus, Product, Coupon } from '../types';
+import { Megaphone, Plus, Edit, Trash2, Calendar, Target, CheckCircle, Activity, Search, X, Ticket } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
 
 interface AdminCampaignsProps {
   products: Product[];
+  coupons: Coupon[];
 }
 
-export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products }) => {
+export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupons }) => {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -22,6 +23,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products }) => {
     endDate: '',
     status: 'DRAFT' as CampaignStatus,
     productIds: [] as string[],
+    couponId: '',
     salesGoal: '',
     revenueGoal: ''
   });
@@ -82,13 +84,14 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products }) => {
         endDate: campaign.endDate,
         status: campaign.status,
         productIds: campaign.productIds,
+        couponId: campaign.couponId || '',
         salesGoal: campaign.salesGoal?.toString() || '',
         revenueGoal: campaign.revenueGoal?.toString() || ''
       });
     } else {
       setEditingId(null);
       setFormData({
-        name: '', objective: '', startDate: '', endDate: '', status: 'DRAFT', productIds: [], salesGoal: '', revenueGoal: ''
+        name: '', objective: '', startDate: '', endDate: '', status: 'DRAFT', productIds: [], couponId: '', salesGoal: '', revenueGoal: ''
       });
     }
     setIsModalOpen(true);
@@ -103,6 +106,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products }) => {
       endDate: formData.endDate,
       status: formData.status,
       productIds: formData.productIds,
+      couponId: formData.couponId || undefined,
       salesGoal: formData.salesGoal ? Number(formData.salesGoal) : undefined,
       revenueGoal: formData.revenueGoal ? Number(formData.revenueGoal) : undefined
     };
@@ -129,7 +133,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products }) => {
       ENDED: { label: 'Encerrada', color: 'bg-indigo-100 text-indigo-700 border-indigo-200' }
     };
     const s = map[status];
-    return <span className={`text-xs px-2.5 py-1 rounded-full font-bold border ${s.color}`}>{s.label}</span>;
+    return <span className={`text-[10px] px-2.5 py-1 rounded-full font-black uppercase tracking-wider border ${s.color}`}>{s.label}</span>;
   };
 
   return (
@@ -161,68 +165,111 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products }) => {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {campaigns.map(camp => {
-            const revenueProgress = camp.revenueGoal ? (camp.revenueAchieved / camp.revenueGoal) * 100 : 0;
-            const salesProgress = camp.salesGoal ? (camp.salesAchieved / camp.salesGoal) * 100 : 0;
-            
-            return (
-              <div key={camp.id} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col gap-4">
-                <div className="flex justify-between items-start gap-4">
-                  <div>
-                    <h3 className="font-black text-slate-800 text-lg leading-tight">{camp.name}</h3>
-                    <p className="text-xs text-slate-500 font-medium mt-1">{camp.objective}</p>
-                  </div>
-                  {getStatusBadge(camp.status)}
-                </div>
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200">
+                  <th className="p-4 text-[10px] font-black uppercase tracking-wider text-slate-500">Campanha / Objetivo</th>
+                  <th className="p-4 text-[10px] font-black uppercase tracking-wider text-slate-500">Período</th>
+                  <th className="p-4 text-[10px] font-black uppercase tracking-wider text-slate-500">Vínculos</th>
+                  <th className="p-4 text-[10px] font-black uppercase tracking-wider text-slate-500 w-1/4">Progresso / Metas</th>
+                  <th className="p-4 text-[10px] font-black uppercase tracking-wider text-slate-500 text-center">Status</th>
+                  <th className="p-4 text-[10px] font-black uppercase tracking-wider text-slate-500 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {campaigns.map(camp => {
+                  const revenueProgress = camp.revenueGoal ? (camp.revenueAchieved / camp.revenueGoal) * 100 : 0;
+                  const salesProgress = camp.salesGoal ? (camp.salesAchieved / camp.salesGoal) * 100 : 0;
+                  const linkedCoupon = coupons.find(c => c.id === camp.couponId);
+                  
+                  return (
+                    <tr key={camp.id} className="hover:bg-slate-50 transition-colors group">
+                      <td className="p-4 align-top">
+                        <div className="font-black text-slate-800 text-sm">{camp.name}</div>
+                        <div className="text-xs text-slate-500 font-medium mt-1 max-w-[200px] truncate" title={camp.objective}>
+                          {camp.objective}
+                        </div>
+                      </td>
+                      
+                      <td className="p-4 align-top">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 whitespace-nowrap">
+                          <Calendar size={12} className="text-indigo-400" />
+                          {new Date(camp.startDate).toLocaleDateString('pt-BR')} - {new Date(camp.endDate).toLocaleDateString('pt-BR')}
+                        </div>
+                      </td>
 
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-600 bg-slate-50 p-2 rounded-lg">
-                  <Calendar size={14} className="text-indigo-500" />
-                  {new Date(camp.startDate).toLocaleDateString('pt-BR')} até {new Date(camp.endDate).toLocaleDateString('pt-BR')}
-                </div>
+                      <td className="p-4 align-top">
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full inline-block">
+                            {camp.productIds.length} produto(s)
+                          </div>
+                          {linkedCoupon && (
+                            <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full inline-flex border border-emerald-100">
+                              <Ticket size={10} /> Cupom: {linkedCoupon.code}
+                            </div>
+                          )}
+                        </div>
+                      </td>
 
-                <div className="space-y-4 my-2">
-                  {camp.revenueGoal && (
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-bold text-slate-500">Faturamento</span>
-                        <span className="font-black text-slate-800">R$ {camp.revenueAchieved.toFixed(2)} / R$ {camp.revenueGoal.toFixed(2)}</span>
-                      </div>
-                      <div className="w-full bg-slate-100 rounded-full h-2">
-                        <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${Math.min(revenueProgress, 100)}%` }} />
-                      </div>
-                    </div>
-                  )}
+                      <td className="p-4 align-top">
+                        <div className="space-y-3">
+                          {camp.revenueGoal && (
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-[10px]">
+                                <span className="font-bold text-slate-500">Faturamento</span>
+                                <span className="font-black text-slate-800 whitespace-nowrap">R$ {camp.revenueAchieved.toFixed(2)} / R$ {camp.revenueGoal.toFixed(2)}</span>
+                              </div>
+                              <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                <div className="bg-emerald-500 h-1.5 rounded-full transition-all" style={{ width: `${Math.min(revenueProgress, 100)}%` }} />
+                              </div>
+                            </div>
+                          )}
 
-                  {camp.salesGoal && (
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-bold text-slate-500">Unidades Vendidas</span>
-                        <span className="font-black text-slate-800">{camp.salesAchieved} / {camp.salesGoal}</span>
-                      </div>
-                      <div className="w-full bg-slate-100 rounded-full h-2">
-                        <div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${Math.min(salesProgress, 100)}%` }} />
-                      </div>
-                    </div>
-                  )}
-                </div>
+                          {camp.salesGoal && (
+                            <div className="space-y-1">
+                              <div className="flex justify-between text-[10px]">
+                                <span className="font-bold text-slate-500">Vendas</span>
+                                <span className="font-black text-slate-800 whitespace-nowrap">{camp.salesAchieved} / {camp.salesGoal} unid.</span>
+                              </div>
+                              <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                <div className="bg-indigo-500 h-1.5 rounded-full transition-all" style={{ width: `${Math.min(salesProgress, 100)}%` }} />
+                              </div>
+                            </div>
+                          )}
 
-                <div className="mt-auto pt-4 border-t border-slate-100 flex gap-2 justify-end">
-                  <button onClick={() => openModal(camp)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
-                    <Edit size={18} />
-                  </button>
-                  <button onClick={async () => {
-                    if (confirm('Excluir esta campanha?')) {
-                      await deleteCampaign(camp.id);
-                      loadCampaigns();
-                    }
-                  }} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                    <Trash2 size={18} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+                          {!camp.revenueGoal && !camp.salesGoal && (
+                            <span className="text-[10px] text-slate-400 italic">Sem metas atreladas</span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="p-4 align-top text-center">
+                        {getStatusBadge(camp.status)}
+                      </td>
+
+                      <td className="p-4 align-top text-right">
+                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button onClick={() => openModal(camp)} className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Editar">
+                            <Edit size={16} />
+                          </button>
+                          <button onClick={async () => {
+                            if (confirm('Excluir esta campanha?')) {
+                              await deleteCampaign(camp.id);
+                              loadCampaigns();
+                            }
+                          }} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Excluir">
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -253,13 +300,22 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products }) => {
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Data Final *</label>
                     <input required value={formData.endDate} onChange={e=>setFormData({...formData, endDate: e.target.value})} type="date" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Status</label>
                     <select value={formData.status} onChange={e=>setFormData({...formData, status: e.target.value as CampaignStatus})} className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500">
                       <option value="DRAFT">Rascunho</option>
                       <option value="ACTIVE">Ativa</option>
                       <option value="PAUSED">Pausada</option>
                       <option value="ENDED">Encerrada</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Vincular Cupom (Opcional)</label>
+                    <select value={formData.couponId} onChange={e=>setFormData({...formData, couponId: e.target.value})} className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500">
+                      <option value="">Nenhum cupom</option>
+                      {coupons.map(c => (
+                        <option key={c.id} value={c.id}>{c.code} ({c.type === 'PERCENT' ? `${c.value}%` : `R$ ${c.value.toFixed(2)}`})</option>
+                      ))}
                     </select>
                   </div>
 

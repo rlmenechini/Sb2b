@@ -7539,7 +7539,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'campaigns' && (
             <div className="animate-in fade-in duration-300">
-              <AdminCampaigns products={products} />
+              <AdminCampaigns products={products} coupons={coupons} />
             </div>
           )}
         </div>
