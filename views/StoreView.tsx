@@ -165,9 +165,9 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     const cardStyle = getCardStyles();
 
     return (
-      <div className={`group rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-4 space-y-3 ${cardStyle.bg} ${cardStyle.border}`}>
+      <div className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-4 space-y-2 sm:space-y-3 ${cardStyle.bg} ${cardStyle.border}`}>
         <div className="text-center">
-          <h4 className={`text-lg font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
+          <h4 className={`text-sm sm:text-lg font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
         </div>
 
         {product.fragranceIcon ? (
@@ -210,7 +210,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         </div>
 
         {product.sizes && product.sizes.length > 0 ? (
-          <div className="flex gap-2 justify-center items-center">
+          <div className="flex flex-wrap gap-1 sm:gap-2 justify-center items-center">
             {product.sizes.map((size) => (
               <button
                 key={size}
@@ -219,7 +219,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                   e.stopPropagation();
                   setSelectedSize(size);
                 }}
-                className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${selectedSize === size
+                className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${selectedSize === size
                     ? 'bg-white border-indigo-600 text-indigo-900 shadow-sm'
                     : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
                   }`}
@@ -260,7 +260,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         <button
           type="button"
           onClick={handleBuyClick}
-          className={`w-full py-4 rounded-2xl text-white font-black text-xs uppercase tracking-widest transition-all ${getBuyButtonColor()} active:scale-98 shadow-md`}
+          className={`w-full py-2.5 sm:py-4 rounded-xl sm:rounded-2xl text-white font-black text-[10px] sm:text-xs uppercase tracking-widest transition-all ${getBuyButtonColor()} active:scale-98 shadow-md`}
         >
           COMPRAR
         </button>
