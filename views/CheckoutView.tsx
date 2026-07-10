@@ -343,6 +343,23 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
   }, [selectedItems.length, pixData]);
 
+  const applyGuarulhosRule = (opts: any[], zip: string) => {
+    if (zip.startsWith('07')) {
+      const guarulhosOpt = {
+        id: 'sf_combinar',
+        company: 'Onbio',
+        name: 'Combinar com Vendedor',
+        price: 0,
+        days: 1,
+        type: 'ECONOMICO',
+        serviceName: 'Combinar com Vendedor',
+        serviceId: 99999
+      };
+      return [guarulhosOpt, ...opts];
+    }
+    return opts;
+  };
+
   // Fetch available installments from Mercado Pago
   useEffect(() => {
     const fetchInstallments = async () => {
@@ -613,8 +630,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 .sort((a, b) => a.price - b.price);
 
               if (filteredOptions2.length > 0) {
-                setShippingOptions(filteredOptions2);
-                setSelectedShipping(filteredOptions2[0]);
+                const finalOpts = applyGuarulhosRule(filteredOptions2, cleanZip);
+                setShippingOptions(finalOpts);
+                setSelectedShipping(finalOpts[0]);
                 setIsSearching(false);
                 return;
               }
@@ -656,8 +674,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           return;
         }
 
-        setShippingOptions(options);
-        setSelectedShipping(options[0]);
+        const finalSimOpts = applyGuarulhosRule(options, cleanZip);
+        setShippingOptions(finalSimOpts);
+        setSelectedShipping(finalSimOpts[0]);
         setIsSearching(false);
         return;
       }
@@ -742,8 +761,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         throw new Error('Cálculo de frete retornou valores zerados. Tente novamente mais tarde.');
       }
 
-      setShippingOptions(filteredOptions);
-      setSelectedShipping(filteredOptions[0]);
+      const finalOpts = applyGuarulhosRule(filteredOptions, cleanZip);
+      setShippingOptions(finalOpts);
+      setSelectedShipping(finalOpts[0]);
       setIsSearching(false);
 
     } catch (error) {
