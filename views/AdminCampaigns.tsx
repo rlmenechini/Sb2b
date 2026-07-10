@@ -358,10 +358,12 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 block">Metas de Vendas (Opcional)</label>
                     <div className="grid grid-cols-2 gap-4 mb-4">
                       <div>
-                        <input value={formData.salesGoal} onChange={e=>setFormData({...formData, salesGoal: e.target.value})} type="number" placeholder="Ex: 500 (unidades)" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
+                        <label className="text-[10px] font-bold text-slate-500 block mb-1">Qtd. Vendas (Unidades)</label>
+                        <input value={formData.salesGoal} onChange={e=>setFormData({...formData, salesGoal: e.target.value})} type="number" placeholder="Ex: 500" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                       </div>
                       <div>
-                        <input value={formData.revenueGoal} onChange={e=>setFormData({...formData, revenueGoal: e.target.value})} type="number" placeholder="Ex: 15000.00 (R$)" step="0.01" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
+                        <label className="text-[10px] font-bold text-slate-500 block mb-1">Faturamento (R$)</label>
+                        <input value={formData.revenueGoal} onChange={e=>setFormData({...formData, revenueGoal: e.target.value})} type="number" placeholder="Ex: 15000.00" step="0.01" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                       </div>
                     </div>
                   </div>
