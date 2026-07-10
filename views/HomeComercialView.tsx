@@ -467,9 +467,9 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
         <div className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 space-y-4 sm:space-y-6">
           <div className="text-center space-y-1">
             <h2 className="text-base sm:text-xl md:text-2xl font-bold text-slate-800 tracking-tight">
-              Conheça nossas linhas de produtos
+              Escolha o que sua casa precisa.
             </h2>
-            <p className="text-xs sm:text-sm text-slate-400 font-medium">Soluções completas para cada necessidade da sua casa</p>
+            <p className="text-xs sm:text-sm text-slate-400 font-medium">Clique em uma categoria e descubra todos os produtos da linha.</p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-8">
             {config.lines.sort((a,b) => a.order - b.order).map((line) => (
@@ -492,14 +492,19 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                     onNavigate('store');
                   }
                 }}
-                className="group bg-white overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer border-y md:border border-slate-200 md:rounded-3xl rounded-none"
+                className="flex flex-col items-stretch bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-md hover:border-purple-300 transition-all duration-300 transform hover:scale-[1.02] cursor-pointer group"
               >
-                <div className="relative overflow-hidden aspect-[4/3] bg-slate-100">
+                <div className="w-full aspect-[4/3] overflow-hidden bg-slate-100">
                   <img
                     src={line.imageUrl}
                     alt={line.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
+                </div>
+                <div className="flex items-center justify-center gap-1.5 py-2.5 sm:py-4 px-2">
+                  <span className="text-xs sm:text-sm font-bold text-[#2E1A47]">
+                    {line.name}
+                  </span>
                 </div>
               </div>
             ))}
