@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { getCampaigns, createCampaign, updateCampaign, deleteCampaign } from '../src/services/analytics';
+import { getCampaigns, createCampaign, updateCampaign, deleteCampaign, getCampaignRanking } from '../src/services/analytics';
 import { Campaign, CampaignStatus, Product, Coupon } from '../types';
-import { Megaphone, Plus, Edit, Trash2, Calendar, Target, CheckCircle, Activity, Search, X, Ticket } from 'lucide-react';
+import { Megaphone, Plus, Edit, Trash2, Calendar, Target, CheckCircle, Activity, Search, X, Ticket, Trophy } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
 
 interface AdminCampaignsProps {
@@ -14,6 +14,12 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   
+  // Ranking Modal State
+  const [rankingModalOpen, setRankingModalOpen] = useState(false);
+  const [activeRanking, setActiveRanking] = useState<{affiliateId: string, affiliateName: string, revenue: number}[]>([]);
+  const [loadingRanking, setLoadingRanking] = useState(false);
+  const [selectedCampaignName, setSelectedCampaignName] = useState('');
+
   // Form State
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
@@ -24,9 +30,25 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     status: 'DRAFT' as CampaignStatus,
     productIds: [] as string[],
     couponId: '',
+    prizeDescription: '',
     salesGoal: '',
     revenueGoal: ''
   });
+
+  const handleOpenRanking = async (camp: Campaign) => {
+    setSelectedCampaignName(camp.name);
+    setRankingModalOpen(true);
+    setLoadingRanking(true);
+    try {
+      const ranking = await getCampaignRanking(camp.id);
+      setActiveRanking(ranking);
+    } catch (err) {
+      console.error(err);
+      alert('Erro ao buscar ranking');
+    } finally {
+      setLoadingRanking(false);
+    }
+  };
 
   const loadCampaigns = async () => {
     setLoading(true);
@@ -85,13 +107,14 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
         status: campaign.status,
         productIds: campaign.productIds,
         couponId: campaign.couponId || '',
+        prizeDescription: campaign.prizeDescription || '',
         salesGoal: campaign.salesGoal?.toString() || '',
         revenueGoal: campaign.revenueGoal?.toString() || ''
       });
     } else {
       setEditingId(null);
       setFormData({
-        name: '', objective: '', startDate: '', endDate: '', status: 'DRAFT', productIds: [], couponId: '', salesGoal: '', revenueGoal: ''
+        name: '', objective: '', startDate: '', endDate: '', status: 'DRAFT', productIds: [], couponId: '', prizeDescription: '', salesGoal: '', revenueGoal: ''
       });
     }
     setIsModalOpen(true);
@@ -107,6 +130,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       status: formData.status,
       productIds: formData.productIds,
       couponId: formData.couponId || undefined,
+      prizeDescription: formData.prizeDescription || undefined,
       salesGoal: formData.salesGoal ? Number(formData.salesGoal) : undefined,
       revenueGoal: formData.revenueGoal ? Number(formData.revenueGoal) : undefined
     };
@@ -191,6 +215,11 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                         <div className="text-xs text-slate-500 font-medium mt-1 max-w-[200px] truncate" title={camp.objective}>
                           {camp.objective}
                         </div>
+                        {camp.prizeDescription && (
+                          <div className="mt-2 flex items-center gap-1 text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full inline-flex border border-amber-100" title={camp.prizeDescription}>
+                            <Trophy size={10} /> Premiação Ativa
+                          </div>
+                        )}
                       </td>
                       
                       <td className="p-4 align-top">
@@ -251,6 +280,9 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
 
                       <td className="p-4 align-top text-right">
                         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button onClick={() => handleOpenRanking(camp)} className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors" title="Ver Ranking">
+                            <Trophy size={16} />
+                          </button>
                           <button onClick={() => openModal(camp)} className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Editar">
                             <Edit size={16} />
                           </button>
@@ -320,14 +352,17 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                   </div>
 
                   <div className="col-span-2 border-t border-slate-100 pt-5 mt-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 block">Metas (Opcional)</label>
-                    <div className="grid grid-cols-2 gap-4">
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 block">Metas e Premiação (Opcional)</label>
+                    <div className="grid grid-cols-2 gap-4 mb-4">
                       <div>
                         <input value={formData.salesGoal} onChange={e=>setFormData({...formData, salesGoal: e.target.value})} type="number" placeholder="Ex: 500 (unidades)" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                       </div>
                       <div>
                         <input value={formData.revenueGoal} onChange={e=>setFormData({...formData, revenueGoal: e.target.value})} type="number" placeholder="Ex: 15000.00 (R$)" step="0.01" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                       </div>
+                    </div>
+                    <div>
+                      <input value={formData.prizeDescription} onChange={e=>setFormData({...formData, prizeDescription: e.target.value})} type="text" placeholder="Ex: Viagem para o Nordeste para a 1ª colocada" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                     </div>
                   </div>
 
@@ -356,6 +391,60 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
             <div className="p-6 border-t border-slate-100 flex justify-end gap-3 bg-slate-50 rounded-b-3xl">
               <button onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">Cancelar</button>
               <button type="submit" form="campaign-form" className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-600/20 transition-colors">Salvar Campanha</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RANKING MODAL */}
+      {rankingModalOpen && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-amber-50">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center text-amber-600">
+                  <Trophy size={20} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-amber-900">Ranking: {selectedCampaignName}</h3>
+                  <p className="text-xs text-amber-700 font-medium">Top 10 Afiliadas</p>
+                </div>
+              </div>
+              <button onClick={() => setRankingModalOpen(false)} className="p-2 hover:bg-amber-100 rounded-full text-amber-600/70"><X size={20}/></button>
+            </div>
+            
+            <div className="p-0 overflow-y-auto flex-1">
+              {loadingRanking ? (
+                <div className="flex justify-center py-12">
+                  <div className="w-8 h-8 border-4 border-amber-200 border-t-amber-500 rounded-full animate-spin"></div>
+                </div>
+              ) : activeRanking.length === 0 ? (
+                <div className="p-12 text-center">
+                  <Activity size={32} className="mx-auto text-slate-300 mb-3" />
+                  <p className="text-slate-500 font-medium">Ainda não há vendas para esta campanha.</p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {activeRanking.map((aff, idx) => (
+                    <div key={aff.affiliateId} className={`flex items-center justify-between p-4 ${idx < 3 ? 'bg-amber-50/30' : ''}`}>
+                      <div className="flex items-center gap-4">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-sm ${
+                          idx === 0 ? 'bg-amber-400 text-white shadow-md shadow-amber-400/30' :
+                          idx === 1 ? 'bg-slate-300 text-white' :
+                          idx === 2 ? 'bg-amber-700/40 text-white' :
+                          'bg-slate-100 text-slate-500'
+                        }`}>
+                          {idx + 1}
+                        </div>
+                        <span className="font-bold text-slate-700">{aff.affiliateName}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-black text-emerald-600">R$ {aff.revenue.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

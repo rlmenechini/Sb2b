@@ -364,6 +364,7 @@ export interface Campaign {
   status: CampaignStatus;
   productIds: string[];
   couponId?: string;
+  prizeDescription?: string;
   salesGoal?: number;
   revenueGoal?: number;
   salesAchieved: number;

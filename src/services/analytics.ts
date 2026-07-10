@@ -147,6 +147,7 @@ export async function getCampaigns(): Promise<Campaign[]> {
     status: c.status as CampaignStatus,
     productIds: c.product_ids || [],
     couponId: c.coupon_id,
+    prizeDescription: c.prize_description,
     salesGoal: c.sales_goal,
     revenueGoal: c.revenue_goal,
     salesAchieved: c.sales_achieved,
@@ -165,6 +166,7 @@ export async function createCampaign(campaign: Omit<Campaign, 'id' | 'createdAt'
     status: campaign.status,
     product_ids: campaign.productIds,
     coupon_id: campaign.couponId || null,
+    prize_description: campaign.prizeDescription || null,
     sales_goal: campaign.salesGoal || null,
     revenue_goal: campaign.revenueGoal || null,
   });
@@ -182,6 +184,7 @@ export async function updateCampaign(id: string, campaign: Partial<Campaign>): P
   if (campaign.status !== undefined) updateData.status = campaign.status;
   if (campaign.productIds !== undefined) updateData.product_ids = campaign.productIds;
   if (campaign.couponId !== undefined) updateData.coupon_id = campaign.couponId;
+  if (campaign.prizeDescription !== undefined) updateData.prize_description = campaign.prizeDescription;
   if (campaign.salesGoal !== undefined) updateData.sales_goal = campaign.salesGoal;
   if (campaign.revenueGoal !== undefined) updateData.revenue_goal = campaign.revenueGoal;
   
@@ -203,4 +206,75 @@ export async function deleteCampaign(id: string): Promise<void> {
     .eq('id', id);
 
   if (error) throw error;
+}
+
+export async function getCampaignRanking(campaignId: string): Promise<{ affiliateId: string; affiliateName: string; revenue: number }[]> {
+  // 1. Fetch Campaign
+  const { data: campaign, error: campErr } = await supabase
+    .from('campaigns')
+    .select('*')
+    .eq('id', campaignId)
+    .single();
+
+  if (campErr || !campaign) throw campErr || new Error('Campanha não encontrada');
+
+  // 2. Fetch Approved Orders with Affiliate in the period
+  const { data: orders, error: ordersErr } = await supabase
+    .from('orders')
+    .select('affiliate_id, coupon_code, items')
+    .eq('status', 'APPROVED')
+    .not('affiliate_id', 'is', null)
+    .gte('created_at', new Date(campaign.start_date).toISOString())
+    .lte('created_at', new Date(campaign.end_date + 'T23:59:59.999Z').toISOString());
+
+  if (ordersErr) throw ordersErr;
+
+  let couponCodeStr: string | null = null;
+  if (campaign.coupon_id) {
+    const { data: coupon } = await supabase.from('coupons').select('code').eq('id', campaign.coupon_id).single();
+    if (coupon) couponCodeStr = coupon.code;
+  }
+
+  const revenueByAffiliate: Record<string, number> = {};
+
+  (orders || []).forEach(o => {
+    const items = o.items as any[];
+    const usedCoupon = couponCodeStr && o.coupon_code && o.coupon_code.toLowerCase() === couponCodeStr.toLowerCase();
+    
+    let orderValidRevenue = 0;
+
+    items.forEach(item => {
+      // Regra: Se usou o cupom da campanha OU se o produto pertence à campanha
+      if (usedCoupon || campaign.product_ids?.includes(item.productId)) {
+        orderValidRevenue += (item.price * item.quantity);
+      }
+    });
+
+    if (orderValidRevenue > 0) {
+      if (!revenueByAffiliate[o.affiliate_id]) revenueByAffiliate[o.affiliate_id] = 0;
+      revenueByAffiliate[o.affiliate_id] += orderValidRevenue;
+    }
+  });
+
+  const affiliateIds = Object.keys(revenueByAffiliate);
+  if (affiliateIds.length === 0) return [];
+
+  // 3. Fetch User Names
+  const { data: users } = await supabase
+    .from('users')
+    .select('id, name')
+    .in('id', affiliateIds);
+
+  const userMap = new Map((users || []).map(u => [u.id, u.name]));
+
+  // 4. Sort and return Top 10
+  const ranking = affiliateIds.map(id => ({
+    affiliateId: id,
+    affiliateName: userMap.get(id) || 'Afiliada Desconhecida',
+    revenue: revenueByAffiliate[id]
+  }));
+
+  ranking.sort((a, b) => b.revenue - a.revenue);
+
+  return ranking.slice(0, 10);
 }
