@@ -40,11 +40,11 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     setRankingModalOpen(true);
     setLoadingRanking(true);
     try {
-      const ranking = await getCampaignRanking(camp.id);
+      const ranking = await getCampaignRanking(camp);
       setActiveRanking(ranking);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert('Erro ao buscar ranking');
+      alert('Erro ao buscar ranking: ' + (err.message || JSON.stringify(err)));
     } finally {
       setLoadingRanking(false);
     }

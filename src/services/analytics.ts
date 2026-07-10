@@ -208,44 +208,41 @@ export async function deleteCampaign(id: string): Promise<void> {
   if (error) throw error;
 }
 
-export async function getCampaignRanking(campaignId: string): Promise<{ affiliateId: string; affiliateName: string; revenue: number }[]> {
-  // 1. Fetch Campaign
-  const { data: campaign, error: campErr } = await supabase
-    .from('campaigns')
-    .select('*')
-    .eq('id', campaignId)
-    .single();
+export async function getCampaignRanking(campaign: Campaign): Promise<{ affiliateId: string; affiliateName: string; revenue: number }[]> {
+  const start = new Date(campaign.startDate);
+  start.setUTCHours(0, 0, 0, 0);
+  
+  const end = new Date(campaign.endDate);
+  end.setUTCHours(23, 59, 59, 999);
 
-  if (campErr || !campaign) throw campErr || new Error('Campanha não encontrada');
-
-  // 2. Fetch Approved Orders with Affiliate in the period
+  // 1. Fetch Approved Orders with Affiliate in the period
   const { data: orders, error: ordersErr } = await supabase
     .from('orders')
     .select('affiliate_id, coupon_code, items')
     .eq('status', 'APPROVED')
     .not('affiliate_id', 'is', null)
-    .gte('created_at', new Date(campaign.start_date).toISOString())
-    .lte('created_at', new Date(campaign.end_date + 'T23:59:59.999Z').toISOString());
+    .gte('created_at', start.toISOString())
+    .lte('created_at', end.toISOString());
 
-  if (ordersErr) throw ordersErr;
+  if (ordersErr) throw new Error(`Erro ao buscar pedidos: ${ordersErr.message}`);
 
   let couponCodeStr: string | null = null;
-  if (campaign.coupon_id) {
-    const { data: coupon } = await supabase.from('coupons').select('code').eq('id', campaign.coupon_id).single();
+  if (campaign.couponId) {
+    const { data: coupon } = await supabase.from('coupons').select('code').eq('id', campaign.couponId).maybeSingle();
     if (coupon) couponCodeStr = coupon.code;
   }
 
   const revenueByAffiliate: Record<string, number> = {};
 
   (orders || []).forEach(o => {
-    const items = o.items as any[];
+    const items = (o.items || []) as any[];
     const usedCoupon = couponCodeStr && o.coupon_code && o.coupon_code.toLowerCase() === couponCodeStr.toLowerCase();
     
     let orderValidRevenue = 0;
 
     items.forEach(item => {
       // Regra: Se usou o cupom da campanha OU se o produto pertence à campanha
-      if (usedCoupon || campaign.product_ids?.includes(item.productId)) {
+      if (usedCoupon || campaign.productIds?.includes(item.productId)) {
         orderValidRevenue += (item.price * item.quantity);
       }
     });
@@ -259,15 +256,17 @@ export async function getCampaignRanking(campaignId: string): Promise<{ affiliat
   const affiliateIds = Object.keys(revenueByAffiliate);
   if (affiliateIds.length === 0) return [];
 
-  // 3. Fetch User Names
-  const { data: users } = await supabase
+  // 2. Fetch User Names
+  const { data: users, error: usersErr } = await supabase
     .from('users')
     .select('id, name')
     .in('id', affiliateIds);
 
+  if (usersErr) throw new Error(`Erro ao buscar usuários: ${usersErr.message}`);
+
   const userMap = new Map((users || []).map(u => [u.id, u.name]));
 
-  // 4. Sort and return Top 10
+  // 3. Sort and return Top 10
   const ranking = affiliateIds.map(id => ({
     affiliateId: id,
     affiliateName: userMap.get(id) || 'Afiliada Desconhecida',
