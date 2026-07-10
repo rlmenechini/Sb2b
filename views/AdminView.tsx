@@ -10,7 +10,7 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle, AlertCircle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone, Menu
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -166,6 +166,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   currentUser, onWithdrawalRequest
 }) => {
   const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns'>('orders');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Filtros de Pedidos
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
@@ -2170,7 +2171,7 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   const SidebarItem = ({ id, label, badge, icon }: { id: typeof activeTab, label: string, badge?: number, icon?: React.ReactNode }) => (
     <button
-      onClick={() => setActiveTab(id)}
+      onClick={() => { setActiveTab(id); setIsSidebarOpen(false); }}
       className={`w-full text-left px-8 py-3.5 text-sm transition-all flex items-center justify-between ${activeTab === id
         ? 'bg-[#5c56e9] text-white font-black rounded-2xl shadow-xl shadow-indigo-100'
         : 'text-slate-500 hover:text-slate-900 font-bold'
@@ -2189,8 +2190,24 @@ const AdminView: React.FC<AdminViewProps> = ({
   );
 
   return (
-    <div className="flex bg-slate-50 min-h-[calc(100vh-5rem)] animate-in fade-in">
-      <aside className="w-80 bg-white border-r border-slate-100 flex flex-col p-10 space-y-12 sticky top-20 h-[calc(100vh-5rem)] overflow-y-auto">
+    <div className="flex bg-slate-50 min-h-[calc(100vh-5rem)] animate-in fade-in relative">
+      {/* Mobile Overlay */}
+      {isSidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[250] lg:hidden"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside className={`fixed lg:sticky top-0 lg:top-20 left-0 h-full lg:h-[calc(100vh-5rem)] w-80 bg-white border-r border-slate-100 flex flex-col p-10 space-y-12 overflow-y-auto z-[300] lg:z-auto transition-transform duration-300 ease-in-out ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+        <div className="flex items-center justify-between lg:hidden mb-2">
+          <span className="font-black text-indigo-900 text-xl italic tracking-tighter uppercase">Menu</span>
+          <button onClick={() => setIsSidebarOpen(false)} className="p-2 bg-slate-100 text-slate-500 rounded-xl hover:bg-slate-200">
+            <X size={20} />
+          </button>
+        </div>
+
         <div>
           <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 ml-2">GESTÃO E OPERAÇÕES</p>
           <nav className="space-y-2">
@@ -2232,7 +2249,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </aside>
 
-      <main className="flex-1 px-8 py-12 space-y-10 relative">
+      <main className="flex-1 w-full lg:w-auto px-4 sm:px-8 py-8 sm:py-12 space-y-8 sm:space-y-10 relative">
         {(successMessage || errorMessage) && (
           <div className="fixed top-8 right-8 z-[200] w-full max-w-sm pointer-events-none">
             <div className="pointer-events-auto">
@@ -2242,9 +2259,17 @@ const AdminView: React.FC<AdminViewProps> = ({
           </div>
         )}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <h1 className="text-4xl font-black text-[#002b5c] italic tracking-tighter uppercase">Onbio Central Admin</h1>
-            <p className="text-slate-500 font-medium">Gestão centralizada de vendas, parceiros e logística.</p>
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => setIsSidebarOpen(true)}
+              className="lg:hidden p-3 bg-white border border-slate-200 rounded-xl text-slate-600 shadow-sm hover:bg-slate-50"
+            >
+              <Menu size={24} />
+            </button>
+            <div>
+              <h1 className="text-2xl sm:text-4xl font-black text-[#002b5c] italic tracking-tighter uppercase">Onbio Central Admin</h1>
+              <p className="text-xs sm:text-sm text-slate-500 font-medium">Gestão centralizada de vendas, parceiros e logística.</p>
+            </div>
           </div>
           <div className="flex items-center gap-4">
             {/* Cards removidos do header global */}
