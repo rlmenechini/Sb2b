@@ -355,6 +355,11 @@ export interface FunnelMetrics {
 // ==========================================
 export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ENDED';
 
+export interface CampaignPrize {
+  position: number;
+  description: string;
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -365,6 +370,7 @@ export interface Campaign {
   productIds: string[];
   couponId?: string;
   prizeDescription?: string;
+  prizes?: CampaignPrize[];
   salesGoal?: number;
   revenueGoal?: number;
   salesAchieved: number;
