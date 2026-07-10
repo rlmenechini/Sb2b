@@ -2191,19 +2191,19 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   return (
     <div className="flex bg-slate-50 min-h-[calc(100vh-5rem)] animate-in fade-in relative">
-      {/* Mobile Overlay */}
+      {/* Overlay */}
       {isSidebarOpen && (
         <div 
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[250] lg:hidden"
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[250]"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar */}
-      <aside className={`fixed lg:sticky top-0 lg:top-20 left-0 h-full lg:h-[calc(100vh-5rem)] w-80 bg-white border-r border-slate-100 flex flex-col p-10 space-y-12 overflow-y-auto z-[300] lg:z-auto transition-transform duration-300 ease-in-out ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className="flex items-center justify-between lg:hidden mb-2">
+      <aside className={`fixed top-0 left-0 h-full w-80 bg-white border-r border-slate-100 flex flex-col p-10 space-y-12 overflow-y-auto z-[300] transition-transform duration-300 ease-in-out ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex items-center justify-between mb-2">
           <span className="font-black text-indigo-900 text-xl italic tracking-tighter uppercase">Menu</span>
-          <button onClick={() => setIsSidebarOpen(false)} className="p-2 bg-slate-100 text-slate-500 rounded-xl hover:bg-slate-200">
+          <button onClick={() => setIsSidebarOpen(false)} className="p-2 bg-slate-100 text-slate-500 rounded-xl hover:bg-slate-200 transition-colors">
             <X size={20} />
           </button>
         </div>
@@ -2249,7 +2249,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </aside>
 
-      <main className="flex-1 w-full lg:w-auto px-4 sm:px-8 py-8 sm:py-12 space-y-8 sm:space-y-10 relative">
+      <main className="flex-1 w-full px-4 sm:px-8 py-8 sm:py-12 space-y-8 sm:space-y-10 relative">
         {(successMessage || errorMessage) && (
           <div className="fixed top-8 right-8 z-[200] w-full max-w-sm pointer-events-none">
             <div className="pointer-events-auto">
@@ -2262,7 +2262,7 @@ const AdminView: React.FC<AdminViewProps> = ({
           <div className="flex items-center gap-4">
             <button 
               onClick={() => setIsSidebarOpen(true)}
-              className="lg:hidden p-3 bg-white border border-slate-200 rounded-xl text-slate-600 shadow-sm hover:bg-slate-50"
+              className="p-3 bg-white border border-slate-200 rounded-xl text-slate-600 shadow-sm hover:bg-slate-50 transition-colors"
             >
               <Menu size={24} />
             </button>
