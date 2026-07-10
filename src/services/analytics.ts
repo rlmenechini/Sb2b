@@ -218,7 +218,7 @@ export async function getCampaignRanking(campaign: Campaign): Promise<{ affiliat
   // 1. Fetch Approved Orders with Affiliate in the period
   const { data: orders, error: ordersErr } = await supabase
     .from('orders')
-    .select('affiliate_id, coupon_code, items')
+    .select('affiliate_id, coupon_code, order_items (product_id, price, quantity)')
     .eq('status', 'APPROVED')
     .not('affiliate_id', 'is', null)
     .gte('created_at', start.toISOString())
@@ -235,14 +235,14 @@ export async function getCampaignRanking(campaign: Campaign): Promise<{ affiliat
   const revenueByAffiliate: Record<string, number> = {};
 
   (orders || []).forEach(o => {
-    const items = (o.items || []) as any[];
+    const items = (o.order_items || []) as any[];
     const usedCoupon = couponCodeStr && o.coupon_code && o.coupon_code.toLowerCase() === couponCodeStr.toLowerCase();
     
     let orderValidRevenue = 0;
 
     items.forEach(item => {
       // Regra: Se usou o cupom da campanha OU se o produto pertence à campanha
-      if (usedCoupon || campaign.productIds?.includes(item.productId)) {
+      if (usedCoupon || campaign.productIds?.includes(item.product_id)) {
         orderValidRevenue += (item.price * item.quantity);
       }
     });
