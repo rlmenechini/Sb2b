@@ -379,7 +379,7 @@ const App: React.FC = () => {
   // Gatilho de Verificação de Contrato (Afiliados e Gestores apenas)
   useEffect(() => {
     console.log('[Contract Debug] currentUser:', currentUser?.role, 'isLoadingAuth:', isLoadingAuth);
-    if (currentUser && (currentUser.role === UserRole.AFFILIATE || currentUser.role === UserRole.MANAGER)) {
+    if (currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole))) {
       if (!isLoadingAuth) {
         checkContractAcceptance(currentUser.id);
       }
@@ -1274,7 +1274,7 @@ const App: React.FC = () => {
           let userIdsToLoad = new Set<string>([currentUser.id]);
           let affiliateIdsQuery = [currentUser.id];
 
-          if (currentUser.role === UserRole.MANAGER) {
+          if ([UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole)) {
             const { data: teamMembers } = await supabase
               .from('users')
               .select('*')
@@ -3774,7 +3774,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (currentUser?.role === UserRole.ADMIN) {
       handleAdminLoad();
-    } else if (currentUser?.role === UserRole.AFFILIATE || currentUser?.role === UserRole.MANAGER) {
+    } else if ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser?.role as UserRole)) {
       handleAffiliateLoad();
     }
   }, [currentUser?.id]);
@@ -4118,7 +4118,7 @@ const App: React.FC = () => {
             </Suspense>
           )}
 
-          {view === 'dashboard' && currentUser && (currentUser.role === UserRole.AFFILIATE || currentUser.role === UserRole.MANAGER || currentUser.role === UserRole.ADMIN) && (
+          {view === 'dashboard' && currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole) || currentUser.role === UserRole.ADMIN) && (
             <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
               <DashboardView
                 user={currentUser}

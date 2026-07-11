@@ -55,6 +55,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser,
   products = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
 }) => {
+  const isLeader = [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(user.role as UserRole);
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals' | 'invites'>('overview');
   const [invitationLinks, setInvitationLinks] = useState<any[]>([]);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
@@ -198,7 +199,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   useEffect(() => {
     let intervalId: any;
     
-    if (user.role === 'MANAGER' && activeSubTab === 'invites') {
+    if (isLeader && activeSubTab === 'invites') {
       fetchInvitationLinks();
       
       // Poll every 10 seconds to keep the status updated automatically
@@ -410,7 +411,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   // Efeito para "Self-healing": se um gestor/afiliado não tem código, dispara uma atualização vazia
   // A função handleUpdateUser no App.tsx cuidará de gerar o código se ele estiver faltando.
   useEffect(() => {
-    if ((user.role === UserRole.MANAGER || user.role === UserRole.AFFILIATE) && !user.affiliateCode) {
+    if ((isLeader || user.role === UserRole.AFFILIATE) && !user.affiliateCode) {
       console.log('[DashboardView] Detectado usuário sem código de afiliado. Solicitando geração automático...');
       onUpdateProfile(user.id, {});
     }
@@ -1020,7 +1021,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-8 pb-20 animate-in fade-in">
       {/* Banner Informativo de Pagamentos */}
-      {(user.role === UserRole.AFFILIATE || user.role === UserRole.MANAGER) && (
+      {(user.role === UserRole.AFFILIATE || isLeader) && (
         <div className="bg-[#002b5c] text-white p-6 rounded-[2.5rem] shadow-xl shadow-blue-900/10 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative group">
           <div className="flex items-center gap-5 relative z-10">
             <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-500">
@@ -1391,11 +1392,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="text-slate-500 font-medium">Gestão de resultados Onbio.</p>
         </div>
         <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm overflow-x-auto scrollbar-hide">
-          {['overview', (user.role === UserRole.MANAGER ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (user.role === UserRole.MANAGER ? 'team' : null), (user.role === UserRole.MANAGER ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
+          {['overview', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
             <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}>
               {tab === 'overview' && 'Início'}
               {tab === 'direct-sales' && 'Vendas Diretas'}
-              {tab === 'sales' && (user.role === UserRole.MANAGER ? 'Comissões (Geral)' : 'Vendas')}
+              {tab === 'sales' && (isLeader ? 'Comissões (Geral)' : 'Vendas')}
               {tab === 'withdrawals' && 'Meus Saques'}
               {tab === 'purchases' && 'Minhas Compras'}
               {tab === 'team' && 'Sua Rede'}
@@ -1495,7 +1496,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
             {/* Nível de Carreira (Apenas para Gestores) */}
-            {user.role === UserRole.MANAGER && (
+            {isLeader && (
               <div className="lg:col-span-1 bg-white p-6 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col items-center justify-center text-center space-y-3">
                 <div className="w-12 h-12 bg-amber-50 text-amber-500 rounded-2xl flex items-center justify-center shadow-inner">
                   <Trophy size={28} />
@@ -1514,7 +1515,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             )}
 
             {/* Gráfico de Vendas */}
-            <div className={`${user.role === UserRole.MANAGER ? 'lg:col-span-3' : 'lg:col-span-4'} bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8`}>
+            <div className={`${isLeader ? 'lg:col-span-3' : 'lg:col-span-4'} bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8`}>
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">Performance Mensal</h4>
@@ -1588,7 +1589,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* Gráfico de Rank de Afiliados - Apenas para Gestores */}
-          {user.role === UserRole.MANAGER && stats.affiliateSalesRank.length > 0 && (
+          {isLeader && stats.affiliateSalesRank.length > 0 && (
             <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8 animate-in slide-in-from-bottom-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -2027,7 +2028,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </td>
                         <td className="px-8 py-5 text-right flex items-center justify-end gap-4">
                           <p className="text-base font-black text-indigo-600 tracking-tighter italic">R$ {formatCurrency(managerCommission)}</p>
-                          {onDeleteUser && (user.role === UserRole.MANAGER || user.role === UserRole.ADMIN) && (
+                          {onDeleteUser && (isLeader || user.role === UserRole.ADMIN) && (
                             <button
                               onClick={() => onDeleteUser(member.id)}
                               className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm"
@@ -2436,8 +2437,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <h3 className="text-2xl font-black text-slate-900 tracking-tight italic uppercase">{user.name}</h3>
             <p className="text-[10px] font-black uppercase tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">
               {user.role === UserRole.ADMIN ? 'Administrador' :
-                user.role === UserRole.MANAGER ? 'Gestor' :
-                  user.role === UserRole.AFFILIATE ? 'Afiliado' :
+                user.role === UserRole.MANAGER ? 'Gestora' :
+                user.role === UserRole.SUPERVISORA ? 'Supervisora' :
+                user.role === UserRole.EMBAIXADORA ? 'Embaixadora' :
+                user.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretora Executiva' :
+                  user.role === UserRole.AFFILIATE ? 'Afiliada' :
                     'Cliente'}
             </p>
 
