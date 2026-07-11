@@ -1540,8 +1540,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       } : undefined
     };
 
-    // Regra de Negócio: Se o usuário é promovido a GESTOR, ele não deve ter um gestor associado.
-    if (userData.role === UserRole.MANAGER) {
+    if (userData.role === UserRole.DIRETORA_EXECUTIVA || userData.role === UserRole.ADMIN) {
       userData.managerId = '';
     }
 

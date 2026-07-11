@@ -1937,7 +1937,7 @@ const App: React.FC = () => {
       }
     } catch (e: any) {
       console.error('Error adding user', e);
-      alert(`Erro ao cadastrar usuário: ${e.message || 'Erro desconhecido'}`);
+      alert(`Erro ao cadastrar usuário: ${e.message || e.details || JSON.stringify(e)}`);
     }
   };
 
@@ -1963,7 +1963,7 @@ const App: React.FC = () => {
 
       if (updates.role !== undefined) {
         dbUpdates.role = updates.role;
-        if (updates.role === UserRole.MANAGER) {
+        if (updates.role === UserRole.DIRETORA_EXECUTIVA) {
           dbUpdates.manager_id = null;
         }
       }
@@ -1975,7 +1975,9 @@ const App: React.FC = () => {
       if (updates.affiliateCode !== undefined && !currentUserData?.affiliateCode) {
         dbUpdates.affiliate_code = updates.affiliateCode;
       }
-      if (updates.managerId !== undefined && updates.role !== UserRole.MANAGER) dbUpdates.manager_id = updates.managerId;
+      if (updates.managerId !== undefined && updates.role !== UserRole.DIRETORA_EXECUTIVA) {
+        dbUpdates.manager_id = updates.managerId || null;
+      }
 
       if (updates.password !== undefined && updates.password !== null) {
         const isAlreadyHashed = typeof updates.password === 'string' && (updates.password.startsWith('$2a$') || updates.password.startsWith('$2b$'));
@@ -2047,9 +2049,9 @@ const App: React.FC = () => {
       }
 
       console.log('[handleUpdateUser] Salvo com sucesso!');
-    } catch (e) {
+    } catch (e: any) {
       console.error('[handleUpdateUser] Erro fatal:', e);
-      alert('Erro ao salvar informações. Detalhes no console.');
+      alert('Erro ao salvar informações: ' + (e.message || e.details || JSON.stringify(e)));
       throw e;
     }
   };
