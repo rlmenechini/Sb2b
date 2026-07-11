@@ -640,6 +640,9 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [tempRules, setTempRules] = useState(rules);
   const [affiliateRateStr, setAffiliateRateStr] = useState((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
   const [managerRateStr, setManagerRateStr] = useState((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+  const [supervisorRateStr, setSupervisorRateStr] = useState(((rules.SUPERVISOR_PERCENTAGE || 0.02) * 100).toString().replace('.', ','));
+  const [ambassadorRateStr, setAmbassadorRateStr] = useState(((rules.AMBASSADOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
+  const [executiveDirectorRateStr, setExecutiveDirectorRateStr] = useState(((rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
   const [platformRateStr, setPlatformRateStr] = useState(((rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03) * 100).toString().replace('.', ','));
   const [minWithdrawalStr, setMinWithdrawalStr] = useState(
     (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
@@ -654,6 +657,9 @@ const AdminView: React.FC<AdminViewProps> = ({
     setTempRules(rules);
     setAffiliateRateStr((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
     setManagerRateStr((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
+    setSupervisorRateStr(((rules.SUPERVISOR_PERCENTAGE || 0.02) * 100).toString().replace('.', ','));
+    setAmbassadorRateStr(((rules.AMBASSADOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
+    setExecutiveDirectorRateStr(((rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
     setPlatformRateStr(((rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03) * 100).toString().replace('.', ','));
     setMinWithdrawalStr(
       (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
@@ -3503,9 +3509,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </div>
                             )}
                           </div>
-                          {(userForm.role === UserRole.AFFILIATE || userForm.role === UserRole.MANAGER) && (
+                          {(userForm.role !== UserRole.CUSTOMER && userForm.role !== UserRole.ADMIN) && (
                             <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100 space-y-4">
-                              <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Configuração de Rede (Afiliado)</p>
+                              <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Configuração de Rede (Hierarquia)</p>
                               <div className="grid grid-cols-1 gap-4">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CÓDIGO DE AFILIADO</label>
                                 <input
@@ -3517,21 +3523,21 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   className={`bg-white border border-blue-200 px-4 py-3 rounded-xl font-black uppercase ${editingUser?.affiliateCode ? 'opacity-50 cursor-not-allowed bg-slate-100' : ''}`}
                                 />
                               </div>
-                              {userForm.role === UserRole.AFFILIATE && (
-                                <div className="grid grid-cols-1 gap-2">
-                                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">GESTOR (RESPONSÁVEL DE REDE)</label>
+                              {userForm.role !== UserRole.DIRETORA_EXECUTIVA && (
+                                <div className="grid grid-cols-1 gap-2 mt-4">
+                                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">LÍDER DIRETO</label>
                                   <div className="relative">
                                     <select
                                       value={userForm.managerId || ''}
                                       onChange={e => setUserForm({ ...userForm, managerId: e.target.value })}
                                       className="w-full bg-white border border-blue-200 px-4 py-3 rounded-xl font-bold appearance-none cursor-pointer focus:outline-none focus:border-[#002b5c] transition-all"
                                     >
-                                      <option value="">Sem gestor vinculado</option>
+                                      <option value="">Sem líder vinculado</option>
                                       {users
-                                        .filter(u => u.role === UserRole.MANAGER && u.id !== editingUser?.id)
+                                        .filter(u => u.role !== UserRole.CUSTOMER && u.role !== UserRole.AFFILIATE && u.id !== editingUser?.id)
                                         .sort((a, b) => a.name.localeCompare(b.name))
                                         .map(m => (
-                                          <option key={m.id} value={m.id}>{m.name}</option>
+                                          <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
                                         ))}
                                     </select>
                                     <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
@@ -5641,6 +5647,57 @@ const AdminView: React.FC<AdminViewProps> = ({
                           className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
                         />
                         <p className="text-[9px] text-slate-400 font-bold mt-1">Valor fixo de bônus</p>
+                      </div>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Supervisora (%)</label>
+                        <input
+                          type="text"
+                          value={supervisorRateStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setSupervisorRateStr(val);
+                            const parsed = parseFloat(val.replace(',', '.')) / 100;
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, SUPERVISOR_PERCENTAGE: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual da Supervisora</p>
+                      </div>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Embaixadora (%)</label>
+                        <input
+                          type="text"
+                          value={ambassadorRateStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setAmbassadorRateStr(val);
+                            const parsed = parseFloat(val.replace(',', '.')) / 100;
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, AMBASSADOR_PERCENTAGE: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual da Embaixadora</p>
+                      </div>
+                      <div className="col-span-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Diretora Executiva (%)</label>
+                        <input
+                          type="text"
+                          value={executiveDirectorRateStr}
+                          onChange={e => {
+                            const val = e.target.value.replace(/[^0-9,.]/g, '');
+                            setExecutiveDirectorRateStr(val);
+                            const parsed = parseFloat(val.replace(',', '.')) / 100;
+                            if (!isNaN(parsed)) {
+                              setTempRules({ ...tempRules, EXECUTIVE_DIRECTOR_PERCENTAGE: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
+                        />
+                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual da Diretora Executiva</p>
                       </div>
                       <div className="col-span-1">
                         <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão / Plataforma (%)</label>

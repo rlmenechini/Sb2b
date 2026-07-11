@@ -394,6 +394,9 @@ const App: React.FC = () => {
     TYPE: 'PERCENT' as 'PERCENT' | 'FIXED',
     AFFILIATE_FIXED_PERCENTAGE: 0.10,
     MANAGER_BASE_PERCENTAGE: 0.02,
+    SUPERVISOR_PERCENTAGE: 0.02,
+    AMBASSADOR_PERCENTAGE: 0.01,
+    EXECUTIVE_DIRECTOR_PERCENTAGE: 0.01,
     PLATFORM_COMMISSION_PERCENTAGE: 0.03,
     RELEASE_DAYS: 7,
     MIN_WITHDRAWAL_AMOUNT: 100.00,
@@ -2680,43 +2683,65 @@ const App: React.FC = () => {
             paymentDate: formattedPaymentDate
           });
 
-          const affiliateUser = users.find(u => u.id === order.affiliateId);
-          if (affiliateUser?.managerId && affiliateUser.role !== UserRole.MANAGER) {
-            const managerId = affiliateUser.managerId;
-            const today = new Date();
-            const currentMonth = today.getMonth();
-            const currentYear = today.getFullYear();
-            const teamMembers = users.filter(u => u.managerId === managerId);
-            const teamMemberIds = new Set(teamMembers.map(m => m.id));
-            teamMemberIds.add(managerId);
+          let currentUserInChain = users.find(u => u.id === order.affiliateId);
+          let safetyCounter = 0;
 
-            const teamOrders = orders.map(o => o.id === orderId ? updatedOrder : o).filter(o => {
-              const oDate = new Date(o.createdAt);
-              return o.status === OrderStatus.APPROVED &&
-                o.affiliateId &&
-                teamMemberIds.has(o.affiliateId) &&
-                oDate.getMonth() === currentMonth &&
-                oDate.getFullYear() === currentYear;
-            });
+          while (currentUserInChain?.managerId && safetyCounter < 10) {
+            safetyCounter++;
+            const uplineUser = users.find(u => u.id === currentUserInChain?.managerId);
+            if (!uplineUser) break;
 
-            const teamTotalSales = teamOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
-            let cumulativeBonusRate = 0;
-            tiers.forEach(t => {
-              if (teamTotalSales >= t.minSales) cumulativeBonusRate += t.managerBonusPercentage;
-            });
+            let commissionRate = 0;
+            let commissionType: 'INDIRECT' | 'DIRECT' = 'INDIRECT';
 
-            const totalManagerRate = rules.MANAGER_BASE_PERCENTAGE + cumulativeBonusRate;
-            const managerCommissionAmount = baseAmountForCommission * totalManagerRate;
-            newCommissions.push({
-              id: `com_i_${Math.random().toString(36).substr(2, 9)}`,
-              orderId: order.id,
-              userId: affiliateUser.managerId,
-              amount: managerCommissionAmount,
-              type: 'INDIRECT',
-              status: 'PENDING',
-              releaseDate: releaseDate.toISOString(),
-              paymentDate: formattedPaymentDate
-            });
+            if (uplineUser.role === UserRole.MANAGER) {
+              const managerId = uplineUser.id;
+              const today = new Date();
+              const currentMonth = today.getMonth();
+              const currentYear = today.getFullYear();
+              const teamMembers = users.filter(u => u.managerId === managerId);
+              const teamMemberIds = new Set(teamMembers.map(m => m.id));
+              teamMemberIds.add(managerId);
+
+              const teamOrders = orders.map(o => o.id === orderId ? updatedOrder : o).filter(o => {
+                const oDate = new Date(o.createdAt);
+                return o.status === OrderStatus.APPROVED &&
+                  o.affiliateId &&
+                  teamMemberIds.has(o.affiliateId) &&
+                  oDate.getMonth() === currentMonth &&
+                  oDate.getFullYear() === currentYear;
+              });
+
+              const teamTotalSales = teamOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
+              let cumulativeBonusRate = 0;
+              tiers.forEach(t => {
+                if (teamTotalSales >= t.minSales) cumulativeBonusRate += t.managerBonusPercentage;
+              });
+
+              commissionRate = (rules.MANAGER_BASE_PERCENTAGE || 0.02) + cumulativeBonusRate;
+            } else if (uplineUser.role === UserRole.SUPERVISORA) {
+              commissionRate = rules.SUPERVISOR_PERCENTAGE || 0.02;
+            } else if (uplineUser.role === UserRole.EMBAIXADORA) {
+              commissionRate = rules.AMBASSADOR_PERCENTAGE || 0.01;
+            } else if (uplineUser.role === UserRole.DIRETORA_EXECUTIVA) {
+              commissionRate = rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.01;
+            }
+
+            if (commissionRate > 0) {
+              const uplineCommissionAmount = baseAmountForCommission * commissionRate;
+              newCommissions.push({
+                id: `com_i_${Math.random().toString(36).substr(2, 9)}`,
+                orderId: order.id,
+                userId: uplineUser.id,
+                amount: uplineCommissionAmount,
+                type: 'INDIRECT',
+                status: 'PENDING',
+                releaseDate: releaseDate.toISOString(),
+                paymentDate: formattedPaymentDate
+              });
+            }
+
+            currentUserInChain = uplineUser;
           }
 
           // Salvar comissões no banco
