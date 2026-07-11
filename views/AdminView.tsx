@@ -3462,12 +3462,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <div className="grid grid-cols-2 gap-4">
                               <div className="space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
-                                <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none cursor-pointer">
-                                  <option value={UserRole.ADMIN}>Administrador</option>
-                                  <option value={UserRole.MANAGER}>Gestor</option>
-                                  <option value={UserRole.AFFILIATE}>Afiliado</option>
-                                  <option value={UserRole.CUSTOMER}>Cliente</option>
-                                </select>
+                                  <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none cursor-pointer">
+                                    <option value={UserRole.ADMIN}>Administrador</option>
+                                    <option value={UserRole.DIRETORA_EXECUTIVA}>Diretora Executiva</option>
+                                    <option value={UserRole.EMBAIXADORA}>Embaixadora</option>
+                                    <option value={UserRole.SUPERVISORA}>Supervisora</option>
+                                    <option value={UserRole.MANAGER}>Gestora</option>
+                                    <option value={UserRole.AFFILIATE}>Afiliada</option>
+                                    <option value={UserRole.CUSTOMER}>Cliente</option>
+                                  </select>
                               </div>
                               <div className="space-y-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">TEL / WHATSAPP</label>
@@ -3659,14 +3662,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 <td className="px-8 py-5 font-medium text-slate-600">{u.email}</td>
                                 <td className="px-8 py-5 text-center">
                                   <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
-                                    u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
-                                      u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
-                                        'bg-slate-50 text-slate-500 border border-slate-200'
+                                    u.role === UserRole.DIRETORA_EXECUTIVA ? 'bg-rose-50 text-rose-600 border border-rose-100' :
+                                      u.role === UserRole.EMBAIXADORA ? 'bg-amber-50 text-amber-600 border border-amber-100' :
+                                        u.role === UserRole.SUPERVISORA ? 'bg-teal-50 text-teal-600 border border-teal-100' :
+                                          u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
+                                            u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
+                                              'bg-slate-50 text-slate-500 border border-slate-200'
                                     }`}>
                                     {u.role === UserRole.ADMIN ? 'Administrador' :
-                                      u.role === UserRole.MANAGER ? 'Gestor' :
-                                        u.role === UserRole.AFFILIATE ? 'Afiliado' :
-                                          'Cliente'}
+                                      u.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretora Executiva' :
+                                        u.role === UserRole.EMBAIXADORA ? 'Embaixadora' :
+                                          u.role === UserRole.SUPERVISORA ? 'Supervisora' :
+                                            u.role === UserRole.MANAGER ? 'Gestora' :
+                                              u.role === UserRole.AFFILIATE ? 'Afiliada' :
+                                                'Cliente'}
                                   </span>
                                 </td>
                                 <td className="px-8 py-5 text-center">
@@ -3923,12 +3932,25 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <tr key={data.id} className="hover:bg-slate-50 transition-colors group">
                               <td className="px-8 py-6">
                                 <div className="flex items-center gap-4">
-                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${data.usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'}`}>
-                                    {data.usr?.role === UserRole.MANAGER ? 'G' : 'A'}
+                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${
+                                    data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'bg-rose-50 text-rose-600 border-rose-100' :
+                                    data.usr?.role === UserRole.EMBAIXADORA ? 'bg-amber-50 text-amber-600 border-amber-100' :
+                                    data.usr?.role === UserRole.SUPERVISORA ? 'bg-teal-50 text-teal-600 border-teal-100' :
+                                    data.usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'
+                                  }`}>
+                                    {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'DE' :
+                                     data.usr?.role === UserRole.EMBAIXADORA ? 'E' :
+                                     data.usr?.role === UserRole.SUPERVISORA ? 'S' :
+                                     data.usr?.role === UserRole.MANAGER ? 'G' : 'A'}
                                   </div>
                                   <div>
                                     <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{data.usr?.name || 'Parceiro'}</p>
-                                    <p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">{data.usr?.role === UserRole.MANAGER ? 'Gestor de Rede' : 'Afiliado Vendedor'}</p>
+                                    <p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">
+                                      {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretora Executiva' :
+                                       data.usr?.role === UserRole.EMBAIXADORA ? 'Embaixadora' :
+                                       data.usr?.role === UserRole.SUPERVISORA ? 'Supervisora' :
+                                       data.usr?.role === UserRole.MANAGER ? 'Gestora' : 'Afiliada'}
+                                    </p>
                                   </div>
                                 </div>
                               </td>
