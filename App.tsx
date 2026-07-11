@@ -2685,15 +2685,15 @@ const App: React.FC = () => {
             paymentDate: formattedPaymentDate
           });
 
-          let currentUserInChain = users.find(u => u.id === order.affiliateId);
+          let currentUserInChain = users.find(u => u.id === order.affiliateId)?.managerId ? users.find(u => u.id === users.find(u2 => u2.id === order.affiliateId)?.managerId) : null;
           let safetyCounter = 0;
+          let maxTeamRatePaid = 0;
 
-          while (currentUserInChain?.managerId && safetyCounter < 10) {
+          while (currentUserInChain && safetyCounter < 10) {
             safetyCounter++;
-            const uplineUser = users.find(u => u.id === currentUserInChain?.managerId);
-            if (!uplineUser) break;
+            const uplineUser = currentUserInChain;
 
-            let commissionRate = 0;
+            let teamRate = 0;
             let commissionType: 'INDIRECT' | 'DIRECT' = 'INDIRECT';
 
             if (uplineUser.role === UserRole.MANAGER) {
@@ -2720,17 +2720,19 @@ const App: React.FC = () => {
                 if (teamTotalSales >= t.minSales) cumulativeBonusRate += t.managerBonusPercentage;
               });
 
-              commissionRate = (rules.MANAGER_BASE_PERCENTAGE || 0.02) + cumulativeBonusRate;
+              teamRate = (rules.MANAGER_BASE_PERCENTAGE || 0.05) + cumulativeBonusRate;
             } else if (uplineUser.role === UserRole.SUPERVISORA) {
-              commissionRate = rules.SUPERVISOR_PERCENTAGE || 0.02;
+              teamRate = rules.SUPERVISOR_PERCENTAGE || 0.075;
             } else if (uplineUser.role === UserRole.EMBAIXADORA) {
-              commissionRate = rules.AMBASSADOR_PERCENTAGE || 0.01;
+              teamRate = rules.AMBASSADOR_PERCENTAGE || 0.095;
             } else if (uplineUser.role === UserRole.DIRETORA_EXECUTIVA) {
-              commissionRate = rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.01;
+              teamRate = rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.11;
             }
 
-            if (commissionRate > 0) {
-              const uplineCommissionAmount = baseAmountForCommission * commissionRate;
+            if (teamRate > maxTeamRatePaid) {
+              const diffRate = teamRate - maxTeamRatePaid;
+              const uplineCommissionAmount = baseAmountForCommission * diffRate;
+              
               newCommissions.push({
                 id: `com_i_${Math.random().toString(36).substr(2, 9)}`,
                 orderId: order.id,
@@ -2741,9 +2743,11 @@ const App: React.FC = () => {
                 releaseDate: releaseDate.toISOString(),
                 paymentDate: formattedPaymentDate
               });
+              
+              maxTeamRatePaid = teamRate;
             }
 
-            currentUserInChain = uplineUser;
+            currentUserInChain = users.find(u => u.id === uplineUser.managerId);
           }
 
           // Salvar comissões no banco
