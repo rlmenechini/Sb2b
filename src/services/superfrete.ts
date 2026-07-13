@@ -3,10 +3,24 @@ import { supabase } from '../lib/supabase';
 const SUPABASE_RAW_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-// Nova implementação que não usa proxy PHP (compatível com Vercel)
+// Nova implementação híbrida: usa proxy apenas se for ambiente de produção fora da Vercel (Hostinger)
 const invokeEdgeFunction = async (functionName: string, body: any): Promise<any> => {
-    const url = `${SUPABASE_RAW_URL}/functions/v1/${functionName}`;
-    
+    let url = `${SUPABASE_RAW_URL}/functions/v1/${functionName}`;
+    let payload = body;
+
+    // Detectar se está rodando no domínio de produção (Hostinger) ou na Vercel
+    if (typeof window !== 'undefined' && import.meta.env.PROD) {
+        const hostname = window.location.hostname;
+        const isVercel = hostname.includes('vercel.app');
+        
+        // Se for produção E NÃO for Vercel, assume que é Hostinger e usa o proxy PHP
+        if (!isVercel) {
+            const EDGE_PROXY_URL = `${window.location.origin}/edge-function-proxy.php`;
+            url = `${EDGE_PROXY_URL}?v=${Date.now()}`;
+            payload = { ...body, _fn: functionName }; // o proxy exige _fn para saber qual função chamar
+        }
+    }
+
     const response = await fetch(url, {
         method: 'POST',
         headers: {
@@ -14,7 +28,7 @@ const invokeEdgeFunction = async (functionName: string, body: any): Promise<any>
             'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
             'apikey': SUPABASE_ANON_KEY,
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify(payload)
     });
     
     if (!response.ok) {
