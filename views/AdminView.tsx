@@ -3272,59 +3272,6 @@ const AdminView: React.FC<AdminViewProps> = ({
           {activeTab === 'users' && (
             <div className="space-y-6">
               {/* User Role Stats Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
-                {[
-                  { label: 'Total', count: filteredUsers.length, icon: <Users size={16} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-                  { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={16} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
-                  { label: 'Dir. Executivas', count: filteredUsers.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
-                  { label: 'Embaixadoras', count: filteredUsers.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
-                  { label: 'Supervisoras', count: filteredUsers.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
-                  { label: 'Gestoras', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
-                  { label: 'Afiliadas', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
-                  { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={16} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
-                ].map((stat, i) => (
-                  <button
-                    key={i}
-                    onClick={() => { setUserRoleFilter(stat.role as any); setShowDeletionRequests(false); }}
-                    className={`p-3 rounded-[1.25rem] border transition-all text-left flex flex-row items-center gap-3 group relative overflow-hidden ${userRoleFilter === stat.role && !showDeletionRequests ? 'bg-white border-[#002b5c] shadow-md ring-1 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
-                  >
-                    <div className={`${stat.color} w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
-                      {stat.icon}
-                    </div>
-                    <div className="flex flex-col text-left overflow-hidden">
-                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest leading-none truncate">{stat.label}</p>
-                      <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{stat.count}</p>
-                    </div>
-                    {userRoleFilter === stat.role && !showDeletionRequests && (
-                      <div className="absolute top-2 right-2 text-[#002b5c]">
-                        <CheckCircle size={12} />
-                      </div>
-                    )}
-                  </button>
-                ))}
-
-                {/* LGPD Deletion Requests Card */}
-                {users.some(u => u.deletedAt) && (
-                  <button
-                    onClick={() => { setShowDeletionRequests(true); setUserRoleFilter('ALL'); }}
-                    className={`p-3 rounded-[1.25rem] border transition-all text-left flex flex-row items-center gap-3 group relative overflow-hidden ${showDeletionRequests ? 'bg-white border-red-500 shadow-md ring-1 ring-red-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
-                  >
-                    <div className={`bg-red-50 text-red-600 w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
-                      <Trash2 size={16} />
-                    </div>
-                    <div className="flex flex-col text-left overflow-hidden">
-                      <p className="text-[9px] font-black uppercase text-red-400 tracking-widest leading-none truncate">Ped. Exclusão</p>
-                      <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{filteredUsers.filter(u => u.deletedAt).length}</p>
-                    </div>
-                    {showDeletionRequests && (
-                      <div className="absolute top-2 right-2 text-red-500">
-                        <AlertCircle size={12} />
-                      </div>
-                    )}
-                  </button>
-                )}
-              </div>
-
               <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm space-y-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
                   <div className="space-y-2 lg:col-span-2">
@@ -3422,6 +3369,59 @@ const AdminView: React.FC<AdminViewProps> = ({
 
               {showUserForm && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
+                {[
+                  { label: 'Total', count: filteredUsers.length, icon: <Users size={16} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
+                  { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={16} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
+                  { label: 'Dir. Executivas', count: filteredUsers.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
+                  { label: 'Embaixadoras', count: filteredUsers.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
+                  { label: 'Supervisoras', count: filteredUsers.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
+                  { label: 'Gestoras', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+                  { label: 'Afiliadas', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
+                  { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={16} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
+                ].map((stat, i) => (
+                  <button
+                    key={i}
+                    onClick={() => { setUserRoleFilter(stat.role as any); setShowDeletionRequests(false); }}
+                    className={`p-3 rounded-[1.25rem] border transition-all text-left flex flex-row items-center gap-3 group relative overflow-hidden ${userRoleFilter === stat.role && !showDeletionRequests ? 'bg-white border-[#002b5c] shadow-md ring-1 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                  >
+                    <div className={`${stat.color} w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
+                      {stat.icon}
+                    </div>
+                    <div className="flex flex-col text-left overflow-hidden">
+                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest leading-none truncate">{stat.label}</p>
+                      <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{stat.count}</p>
+                    </div>
+                    {userRoleFilter === stat.role && !showDeletionRequests && (
+                      <div className="absolute top-2 right-2 text-[#002b5c]">
+                        <CheckCircle size={12} />
+                      </div>
+                    )}
+                  </button>
+                ))}
+
+                {/* LGPD Deletion Requests Card */}
+                {users.some(u => u.deletedAt) && (
+                  <button
+                    onClick={() => { setShowDeletionRequests(true); setUserRoleFilter('ALL'); }}
+                    className={`p-3 rounded-[1.25rem] border transition-all text-left flex flex-row items-center gap-3 group relative overflow-hidden ${showDeletionRequests ? 'bg-white border-red-500 shadow-md ring-1 ring-red-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                  >
+                    <div className={`bg-red-50 text-red-600 w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
+                      <Trash2 size={16} />
+                    </div>
+                    <div className="flex flex-col text-left overflow-hidden">
+                      <p className="text-[9px] font-black uppercase text-red-400 tracking-widest leading-none truncate">Ped. Exclusão</p>
+                      <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{filteredUsers.filter(u => u.deletedAt).length}</p>
+                    </div>
+                    {showDeletionRequests && (
+                      <div className="absolute top-2 right-2 text-red-500">
+                        <AlertCircle size={12} />
+                      </div>
+                    )}
+                  </button>
+                )}
+              </div>
+
                   <div className="bg-white w-full max-w-4xl rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
                     <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                       <div>
