@@ -1,22 +1,12 @@
-
 import { supabase } from '../lib/supabase';
 
-// Edge Functions em produção: usa proxy dedicado (edge-function-proxy.php)
-// O nome da função vai no corpo JSON (_fn) - evita PATH_INFO e query param issues na Hostinger
 const SUPABASE_RAW_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const IS_PROD = import.meta.env.PROD;
-const EDGE_PROXY_URL = typeof window !== 'undefined' ? `${window.location.origin}/edge-function-proxy.php` : 'https://onbio.eco.br/edge-function-proxy.php';
 
+// Nova implementação que não usa proxy PHP (compatível com Vercel)
 const invokeEdgeFunction = async (functionName: string, body: any): Promise<any> => {
-    // Adiciona timestamp para evitar cache do browser/proxy
-    const url = IS_PROD
-        ? `${EDGE_PROXY_URL}?v=${Date.now()}`
-        : `${SUPABASE_RAW_URL}/functions/v1/${functionName}`;
-
-    // Em produção inclui _fn no body para que o proxy saiba qual função chamar
-    const payload = IS_PROD ? { ...body, _fn: functionName } : body;
-
+    const url = `${SUPABASE_RAW_URL}/functions/v1/${functionName}`;
+    
     const response = await fetch(url, {
         method: 'POST',
         headers: {
@@ -24,8 +14,9 @@ const invokeEdgeFunction = async (functionName: string, body: any): Promise<any>
             'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
             'apikey': SUPABASE_ANON_KEY,
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(body)
     });
+    
     if (!response.ok) {
         const errText = await response.text().catch(() => response.statusText);
         throw new Error(`[v1.2.1] Edge Function error (${response.status}): ${errText.substring(0, 200)}`);
