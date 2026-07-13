@@ -1,4 +1,4 @@
--- Função para calcular comissões de forma hierárquica e diferencial
+-- Função para calcular comissões baseadas em percentuais exatos (Por Vaga / Slot)
 CREATE OR REPLACE FUNCTION public.calculate_order_commissions_for_order(p_order_id text)
 RETURNS boolean AS $$
 DECLARE
@@ -11,14 +11,18 @@ DECLARE
     v_current_role text;
     v_current_manager_id text;
     
-    v_max_team_rate_paid numeric := 0;
     v_team_rate numeric;
-    v_diff_rate numeric;
     
     v_is_first_node boolean := true;
     v_safety_counter integer := 0;
     v_release_days integer;
     v_exists boolean;
+    
+    -- Flags para controle de pagamento por Vaga (Slot)
+    v_manager_paid boolean := false;
+    v_supervisor_paid boolean := false;
+    v_ambassador_paid boolean := false;
+    v_director_paid boolean := false;
 BEGIN
     -- Carregar Pedido
     SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
@@ -54,7 +58,7 @@ BEGIN
         IF NOT FOUND THEN EXIT; END IF;
 
         IF v_is_first_node THEN
-            -- Primeiro nível: Afiliada (ou qualquer parceiro que realizou a venda diretamente) ganha sempre 15%
+            -- Primeiro nível: Afiliada (ou qualquer parceiro que realizou a venda diretamente) ganha sempre 15% (ou valor configurado)
             INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
             VALUES (
                 'comm_' || replace(gen_random_uuid()::text, '-', ''),
@@ -65,33 +69,40 @@ BEGIN
                 v_order.created_at::timestamptz + (v_release_days || ' days')::interval
             );
         ELSE
-            -- Níveis superiores: Bônus de Equipe Diferencial
+            -- Níveis superiores: Pagamento por VAGA (Slot) e não por Cargo Fixo
             v_team_rate := 0;
             
-            IF v_current_role = 'MANAGER' THEN
+            -- Se a vaga de Gestor ainda não foi paga, o PRIMEIRO líder (não importa o cargo) recebe a comissão de Gestor
+            IF NOT v_manager_paid THEN
                 v_team_rate := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.05);
-            ELSIF v_current_role = 'SUPERVISORA' THEN
-                v_team_rate := COALESCE((v_rules->>'SUPERVISOR_PERCENTAGE')::numeric, 0.075);
-            ELSIF v_current_role = 'EMBAIXADORA' THEN
-                v_team_rate := COALESCE((v_rules->>'AMBASSADOR_PERCENTAGE')::numeric, 0.095);
-            ELSIF v_current_role = 'DIRETORA_EXECUTIVA' THEN
-                v_team_rate := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.11);
+                v_manager_paid := true;
+            
+            -- Se a vaga de Gestor já foi paga, a PRÓXIMA líder que for Supervisora ou superior recebe a vaga de Supervisora
+            ELSIF NOT v_supervisor_paid AND v_current_role IN ('SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA') THEN
+                v_team_rate := COALESCE((v_rules->>'SUPERVISOR_PERCENTAGE')::numeric, 0.025);
+                v_supervisor_paid := true;
+                
+            -- Se a vaga de Supervisora já foi paga, a PRÓXIMA líder que for Embaixadora ou superior recebe a vaga de Embaixadora
+            ELSIF NOT v_ambassador_paid AND v_current_role IN ('EMBAIXADORA', 'DIRETORA_EXECUTIVA') THEN
+                v_team_rate := COALESCE((v_rules->>'AMBASSADOR_PERCENTAGE')::numeric, 0.02);
+                v_ambassador_paid := true;
+                
+            -- Se a vaga de Embaixadora já foi paga, a PRÓXIMA líder que for Diretora Executiva recebe a vaga dela
+            ELSIF NOT v_director_paid AND v_current_role = 'DIRETORA_EXECUTIVA' THEN
+                v_team_rate := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.015);
+                v_director_paid := true;
             END IF;
 
-            IF v_team_rate > v_max_team_rate_paid THEN
-                v_diff_rate := v_team_rate - v_max_team_rate_paid;
-                
+            IF v_team_rate > 0 THEN
                 INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
                 VALUES (
                     'comm_' || replace(gen_random_uuid()::text, '-', ''),
                     v_order.id,
                     v_current_user_id,
-                    round((v_net_sales * v_diff_rate)::numeric, 2),
+                    round((v_net_sales * v_team_rate)::numeric, 2),
                     'INDIRECT', 'PENDING',
                     v_order.created_at::timestamptz + (v_release_days || ' days')::interval
                 );
-                
-                v_max_team_rate_paid := v_team_rate;
             END IF;
         END IF;
 
@@ -104,3 +115,4 @@ BEGIN
     RETURN true;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
+

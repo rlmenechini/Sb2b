@@ -49,11 +49,23 @@ DECLARE
     v_order record;
     v_rules jsonb;
     v_affiliate_pct numeric;
-    v_manager_pct numeric;
-    v_release_days integer;
     v_net_sales numeric;
-    v_manager_id text;
+    
+    v_current_user_id text;
+    v_current_role text;
+    v_current_manager_id text;
+    
+    v_team_rate numeric;
+    
+    v_is_first_node boolean := true;
+    v_safety_counter integer := 0;
+    v_release_days integer;
     v_exists boolean;
+    
+    v_manager_paid boolean := false;
+    v_supervisor_paid boolean := false;
+    v_ambassador_paid boolean := false;
+    v_director_paid boolean := false;
 BEGIN
     SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
     IF NOT FOUND THEN RETURN false; END IF;
@@ -68,41 +80,64 @@ BEGIN
 
     SELECT rules INTO v_rules FROM public.app_settings WHERE id = 'default';
     v_affiliate_pct := COALESCE((v_rules->>'AFFILIATE_FIXED_PERCENTAGE')::numeric, 0.15);
-    v_manager_pct   := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.10);
     v_release_days  := COALESCE((v_rules->>'RELEASE_DAYS')::integer, 7);
 
     v_net_sales := v_order.total - COALESCE(v_order.shipping_cost, 0);
     IF v_net_sales <= 0 THEN RETURN false; END IF;
 
-    -- Comissão DIRETA para o afiliado
-    INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
-    VALUES (
-        'comm_' || replace(gen_random_uuid()::text, '-', ''),
-        v_order.id,
-        v_order.affiliate_id,
-        round((v_net_sales * v_affiliate_pct)::numeric, 2),
-        'DIRECT', 'PENDING',
-        v_order.created_at::timestamptz + (v_release_days || ' days')::interval
-    );
+    v_current_user_id := v_order.affiliate_id;
 
-    -- Resolver gestor
-    v_manager_id := v_order.manager_id;
-    IF v_manager_id IS NULL THEN
-        SELECT manager_id INTO v_manager_id FROM public.users WHERE id = v_order.affiliate_id;
-    END IF;
+    WHILE v_current_user_id IS NOT NULL AND v_safety_counter < 10 LOOP
+        v_safety_counter := v_safety_counter + 1;
+        
+        SELECT role, manager_id INTO v_current_role, v_current_manager_id 
+        FROM public.users WHERE id = v_current_user_id;
+        
+        IF NOT FOUND THEN EXIT; END IF;
 
-    -- Comissão INDIRETA para o gestor
-    IF v_manager_id IS NOT NULL AND v_manager_id <> v_order.affiliate_id THEN
-        INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
-        VALUES (
-            'comm_' || replace(gen_random_uuid()::text, '-', ''),
-            v_order.id,
-            v_manager_id,
-            round((v_net_sales * v_manager_pct)::numeric, 2),
-            'INDIRECT', 'PENDING',
-            v_order.created_at::timestamptz + (v_release_days || ' days')::interval
-        );
-    END IF;
+        IF v_is_first_node THEN
+            INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
+            VALUES (
+                'comm_' || replace(gen_random_uuid()::text, '-', ''),
+                v_order.id,
+                v_current_user_id,
+                round((v_net_sales * v_affiliate_pct)::numeric, 2),
+                'DIRECT', 'PENDING',
+                v_order.created_at::timestamptz + (v_release_days || ' days')::interval
+            );
+        ELSE
+            v_team_rate := 0;
+            
+            IF NOT v_manager_paid THEN
+                v_team_rate := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.05);
+                v_manager_paid := true;
+            ELSIF NOT v_supervisor_paid AND v_current_role IN ('SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA') THEN
+                v_team_rate := COALESCE((v_rules->>'SUPERVISOR_PERCENTAGE')::numeric, 0.025);
+                v_supervisor_paid := true;
+            ELSIF NOT v_ambassador_paid AND v_current_role IN ('EMBAIXADORA', 'DIRETORA_EXECUTIVA') THEN
+                v_team_rate := COALESCE((v_rules->>'AMBASSADOR_PERCENTAGE')::numeric, 0.02);
+                v_ambassador_paid := true;
+            ELSIF NOT v_director_paid AND v_current_role = 'DIRETORA_EXECUTIVA' THEN
+                v_team_rate := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.015);
+                v_director_paid := true;
+            END IF;
+
+            IF v_team_rate > 0 THEN
+                INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
+                VALUES (
+                    'comm_' || replace(gen_random_uuid()::text, '-', ''),
+                    v_order.id,
+                    v_current_user_id,
+                    round((v_net_sales * v_team_rate)::numeric, 2),
+                    'INDIRECT', 'PENDING',
+                    v_order.created_at::timestamptz + (v_release_days || ' days')::interval
+                );
+            END IF;
+        END IF;
+
+        v_is_first_node := false;
+        v_current_user_id := v_current_manager_id;
+    END LOOP;
 
     RETURN true;
 END;

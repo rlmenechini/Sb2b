@@ -10,7 +10,7 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle, AlertCircle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone, Menu
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone, Menu, Crown, Award
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -639,10 +639,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Estados para Regras Globais
   const [tempRules, setTempRules] = useState(rules);
   const [affiliateRateStr, setAffiliateRateStr] = useState((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
-  const [managerRateStr, setManagerRateStr] = useState((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
-  const [supervisorRateStr, setSupervisorRateStr] = useState(((rules.SUPERVISOR_PERCENTAGE || 0.02) * 100).toString().replace('.', ','));
-  const [ambassadorRateStr, setAmbassadorRateStr] = useState(((rules.AMBASSADOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
-  const [executiveDirectorRateStr, setExecutiveDirectorRateStr] = useState(((rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
+  const [managerRateStr, setManagerRateStr] = useState(((rules.MANAGER_BASE_PERCENTAGE || 0.05) * 100).toString().replace('.', ','));
+  const [supervisorRateStr, setSupervisorRateStr] = useState(((rules.SUPERVISOR_PERCENTAGE || 0.075) * 100).toString().replace('.', ','));
+  const [ambassadorRateStr, setAmbassadorRateStr] = useState(((rules.AMBASSADOR_PERCENTAGE || 0.095) * 100).toString().replace('.', ','));
+  const [executiveDirectorRateStr, setExecutiveDirectorRateStr] = useState(((rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.11) * 100).toString().replace('.', ','));
   const [platformRateStr, setPlatformRateStr] = useState(((rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03) * 100).toString().replace('.', ','));
   const [minWithdrawalStr, setMinWithdrawalStr] = useState(
     (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
@@ -656,10 +656,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   React.useEffect(() => {
     setTempRules(rules);
     setAffiliateRateStr((rules.AFFILIATE_FIXED_PERCENTAGE * 100).toString().replace('.', ','));
-    setManagerRateStr((rules.MANAGER_BASE_PERCENTAGE * 100).toString().replace('.', ','));
-    setSupervisorRateStr(((rules.SUPERVISOR_PERCENTAGE || 0.02) * 100).toString().replace('.', ','));
-    setAmbassadorRateStr(((rules.AMBASSADOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
-    setExecutiveDirectorRateStr(((rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.01) * 100).toString().replace('.', ','));
+    setManagerRateStr(((rules.MANAGER_BASE_PERCENTAGE || 0.05) * 100).toString().replace('.', ','));
+    setSupervisorRateStr(((rules.SUPERVISOR_PERCENTAGE || 0.075) * 100).toString().replace('.', ','));
+    setAmbassadorRateStr(((rules.AMBASSADOR_PERCENTAGE || 0.095) * 100).toString().replace('.', ','));
+    setExecutiveDirectorRateStr(((rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.11) * 100).toString().replace('.', ','));
     setPlatformRateStr(((rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03) * 100).toString().replace('.', ','));
     setMinWithdrawalStr(
       (rules.MIN_WITHDRAWAL_AMOUNT ?? rules.min_withdrawal)?.toString().replace('.', ',') || '100,00'
@@ -2157,12 +2157,27 @@ const AdminView: React.FC<AdminViewProps> = ({
   }, [affiliateRequests, affiliateFilter]);
 
   const filteredUsers = useMemo(() => {
+    const userMap = new Map(users.map(u => [u.id, u]));
+
+    const isUserInDownline = (userId: string, targetManagerId: string): boolean => {
+      let currentId: string | undefined = userId;
+      let depth = 0;
+      while (currentId && depth < 20) {
+        const u = userMap.get(currentId);
+        if (!u || !u.managerId) return false;
+        if (u.managerId === targetManagerId) return true;
+        currentId = u.managerId;
+        depth++;
+      }
+      return false;
+    };
+
     return users.filter(u => {
       const matchesSearch = (u.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
         (u.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
         (u.cpf || '').toLowerCase().includes(searchTerm.toLowerCase());
       const matchesRole = userRoleFilter === 'ALL' || u.role === userRoleFilter;
-      const matchesManager = userManagerFilter === 'ALL' || u.managerId === userManagerFilter;
+      const matchesManager = userManagerFilter === 'ALL' || u.id === userManagerFilter || isUserInDownline(u.id, userManagerFilter);
       const matchesCity = !userCityFilter || (u.address?.city || '').toLowerCase().includes(userCityFilter.toLowerCase());
       const matchesState = !userStateFilter || (u.address?.state || '').toUpperCase() === userStateFilter.toUpperCase();
       const matchesDeletion = !showDeletionRequests || !!u.deletedAt;
@@ -3257,29 +3272,32 @@ const AdminView: React.FC<AdminViewProps> = ({
           {activeTab === 'users' && (
             <div className="space-y-6">
               {/* User Role Stats Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
                 {[
-                  { label: 'Total', count: filteredUsers.length, icon: <Users size={20} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-                  { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={20} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
-                  { label: 'Gestores', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={20} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
-                  { label: 'Afiliados', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={20} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
-                  { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={20} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
+                  { label: 'Total', count: filteredUsers.length, icon: <Users size={16} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
+                  { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={16} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
+                  { label: 'Dir. Executivas', count: filteredUsers.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
+                  { label: 'Embaixadoras', count: filteredUsers.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
+                  { label: 'Supervisoras', count: filteredUsers.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
+                  { label: 'Gestoras', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+                  { label: 'Afiliadas', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
+                  { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={16} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
                 ].map((stat, i) => (
                   <button
                     key={i}
                     onClick={() => { setUserRoleFilter(stat.role as any); setShowDeletionRequests(false); }}
-                    className={`p-6 rounded-[2rem] border transition-all text-left flex flex-col gap-3 group relative overflow-hidden ${userRoleFilter === stat.role && !showDeletionRequests ? 'bg-white border-[#002b5c] shadow-md ring-2 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                    className={`p-3 rounded-[1.25rem] border transition-all text-left flex flex-row items-center gap-3 group relative overflow-hidden ${userRoleFilter === stat.role && !showDeletionRequests ? 'bg-white border-[#002b5c] shadow-md ring-1 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
                   >
-                    <div className={`${stat.color} w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
+                    <div className={`${stat.color} w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
                       {stat.icon}
                     </div>
-                    <div>
-                      <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">{stat.label}</p>
-                      <p className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">{stat.count}</p>
+                    <div className="flex flex-col text-left overflow-hidden">
+                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest leading-none truncate">{stat.label}</p>
+                      <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{stat.count}</p>
                     </div>
                     {userRoleFilter === stat.role && !showDeletionRequests && (
-                      <div className="absolute top-4 right-4 text-[#002b5c]">
-                        <CheckCircle size={16} />
+                      <div className="absolute top-2 right-2 text-[#002b5c]">
+                        <CheckCircle size={12} />
                       </div>
                     )}
                   </button>
@@ -3289,18 +3307,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                 {users.some(u => u.deletedAt) && (
                   <button
                     onClick={() => { setShowDeletionRequests(true); setUserRoleFilter('ALL'); }}
-                    className={`p-6 rounded-[2rem] border transition-all text-left flex flex-col gap-3 group relative overflow-hidden ${showDeletionRequests ? 'bg-white border-red-500 shadow-md ring-2 ring-red-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                    className={`p-3 rounded-[1.25rem] border transition-all text-left flex flex-row items-center gap-3 group relative overflow-hidden ${showDeletionRequests ? 'bg-white border-red-500 shadow-md ring-1 ring-red-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
                   >
-                    <div className={`bg-red-50 text-red-600 w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
-                      <Trash2 size={20} />
+                    <div className={`bg-red-50 text-red-600 w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
+                      <Trash2 size={16} />
                     </div>
-                    <div>
-                      <p className="text-[10px] font-black uppercase text-red-400 tracking-widest leading-none mb-1">Ped. Exclusão</p>
-                      <p className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">{filteredUsers.filter(u => u.deletedAt).length}</p>
+                    <div className="flex flex-col text-left overflow-hidden">
+                      <p className="text-[9px] font-black uppercase text-red-400 tracking-widest leading-none truncate">Ped. Exclusão</p>
+                      <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{filteredUsers.filter(u => u.deletedAt).length}</p>
                     </div>
                     {showDeletionRequests && (
-                      <div className="absolute top-4 right-4 text-red-500">
-                        <AlertCircle size={16} />
+                      <div className="absolute top-2 right-2 text-red-500">
+                        <AlertCircle size={12} />
                       </div>
                     )}
                   </button>
@@ -3331,10 +3349,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                       style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
                     >
                       <option value="ALL">TODAS AS FUNÇÕES</option>
-                      <option value={UserRole.ADMIN}>ADMINISTRADORES</option>
-                      <option value={UserRole.MANAGER}>GESTORES</option>
-                      <option value={UserRole.AFFILIATE}>AFILIADOS</option>
-                      <option value={UserRole.CUSTOMER}>CLIENTES</option>
+                      <option value={UserRole.ADMIN}>ADMINISTRADOR</option>
+                      <option value={UserRole.DIRETORA_EXECUTIVA}>DIRETORA EXECUTIVA</option>
+                      <option value={UserRole.EMBAIXADORA}>EMBAIXADORA</option>
+                      <option value={UserRole.SUPERVISORA}>SUPERVISORA</option>
+                      <option value={UserRole.MANAGER}>GESTORA</option>
+                      <option value={UserRole.AFFILIATE}>AFILIADA</option>
+                      <option value={UserRole.CUSTOMER}>CLIENTE</option>
                     </select>
                   </div>
                   <div className="space-y-2">
@@ -3346,7 +3367,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                       style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
                     >
                       <option value="ALL">TODOS OS GESTORES</option>
-                      {users.filter(u => u.role === UserRole.MANAGER).map(m => (
+                      {users.filter(u => userRoleFilter === 'ALL' 
+                        ? [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role)
+                        : u.role === userRoleFilter
+                      ).map(m => (
                         <option key={m.id} value={m.id}>{m.name}</option>
                       ))}
                     </select>
@@ -3536,7 +3560,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     >
                                       <option value="">Sem líder vinculado</option>
                                       {users
-                                        .filter(u => u.role !== UserRole.CUSTOMER && u.role !== UserRole.AFFILIATE && u.id !== editingUser?.id)
+                                        .filter(u => {
+                                          const allowedLeaderRoles = {
+                                            [UserRole.EMBAIXADORA]: [UserRole.DIRETORA_EXECUTIVA, UserRole.ADMIN],
+                                            [UserRole.SUPERVISORA]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.ADMIN],
+                                            [UserRole.MANAGER]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.SUPERVISORA, UserRole.ADMIN],
+                                            [UserRole.AFFILIATE]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.SUPERVISORA, UserRole.MANAGER, UserRole.ADMIN],
+                                          }[userForm.role as UserRole] || [UserRole.ADMIN];
+                                          
+                                          return allowedLeaderRoles.includes(u.role) && u.id !== editingUser?.id;
+                                        })
                                         .sort((a, b) => a.name.localeCompare(b.name))
                                         .map(m => (
                                           <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
@@ -5615,315 +5648,260 @@ const AdminView: React.FC<AdminViewProps> = ({
           {
             activeTab === 'config' && (
               <div className="space-y-8">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
-                    <h3 className="text-lg font-black text-[#002b5c] italic flex items-center gap-2"><Calculator size={20} /> Regras Globais</h3>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Afiliado (%)</label>
-                        <input
-                          type="text"
-                          value={affiliateRateStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setAffiliateRateStr(val);
-                            const parsed = parseFloat(val.replace(',', '.')) / 100;
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, AFFILIATE_FIXED_PERCENTAGE: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual fixo ao afiliado</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Dias para Liberação</label>
-                        <input
-                          type="number"
-                          value={releaseDaysStr}
-                          onChange={e => {
-                            setReleaseDaysStr(e.target.value);
-                            const parsed = parseInt(e.target.value);
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, RELEASE_DAYS: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Carência para saque (Dias)</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Base Gestor (%)</label>
-                        <input
-                          type="text"
-                          value={managerRateStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setManagerRateStr(val);
-                            const parsed = parseFloat(val.replace(',', '.')) / 100;
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, MANAGER_BASE_PERCENTAGE: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Valor fixo de bônus</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Supervisora (%)</label>
-                        <input
-                          type="text"
-                          value={supervisorRateStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setSupervisorRateStr(val);
-                            const parsed = parseFloat(val.replace(',', '.')) / 100;
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, SUPERVISOR_PERCENTAGE: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual da Supervisora</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Embaixadora (%)</label>
-                        <input
-                          type="text"
-                          value={ambassadorRateStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setAmbassadorRateStr(val);
-                            const parsed = parseFloat(val.replace(',', '.')) / 100;
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, AMBASSADOR_PERCENTAGE: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual da Embaixadora</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão Diretora Executiva (%)</label>
-                        <input
-                          type="text"
-                          value={executiveDirectorRateStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setExecutiveDirectorRateStr(val);
-                            const parsed = parseFloat(val.replace(',', '.')) / 100;
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, EXECUTIVE_DIRECTOR_PERCENTAGE: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Percentual da Diretora Executiva</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Comissão / Plataforma (%)</label>
-                        <input
-                          type="text"
-                          value={platformRateStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setPlatformRateStr(val);
-                            const parsed = parseFloat(val.replace(',', '.')) / 100;
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, PLATFORM_COMMISSION_PERCENTAGE: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Comissão da plataforma sobre venda líquida</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Saque Mínimo (R$)</label>
-                        <input
-                          type="text"
-                          value={minWithdrawalStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setMinWithdrawalStr(val);
-                            const parsed = parseFloat(val.replace(',', '.'));
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, MIN_WITHDRAWAL_AMOUNT: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Valor mínimo para solicitar saque</p>
-                      </div>
-                      <div className="col-span-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 block mb-1">Limite s/ Nota (CPF) (R$)</label>
-                        <input
-                          type="text"
-                          value={withdrawalLimitStr}
-                          onChange={e => {
-                            const val = e.target.value.replace(/[^0-9,.]/g, '');
-                            setWithdrawalLimitStr(val);
-                            const parsed = parseFloat(val.replace(',', '.'));
-                            if (!isNaN(parsed)) {
-                              setTempRules({ ...tempRules, WITHDRAWAL_LIMIT: parsed });
-                            }
-                          }}
-                          className="w-full bg-slate-50 px-4 py-3 rounded-xl font-bold focus:bg-white outline-none border border-slate-100 transition-all text-sm"
-                        />
-                        <p className="text-[9px] text-slate-400 font-bold mt-1">Limite mensal para CPF sem nota fiscal</p>
-                      </div>
+                <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+                  <div>
+                    <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-3 mb-2"><Calculator size={24} /> Regras Globais</h3>
+                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Configurações de comissões, limites e prazos do sistema.</p>
+                  </div>
 
-                      {/* Novos campos de Ciclo de Pagamento */}
-                      <div className="col-span-2 border-t border-slate-100 mt-4 pt-6 pb-2">
-                        <h4 className="text-[10px] font-black uppercase text-[#002b5c] italic tracking-widest flex items-center gap-2">
-                          <Calendar size={14} /> Ciclos e Datas de Pagamento
-                        </h4>
-                      </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Afiliado (%)</label>
+                      <input
+                        type="text"
+                        value={affiliateRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setAffiliateRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, AFFILIATE_FIXED_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual fixo ao afiliado</p>
+                    </div>
 
-                      <div className="col-span-1 space-y-4">
-                        <div className="bg-blue-50/30 p-4 rounded-2xl border border-blue-100/50 space-y-4">
-                          <p className="text-[9px] font-black uppercase text-blue-600 tracking-widest">Ciclo 01 (Dia 01 ao 15 / Pgt Dia 30)</p>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Inicia Dia</label>
-                              <input
-                                type="number"
-                                value={tempRules.CYCLE_1_START}
-                                onChange={e => setTempRules({ ...tempRules, CYCLE_1_START: parseInt(e.target.value) })}
-                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Termina Dia</label>
-                              <input
-                                type="number"
-                                value={tempRules.CYCLE_1_END}
-                                onChange={e => setTempRules({ ...tempRules, CYCLE_1_END: parseInt(e.target.value) })}
-                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Dia do Pagamento</label>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Base Gestor (%)</label>
+                      <input
+                        type="text"
+                        value={managerRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setManagerRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, MANAGER_BASE_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Valor base de bônus</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Supervisora (%)</label>
+                      <input
+                        type="text"
+                        value={supervisorRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setSupervisorRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, SUPERVISOR_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual da Supervisora</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Embaixadora (%)</label>
+                      <input
+                        type="text"
+                        value={ambassadorRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setAmbassadorRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, AMBASSADOR_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual da Embaixadora</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Diretora Executiva (%)</label>
+                      <input
+                        type="text"
+                        value={executiveDirectorRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setExecutiveDirectorRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, EXECUTIVE_DIRECTOR_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual da Diretora Executiva</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Plataforma (%)</label>
+                      <input
+                        type="text"
+                        value={platformRateStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setPlatformRateStr(val);
+                          const parsed = parseFloat(val.replace(',', '.')) / 100;
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, PLATFORM_COMMISSION_PERCENTAGE: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Comissão sobre venda líquida</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Saque Mínimo (R$)</label>
+                      <input
+                        type="text"
+                        value={minWithdrawalStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setMinWithdrawalStr(val);
+                          const parsed = parseFloat(val.replace(',', '.'));
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, MIN_WITHDRAWAL_AMOUNT: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Valor mínimo para saque</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Limite s/ Nota (CPF) (R$)</label>
+                      <input
+                        type="text"
+                        value={withdrawalLimitStr}
+                        onChange={e => {
+                          const val = e.target.value.replace(/[^0-9,.]/g, '');
+                          setWithdrawalLimitStr(val);
+                          const parsed = parseFloat(val.replace(',', '.'));
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, WITHDRAWAL_LIMIT: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Limite mensal para CPF s/ NF</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Dias para Liberação</label>
+                      <input
+                        type="number"
+                        value={releaseDaysStr}
+                        onChange={e => {
+                          setReleaseDaysStr(e.target.value);
+                          const parsed = parseInt(e.target.value);
+                          if (!isNaN(parsed)) {
+                            setTempRules({ ...tempRules, RELEASE_DAYS: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Carência para saque (Dias)</p>
+                    </div>
+                  </div>
+
+                  {/* Novos campos de Ciclo de Pagamento */}
+                  <div className="border-t border-slate-100 pt-8 space-y-6">
+                    <div>
+                      <h4 className="text-sm font-black uppercase text-[#002b5c] italic tracking-widest flex items-center gap-2 mb-1">
+                        <Calendar size={18} /> Ciclos e Datas de Pagamento
+                      </h4>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Configuração das janelas de apuração e repasse</p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      <div className="bg-blue-50/50 p-6 rounded-3xl border border-blue-100 space-y-6">
+                        <p className="text-[10px] font-black uppercase text-blue-600 tracking-widest flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-500"></span> Ciclo 01 (Dia 01 ao 15 / Pgt Dia 30)</p>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Inicia Dia</label>
                             <input
                               type="number"
-                              value={tempRules.PAYMENT_DAY_1}
-                              onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_1: parseInt(e.target.value) })}
-                              className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
+                              value={tempRules.CYCLE_1_START}
+                              onChange={e => setTempRules({ ...tempRules, CYCLE_1_START: parseInt(e.target.value) })}
+                              className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-blue-100 focus:border-blue-500 outline-none transition-all text-sm shadow-sm"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Termina Dia</label>
+                            <input
+                              type="number"
+                              value={tempRules.CYCLE_1_END}
+                              onChange={e => setTempRules({ ...tempRules, CYCLE_1_END: parseInt(e.target.value) })}
+                              className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-blue-100 focus:border-blue-500 outline-none transition-all text-sm shadow-sm"
                             />
                           </div>
                         </div>
-                      </div>
-
-                      <div className="col-span-1 space-y-4">
-                        <div className="bg-emerald-50/30 p-4 rounded-2xl border border-emerald-100/50 space-y-4">
-                          <p className="text-[9px] font-black uppercase text-emerald-600 tracking-widest">Ciclo 02 (Dia 16 ao Fim / Pgt Dia 15)</p>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Inicia Dia</label>
-                              <input
-                                type="number"
-                                value={tempRules.CYCLE_2_START}
-                                onChange={e => setTempRules({ ...tempRules, CYCLE_2_START: parseInt(e.target.value) })}
-                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Termina Dia</label>
-                              <input
-                                type="number"
-                                value={tempRules.CYCLE_2_END}
-                                onChange={e => setTempRules({ ...tempRules, CYCLE_2_END: parseInt(e.target.value) })}
-                                className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <label className="text-[8px] font-black uppercase text-slate-400 block mb-1">Dia do Pagamento (0=Último)</label>
-                            <input
-                              type="number"
-                              value={tempRules.PAYMENT_DAY_2}
-                              onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_2: parseInt(e.target.value) })}
-                              className="w-full bg-white px-3 py-2 rounded-xl font-bold border border-slate-100 text-sm"
-                            />
-                          </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Dia do Pagamento</label>
+                          <input
+                            type="number"
+                            value={tempRules.PAYMENT_DAY_1}
+                            onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_1: parseInt(e.target.value) })}
+                            className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-blue-100 focus:border-blue-500 outline-none transition-all text-sm shadow-sm"
+                          />
                         </div>
                       </div>
 
-                      <div className="col-span-2 pt-2">
-                        <button
-                          onClick={() => onUpdateRules(tempRules)}
-                          className="w-full bg-[#002b5c] text-white py-3 rounded-xl font-black uppercase shadow-lg hover:brightness-110 transition-all flex items-center justify-center gap-2 text-xs"
-                        >
-                          <Save size={16} /> Salvar Regras
-                        </button>
+                      <div className="bg-emerald-50/50 p-6 rounded-3xl border border-emerald-100 space-y-6">
+                        <p className="text-[10px] font-black uppercase text-emerald-600 tracking-widest flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Ciclo 02 (Dia 16 ao Fim / Pgt Dia 15)</p>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Inicia Dia</label>
+                            <input
+                              type="number"
+                              value={tempRules.CYCLE_2_START}
+                              onChange={e => setTempRules({ ...tempRules, CYCLE_2_START: parseInt(e.target.value) })}
+                              className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-emerald-100 focus:border-emerald-500 outline-none transition-all text-sm shadow-sm"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Termina Dia</label>
+                            <input
+                              type="number"
+                              value={tempRules.CYCLE_2_END}
+                              onChange={e => setTempRules({ ...tempRules, CYCLE_2_END: parseInt(e.target.value) })}
+                              className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-emerald-100 focus:border-emerald-500 outline-none transition-all text-sm shadow-sm"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Dia do Pagamento (0=Último)</label>
+                          <input
+                            type="number"
+                            value={tempRules.PAYMENT_DAY_2}
+                            onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_2: parseInt(e.target.value) })}
+                            className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-emerald-100 focus:border-emerald-500 outline-none transition-all text-sm shadow-sm"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
 
-
-
-                  <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-lg font-black text-[#002b5c] italic flex items-center gap-2"><Trophy size={20} /> Níveis de Carreira</h3>
-                        <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-1">Metas e bônus</p>
-                      </div>
-                      <button onClick={() => { setEditingTier(null); setTierForm({ name: '', minSales: '', managerBonusPercentage: '' }); setShowTierForm(true); }} className="p-2.5 bg-blue-50 text-[#002b5c] rounded-xl hover:bg-blue-100 transition-all shadow-sm">
-                        <Plus size={20} strokeWidth={3} />
-                      </button>
-                    </div>
-
-                    {showTierForm && (
-                      <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-                        <div className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
-                          <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                            <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">{editingTier ? 'Editar Nível' : 'Novo Nível'}</h3>
-                            <button onClick={() => setShowTierForm(false)} className="p-2 text-slate-400 hover:text-red-500"><X size={20} /></button>
-                          </div>
-                          <form onSubmit={handleTierSubmit} className="p-8 space-y-6">
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 ml-1">NOME DO NÍVEL (Ex: Ouro)</label>
-                              <input required value={tierForm.name} onChange={e => setTierForm({ ...tierForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 ml-1">META DE VENDAS (R$)</label>
-                              <input required type="number" value={tierForm.minSales} onChange={e => setTierForm({ ...tierForm, minSales: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 ml-1">BÔNUS ADICIONAL (%)</label>
-                              <input required type="number" step="0.1" value={tierForm.managerBonusPercentage} onChange={e => setTierForm({ ...tierForm, managerBonusPercentage: e.target.value })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold" />
-                            </div>
-                            <button type="submit" className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all">
-                              {editingTier ? 'Salvar Alterações' : 'Criar Nível'}
-                            </button>
-                          </form>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-3">
-                      {tiers.sort((a, b) => a.minSales - b.minSales).map(t => (
-                        <div key={t.id} className="bg-slate-50 p-6 rounded-[1.5rem] border border-slate-100 flex justify-between items-center group hover:bg-white hover:border-[#002b5c]/20 transition-all">
-                          <div>
-                            <p className="text-sm font-black text-slate-900 tracking-tight italic flex items-center gap-2">
-                              <span className={`w-2 h-2 rounded-full ${((t.name || '').toLowerCase().includes('ouro')) ? 'bg-amber-400' : ((t.name || '').toLowerCase().includes('prata')) ? 'bg-slate-300' : 'bg-orange-400'}`}></span>
-                              Nível {t.name}
-                            </p>
-                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">Faturamento: R$ {formatCurrency(t.minSales)}</p>
-                          </div>
-                          <div className="flex items-center gap-6">
-                            <div className="text-right">
-                              <p className="text-[10px] font-black text-purple-600 uppercase tracking-tighter">Bônus Adic.</p>
-                              <p className="text-lg font-black text-purple-700 tracking-tighter">+{(t.managerBonusPercentage * 100).toFixed(1)}%</p>
-                            </div>
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <button onClick={() => { setEditingTier(t); setTierForm({ name: t.name, minSales: t.minSales.toString(), managerBonusPercentage: (t.managerBonusPercentage * 100).toString() }); setShowTierForm(true); }} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg"><Edit size={16} /></button>
-                              <button onClick={() => handleDeleteTier(t.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={16} /></button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="pt-4 flex justify-end border-t border-slate-100">
+                    <button
+                      onClick={() => onUpdateRules(tempRules)}
+                      className="bg-[#002b5c] text-white px-10 py-4 rounded-2xl font-black uppercase shadow-xl hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-3 text-xs"
+                    >
+                      <Save size={18} /> Salvar Regras
+                    </button>
                   </div>
                 </div>
 

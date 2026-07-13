@@ -10,7 +10,7 @@ import {
   Calendar, Mail, Users, ChevronRight, Hash, ReceiptText,
   Search, Filter, ArrowDownRight, Tag, BarChart as BarChartIcon, Info, Save, X, Edit,
   TrendingDown, Check, UserPlus, Phone, Briefcase, Link2, Copy, AlertCircle, Banknote, Wallet,
-  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2, Truck, Box, Zap, QrCode, Receipt, Globe, ChevronDown, Lock, ShieldCheck
+  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2, Truck, Box, Zap, QrCode, Receipt, Globe, ChevronDown, Lock, ShieldCheck, Crown, Award, Building2
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList
@@ -83,9 +83,33 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [isUploadingInvoice, setIsUploadingInvoice] = useState(false);
 
-  // Filtros de Período (Mês e Ano)
   const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
+  const [teamRoleFilter, setTeamRoleFilter] = useState<string>('ALL');
+
+  const getUserEarnedPercentage = (memberId: string): number => {
+    const memberNode = allUsers.find(u => u.id === memberId);
+    if (!memberNode) return 0;
+    
+    // Se for indicado DIRETO e a pessoa for uma AFILIADA (ou cliente), é equipe direta de verdade (ganha 5%)
+    if (memberNode.managerId === user.id && (memberNode.role === UserRole.AFFILIATE || memberNode.role === 'CUSTOMER')) {
+      return (rules?.MANAGER_BASE_PERCENTAGE * 100) || 5;
+    }
+    
+    // Se for rede INDIRETA, ganha o percentual de acordo com a função do usuário logado
+    if (user.role === UserRole.DIRETORA_EXECUTIVA) {
+      return (rules?.EXECUTIVE_DIRECTOR_PERCENTAGE * 100) || 1;
+    }
+    if (user.role === UserRole.EMBAIXADORA) {
+      return (rules?.AMBASSADOR_PERCENTAGE * 100) || 2;
+    }
+    if (user.role === UserRole.SUPERVISORA) {
+      return (rules?.SUPERVISOR_PERCENTAGE * 100) || 2.5;
+    }
+    
+    // Gestora não ganha sobre rede indireta (ou ganha 0)
+    return 0;
+  };
 
   const months = [
     'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -1495,27 +1519,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            {/* Nível de Carreira (Apenas para Gestores) */}
-            {isLeader && (
-              <div className="lg:col-span-1 bg-white p-6 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col items-center justify-center text-center space-y-3">
-                <div className="w-12 h-12 bg-amber-50 text-amber-500 rounded-2xl flex items-center justify-center shadow-inner">
-                  <Trophy size={28} />
-                </div>
-                <div>
-                  <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest mb-1 leading-none">Status de Carreira</p>
-                  <h3 className="text-2xl font-black text-[#002b5c] tracking-tighter italic uppercase leading-none">{stats.currentTier?.name}</h3>
-                </div>
-                <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                  <div className="bg-amber-500 h-full transition-all duration-1000" style={{ width: `${stats.tierProgress}%` }}></div>
-                </div>
-                {stats.nextTier && (
-                  <p className="text-[8px] font-bold text-slate-400 uppercase tracking-tight">Faltam R$ {formatCurrency(stats.nextTier.minSales - stats.teamTotalVolume)} p/ o próximo nível</p>
-                )}
-              </div>
-            )}
-
             {/* Gráfico de Vendas */}
-            <div className={`${isLeader ? 'lg:col-span-3' : 'lg:col-span-4'} bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8`}>
+            <div className="lg:col-span-4 bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">Performance Mensal</h4>
@@ -1895,38 +1900,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="space-y-8 animate-in slide-in-from-bottom-4">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-            {/* Card de Progressão de Carreira Dinâmico */}
-            <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-between">
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <Sparkles className="text-amber-500" size={18} />
-                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{filterMonth === new Date().getMonth() && filterYear === new Date().getFullYear() ? 'Carreira Atual' : months[filterMonth].slice(0, 3)}</p>
-                </div>
-                <h3 className="text-2xl font-black text-[#002b5c] tracking-tighter italic uppercase leading-none">{stats.currentTier?.name}</h3>
-                <p className="text-[9px] font-bold text-slate-400 uppercase mt-1">
-                  {stats.nextTier ? `Próximo: ${stats.nextTier.name}` : 'Nível Máximo'}
-                </p>
-              </div>
-
-              {stats.nextTier && (
-                <div className="mt-5 space-y-1.5">
-                  <div className="flex justify-between items-end">
-                    <span className="text-[8px] font-black text-slate-400 uppercase">Progresso</span>
-                    <span className="text-xs font-black text-[#002b5c] italic">{stats.tierProgress.toFixed(0)}%</span>
-                  </div>
-                  <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#002b5c] to-blue-500 transition-all duration-1000 ease-out rounded-full"
-                      style={{ width: `${stats.tierProgress}%` }}
-                    />
-                  </div>
-                  <p className="text-[8px] font-bold text-slate-400 text-right uppercase">Faltam R$ {formatCurrency(Math.max(0, stats.nextTier.minSales - stats.teamTotalVolume))}</p>
-                </div>
-              )}
-            </div>
-
             {/* Card de Meta Dinâmico */}
-            <div className="lg:col-span-2 bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-center space-y-3">
+            <div className="lg:col-span-3 bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-center space-y-3">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
                   <Target className="text-[#002b5c]" size={18} />
@@ -1963,39 +1938,80 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+            {[
+              { label: 'Total', count: team.length, icon: <Users size={16} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
+              { label: 'Dir. Executivas', count: team.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
+              { label: 'Embaixadoras', count: team.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
+              { label: 'Supervisoras', count: team.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
+              { label: 'Gestoras', count: team.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+              { label: 'Afiliadas', count: team.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
+            ].map((stat, i) => (
+              <button
+                key={i}
+                onClick={() => setTeamRoleFilter(stat.role as any)}
+                className={`p-3 rounded-[1.25rem] border transition-all text-left flex flex-row items-center gap-3 group relative overflow-hidden ${teamRoleFilter === stat.role ? 'bg-white border-[#002b5c] shadow-md ring-1 ring-blue-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+              >
+                <div className={`${stat.color} w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform`}>
+                  {stat.icon}
+                </div>
+                <div className="flex flex-col text-left overflow-hidden">
+                  <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest leading-none truncate">{stat.label}</p>
+                  <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{stat.count}</p>
+                </div>
+                {teamRoleFilter === stat.role && (
+                  <div className="absolute top-2 right-2 text-[#002b5c]">
+                    <CheckCircle size={12} />
+                  </div>
+                )}
+              </button>
+            ))}
+          </div>
+
           <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
-            <div className="p-8 border-b border-slate-50 bg-slate-50/30 flex justify-between items-center">
-              <div>
-                <h3 className="text-xl font-black text-slate-900 italic tracking-tight">Membros da Minha Rede</h3>
-                <p className="text-xs text-slate-400 font-medium">Acompanhe a performance individual dos seus afiliados em {months[filterMonth]} {filterYear} (Vendas Aprovadas).</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setShowAddAffiliateModal(true)}
-                  className="bg-[#002b5c] text-white px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
-                >
-                  <UserPlus size={16} /> Adicionar Novo Afiliado
-                </button>
-                <div className="bg-amber-50 text-amber-700 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 border border-amber-100">
-                  <Trophy size={14} className="text-amber-500" /> Nível {stats.currentTier?.name}
+              <div className="p-8 border-b border-slate-50 bg-slate-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div>
+                  <h3 className="text-xl font-black text-slate-900 italic tracking-tight">Membros da Minha Rede</h3>
+                  <p className="text-xs text-slate-400 font-medium">Acompanhe a performance de todos os níveis da sua rede.</p>
+                </div>
+                <div className="flex items-center gap-3 w-full md:w-auto">
+                  <select
+                    value={teamRoleFilter}
+                    onChange={(e) => setTeamRoleFilter(e.target.value)}
+                    className="bg-white border border-slate-200 text-slate-700 text-xs font-black uppercase rounded-xl px-4 py-2.5 outline-none focus:border-[#002b5c] transition-all shadow-sm flex-1 md:flex-none appearance-none pr-10 cursor-pointer"
+                    style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
+                  >
+                    <option value="ALL">Todas as Funções</option>
+                    <option value={UserRole.DIRETORA_EXECUTIVA}>Dir. Executivas</option>
+                    <option value={UserRole.EMBAIXADORA}>Embaixadoras</option>
+                    <option value={UserRole.SUPERVISORA}>Supervisoras</option>
+                    <option value={UserRole.MANAGER}>Gestoras</option>
+                    <option value={UserRole.AFFILIATE}>Afiliadas</option>
+                  </select>
+                  <button
+                    onClick={() => setShowAddAffiliateModal(true)}
+                    className="bg-[#002b5c] text-white px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
+                  >
+                    <UserPlus size={16} /> <span className="hidden md:inline">Adicionar Novo Afiliado</span>
+                  </button>
                 </div>
               </div>
-            </div>
             <table className="w-full text-left">
               <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                 <tr>
-                  <th className="px-8 py-5">Afiliado</th>
-                  <th className="px-8 py-5">Código</th>
-                  <th className="px-8 py-5">Ingresso</th>
-                  <th className="px-8 py-5 text-right">Volume Vendas ({months[filterMonth].slice(0, 3)})</th>
-                  <th className="px-8 py-5 text-right">Sua Comissão (Gerada)</th>
+                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Afiliado</th>
+                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Código</th>
+                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Função (Comissão)</th>
+                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Cadastro</th>
+                  <th className="px-8 py-5 text-right text-xs font-black text-slate-400 uppercase tracking-widest">Volume Vendas ({months[filterMonth].slice(0, 3)})</th>
+                  <th className="px-8 py-5 text-right text-xs font-black text-slate-400 uppercase tracking-widest">Sua Comissão (Gerada)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {team.length === 0 ? (
-                  <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhum afiliado vinculado à sua rede.</td></tr>
+                {team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).length === 0 ? (
+                  <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhum membro encontrado.</td></tr>
                 ) : (
-                  team.map(member => {
+                  team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).map(member => {
                     const memberVolume = getMemberVolume(member.id);
                     const managerCommission = commissions
                       .filter(c => c.type === 'INDIRECT' && c.userId === user.id)
@@ -2022,6 +2038,19 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         <td className="px-8 py-5">
                           <div className="bg-slate-100 px-3 py-1 rounded-lg w-fit text-[10px] font-mono font-black text-slate-600 uppercase tracking-widest">#{member.affiliateCode}</div>
                         </td>
+                        <td className="px-8 py-5">
+                          <div className="flex flex-col">
+                            <span className="text-xs font-black text-slate-700 uppercase">
+                              {member.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretora Exec.' :
+                               member.role === UserRole.EMBAIXADORA ? 'Embaixadora' :
+                               member.role === UserRole.SUPERVISORA ? 'Supervisora' :
+                               member.role === UserRole.MANAGER ? 'Gestora' : 'Afiliada'}
+                            </span>
+                            <span className="text-[10px] font-bold text-slate-400">
+                              {getUserEarnedPercentage(member.id)}%
+                            </span>
+                          </div>
+                        </td>
                         <td className="px-8 py-5 text-xs font-bold text-slate-500">{new Date(member.joinedAt).toLocaleDateString('pt-BR')}</td>
                         <td className="px-8 py-5 text-right">
                           <p className="text-base font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(memberVolume)}</p>
@@ -2043,6 +2072,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   })
                 )}
               </tbody>
+              <tfoot className="bg-slate-50/50 border-t border-slate-200">
+                <tr>
+                  <td colSpan={4} className="px-8 py-5 text-right text-xs font-black text-slate-500 uppercase tracking-widest">Totais (Filtrados):</td>
+                  <td className="px-8 py-5 text-right">
+                    <p className="text-lg font-black text-slate-900 tracking-tighter italic">
+                      R$ {formatCurrency(team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).reduce((acc, m) => acc + getMemberVolume(m.id), 0))}
+                    </p>
+                  </td>
+                  <td className="px-8 py-5 text-right">
+                    <p className="text-lg font-black text-indigo-600 tracking-tighter italic">
+                      R$ {formatCurrency(team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).reduce((acc, m) => acc + commissions.filter(c => c.type === 'INDIRECT' && c.userId === user.id).filter(c => { const order = orders.find(o => o.id === c.orderId); const orderDate = order ? new Date(order.createdAt) : null; return order?.affiliateId === m.id && orderDate?.getMonth() === filterMonth && orderDate?.getFullYear() === filterYear; }).reduce((sum, c) => sum + c.amount, 0), 0))}
+                    </p>
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>
