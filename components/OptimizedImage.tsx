@@ -22,7 +22,9 @@ function buildOptimizedSrc(src: string, width?: number, quality = 80): string {
 
   // Supabase Storage: usa a API de transformação nativa
   if (src.includes(SUPABASE_STORAGE_URL)) {
-    const url = new URL(src);
+    // Altera a rota de "object/public" para "render/image/public"
+    const renderSrc = src.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/');
+    const url = new URL(renderSrc);
     // Remove parâmetros de transformação antigos
     url.searchParams.delete('width');
     url.searchParams.delete('quality');
