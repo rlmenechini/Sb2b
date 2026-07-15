@@ -908,15 +908,15 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                       {/* Left Side: Items and Tracking */}
                       <div className="lg:col-span-8 space-y-6">
                         {/* Compact Items List */}
-                        <div className="flex flex-wrap gap-2">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           {order.items.map((item, idx) => {
                             const p = products.find(prod => prod.id === item.productId);
                             return (
-                              <div key={idx} className="flex items-center gap-3 bg-slate-50/50 pr-4 rounded-2xl border border-slate-100/50 group/item hover:bg-white hover:shadow-sm transition-all">
-                                <img src={p?.images[0]} className="w-10 h-10 bg-white rounded-xl object-contain p-1 border border-slate-100" />
-                                <div className="min-w-0">
-                                  <p className="text-[10px] font-black text-slate-800 truncate mb-0.5">{p?.name}</p>
-                                  <p className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">
+                              <div key={idx} className="flex items-center gap-4 bg-slate-50/50 p-3 pr-4 rounded-2xl border border-slate-100/50 group/item hover:bg-white hover:shadow-sm transition-all w-full">
+                                <img src={p?.images[0]} className="w-14 h-14 bg-white rounded-xl object-contain p-2 border border-slate-100 shrink-0" />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[11px] font-black text-slate-800 line-clamp-2 leading-tight mb-1">{p?.name}</p>
+                                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
                                     {item.quantity}x {item.selectedSize || 'Standard'}
                                   </p>
                                 </div>
@@ -926,7 +926,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                         </div>
 
                         {/* Integrated Tracking */}
-                        {(order.trackingCode || order.labelId) && (
+                        {(order.trackingCode || order.labelId) ? (
                           <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 space-y-4">
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2 text-[#002b5c]">
@@ -1066,6 +1066,16 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                               </div>
                             )}
                           </div>
+                        ) : (
+                          <div className="bg-slate-50/50 p-8 rounded-2xl border border-slate-100/80 border-dashed flex flex-col items-center justify-center gap-3 text-center">
+                            <div className="w-10 h-10 rounded-full bg-slate-200/50 flex items-center justify-center text-slate-400">
+                              <Package size={18} />
+                            </div>
+                            <div>
+                              <p className="text-[11px] font-black uppercase tracking-widest text-slate-500 mb-1">Preparando Envio</p>
+                              <p className="text-[10px] text-slate-400 max-w-[200px]">As informações de rastreio aparecerão aqui assim que o pedido for faturado e despachado.</p>
+                            </div>
+                          </div>
                         )}
 
                         {order.invoiceUrl && (
@@ -1087,29 +1097,20 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                       {/* Right Side: Details and Recap */}
                       <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-50 pt-6 lg:pt-0 lg:pl-8 flex flex-col justify-between">
                         <div className="space-y-4">
-                          {/* Dados do Comprador e Endereço (Estilo Admin) */}
-                          <div className="bg-white border border-slate-200 p-6 rounded-[2rem] shadow-sm mb-4">
-                            <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-4 mb-4 flex items-center gap-2"><UserIcon size={14} /> Seus Dados</p>
-                            <div className="space-y-4">
-                              <div><p className="text-[9px] font-black text-slate-400 uppercase">Nome Completo</p><p className="font-black text-slate-900 tracking-tight italic uppercase">{user?.name || 'Visitante'}</p></div>
-                              <div><p className="text-[9px] font-black text-slate-400 uppercase">E-mail</p><p className="font-bold text-slate-700">{user?.email || '---'}</p></div>
-                              <div><p className="text-[9px] font-black text-slate-400 uppercase">Telefone</p><p className="font-bold text-slate-700">{user?.phone || '---'}</p></div>
-
-                              {order.shippingAddress && (
-                                <div className="pt-4 mt-4 border-t border-slate-100">
-                                  <div className="flex items-center justify-between mb-2">
-                                    <p className="text-[9px] font-black text-indigo-500 uppercase flex items-center gap-2"><MapPin size={10} /> Endereço de Entrega</p>
-                                  </div>
-                                  <div className="text-xs font-bold text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                                    <p>{order.shippingAddress.street}, {order.shippingAddress.number}{order.shippingAddress.complement ? ` - ${order.shippingAddress.complement}` : ''}</p>
-                                    <p>{order.shippingAddress.neighborhood}</p>
-                                    <p>{order.shippingAddress.city} - {order.shippingAddress.state}</p>
-                                    <p className="text-slate-400 mt-1 font-mono">CEP: {order.shippingAddress.zipCode}</p>
-                                  </div>
-                                </div>
-                              )}
+                          {/* Dados de Endereço (Removido Seus Dados pois já é o perfil do cliente) */}
+                          {order.shippingAddress && (
+                            <div className="bg-white border border-slate-200 p-6 rounded-[2rem] shadow-sm mb-4">
+                              <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-50">
+                                <p className="text-[10px] font-black text-indigo-500 uppercase tracking-widest flex items-center gap-2"><MapPin size={14} /> Endereço de Entrega</p>
+                              </div>
+                              <div className="text-xs font-bold text-slate-600 leading-relaxed bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                                <p>{order.shippingAddress.street}, {order.shippingAddress.number}{order.shippingAddress.complement ? ` - ${order.shippingAddress.complement}` : ''}</p>
+                                <p>{order.shippingAddress.neighborhood}</p>
+                                <p>{order.shippingAddress.city} - {order.shippingAddress.state}</p>
+                                <p className="text-slate-400 mt-1 font-mono tracking-wider">CEP: {order.shippingAddress.zipCode}</p>
+                              </div>
                             </div>
-                          </div>
+                          )}
 
                           <div className="bg-slate-50/80 p-4 rounded-2xl flex justify-between items-center">
                             <div className="space-y-1">

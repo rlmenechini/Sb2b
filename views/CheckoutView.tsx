@@ -343,23 +343,6 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
   }, [selectedItems.length, pixData]);
 
-  const applyGuarulhosRule = (opts: any[], zip: string) => {
-    if (zip.startsWith('07')) {
-      const guarulhosOpt = {
-        id: 'sf_combinar',
-        company: 'Onbio',
-        name: 'Combinar com Vendedor',
-        price: 0,
-        days: 1,
-        type: 'ECONOMICO',
-        serviceName: 'Combinar com Vendedor',
-        serviceId: 99999
-      };
-      return [guarulhosOpt, ...opts];
-    }
-    return opts;
-  };
-
   // Fetch available installments from Mercado Pago
   useEffect(() => {
     const fetchInstallments = async () => {
@@ -516,6 +499,26 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     setAppliedCoupon(coupon);
     setErrorMessage(null);
     setSuccessMessage(`Cupom ${coupon.code} aplicado com sucesso!`);
+
+    if (coupon.isFreeShipping) {
+      const freeOpts = [{
+        id: 'free_shipping',
+        company: 'Onbio',
+        name: 'Frete Grátis / Retirada',
+        price: 0,
+        days: 0,
+        type: 'ECONOMICO',
+        serviceName: 'Isento',
+        serviceId: 0
+      }];
+      setShippingOptions(freeOpts);
+      setSelectedShipping(freeOpts[0]);
+      setIsSearching(false);
+      setShippingError(null);
+    } else if (shippingOptions.length > 0 && shippingOptions[0].id === 'free_shipping') {
+      setShippingOptions([]);
+      setSelectedShipping(null);
+    }
   };
 
 
@@ -532,6 +535,24 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     setIsSearching(true);
     setShippingOptions([]);
     setSelectedShipping(null);
+
+    if (appliedCoupon?.isFreeShipping) {
+      const freeOpts = [{
+        id: 'free_shipping',
+        company: 'Onbio',
+        name: 'Frete Grátis / Retirada',
+        price: 0,
+        days: 0,
+        type: 'ECONOMICO',
+        serviceName: 'Isento',
+        serviceId: 0
+      }];
+      setShippingOptions(freeOpts);
+      setSelectedShipping(freeOpts[0]);
+      setIsSearching(false);
+      setShippingError(null);
+      return;
+    }
 
     try {
       // Simulação da chamada Super Frete
@@ -630,9 +651,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 .sort((a, b) => a.price - b.price);
 
               if (filteredOptions2.length > 0) {
-                const finalOpts = applyGuarulhosRule(filteredOptions2, cleanZip);
-                setShippingOptions(finalOpts);
-                setSelectedShipping(finalOpts[0]);
+                setShippingOptions(filteredOptions2);
+                setSelectedShipping(filteredOptions2[0]);
                 setIsSearching(false);
                 return;
               }
@@ -674,9 +694,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           return;
         }
 
-        const finalSimOpts = applyGuarulhosRule(options, cleanZip);
-        setShippingOptions(finalSimOpts);
-        setSelectedShipping(finalSimOpts[0]);
+        setShippingOptions(options);
+        setSelectedShipping(options[0]);
         setIsSearching(false);
         return;
       }
@@ -761,9 +780,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         throw new Error('Cálculo de frete retornou valores zerados. Tente novamente mais tarde.');
       }
 
-      const finalOpts = applyGuarulhosRule(filteredOptions, cleanZip);
-      setShippingOptions(finalOpts);
-      setSelectedShipping(finalOpts[0]);
+      setShippingOptions(filteredOptions);
+      setSelectedShipping(filteredOptions[0]);
       setIsSearching(false);
 
     } catch (error) {
@@ -1222,10 +1240,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           }
         } catch (err: any) {
           console.error('[MP PIX] Major process error:', err);
-          setErrorMessage(err.message || 'Erro ao gerar Pix.');
+          setErrorMessage((err.message || 'Erro ao gerar Pix.') + ' Redirecionando para seus pedidos...');
           setShowValidationAlert(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
           sessionStorage.removeItem(`onbio_pay_lock_global`);
+          
+          if (onCheckoutSuccess) {
+            setTimeout(() => {
+              onCheckoutSuccess(true, 'orders');
+            }, 4000);
+          }
+          
           releaseLock();
         }
       }).catch(err => {

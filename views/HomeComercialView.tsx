@@ -147,8 +147,7 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
       { id: "1", icon: "Shield", title: "Bactericida", description: "Elimina 99,9% das bactérias" },
       { id: "2", icon: "Leaf", title: "Biodegradável", description: "Fórmula que cuida do meio ambiente" },
       { id: "3", icon: "Zap", title: "Concentrado", description: "Alto rendimento e mais economia" },
-      { id: "4", icon: "CheckSquare", title: "Registro Anvisa", description: "Segurança e qualidade comprovadas" },
-      { id: "5", icon: "Droplet", title: "Rende até 200 litros", description: "Mais limpeza por muito mais tempo" }
+      { id: "4", icon: "CheckSquare", title: "Registro Anvisa", description: "Segurança e qualidade comprovadas" }
     ]
   },
   affiliate: {
@@ -325,22 +324,9 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
           activeBanners.map((banner, index) => (
             <div
               key={banner.id}
-              className={`transition-opacity duration-1000 ease-in-out cursor-pointer ${
+              className={`transition-opacity duration-1000 ease-in-out ${
                 index === currentBanner ? 'relative z-10 opacity-100' : 'absolute inset-0 z-0 opacity-0 pointer-events-none'
               }`}
-              onClick={() => {
-                if (banner.buttonLink) {
-                  if (banner.buttonLink.startsWith('#')) {
-                    const el = document.getElementById(banner.buttonLink.substring(1));
-                    if (el) el.scrollIntoView({ behavior: 'smooth' });
-                    else onNavigate('store');
-                  } else if (banner.buttonLink === '#pre-cadastro') {
-                    onNavigate('pre-cadastro');
-                  } else {
-                    window.location.href = banner.buttonLink;
-                  }
-                }
-              }}
             >
               {banner.imageUrlMobile ? (
                 <>
@@ -466,7 +452,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       <section className="bg-slate-50 py-6 border-y border-slate-100 w-full">
         <div className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 space-y-4 sm:space-y-6">
           <div className="text-center space-y-1">
-            <h2 className="text-base sm:text-xl md:text-2xl font-bold text-slate-800 tracking-tight">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#2E1A47] tracking-tight leading-tight">
               Escolha o que sua casa precisa.
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 font-medium">Clique em uma categoria e descubra todos os produtos da linha.</p>
@@ -523,8 +509,8 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
           <section className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 py-6 md:py-10">
             <div className="space-y-5 sm:space-y-8">
               <div className="text-center space-y-1.5">
-                <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-indigo-600">{config.videoSection.title}</span>
-                <h2 className="text-lg sm:text-3xl md:text-5xl font-bold text-slate-900 leading-tight uppercase tracking-tight">
+                <span className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[#8F47EB] block">{config.videoSection.title}</span>
+                <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#2E1A47] tracking-tight leading-tight">
                   {config.videoSection.headline}
                 </h2>
                 <p className="text-slate-500 text-xs sm:text-base font-medium leading-relaxed max-w-lg mx-auto">
@@ -600,8 +586,8 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       <section id="onde-usar" className="bg-[#FAF9FC] py-10 border-y border-slate-100">
         <div className="max-w-[92%] mx-auto px-6 space-y-10">
           <div className="text-center max-w-xl mx-auto space-y-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#8F47EB]">{config.environments.title}</span>
-            <h2 className="text-base sm:text-xl md:text-2xl font-bold text-[#2E1A47] tracking-tight">{config.environments.headline}</h2>
+            <span className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[#8F47EB] block">{config.environments.title}</span>
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#2E1A47] tracking-tight leading-tight">{config.environments.headline}</h2>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-6 gap-6 justify-center">
@@ -633,8 +619,8 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Esquerda: Titulo e Chamada */}
           <div className="lg:col-span-5 space-y-4 text-left">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#8F47EB] block">{config.benefits.title}</span>
-            <h2 className="text-lg sm:text-2xl md:text-3xl font-bold text-[#2E1A47] leading-tight tracking-tight">
+            <span className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[#8F47EB] block">{config.benefits.title}</span>
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#2E1A47] tracking-tight leading-tight">
               {config.benefits.headline}
             </h2>
           </div>
@@ -665,8 +651,8 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
         <section className="bg-[#FAF9FC] py-10 border-y border-slate-100">
           <div className="max-w-[92%] mx-auto px-6 space-y-10">
             <div className="text-center max-w-xl mx-auto space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-widest text-[#8F47EB] block">Quem usa, recomenda</span>
-              <h2 className="text-xl md:text-2xl font-bold text-[#2E1A47] tracking-tight">Histórias reais de quem já transformou a rotina.</h2>
+              <span className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[#8F47EB] block">Quem usa, recomenda</span>
+              <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#2E1A47] tracking-tight leading-tight">Histórias reais de quem já transformou a rotina.</h2>
             </div>
 
             <div className="flex items-center gap-4">
@@ -738,7 +724,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
           {/* Centro: Informações (Título, descrição e botão) */}
           <div className="flex-1 px-6 md:px-8 py-8 flex flex-col justify-center text-left space-y-4 relative z-10 lg:w-5/12">
             <div className="space-y-2">
-              <h2 className="text-xl md:text-2xl font-bold text-white leading-tight">
+              <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-white tracking-tight leading-tight">
                 {config.affiliate.title}
               </h2>
               <p className="text-purple-100/80 text-xs font-normal max-w-md leading-relaxed">

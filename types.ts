@@ -269,6 +269,7 @@ export interface Coupon {
   minOrderValue?: number;
   expiryDate?: string;
   usageCount: number;
+  isFreeShipping?: boolean;
 }
 
 export interface CommissionTier {

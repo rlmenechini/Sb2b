@@ -176,7 +176,15 @@ const App: React.FC = () => {
           }
           if (data && data.config) {
             console.log('[HomeComercial] Configuração ativa carregada com sucesso do banco.');
-            setHomeComercialConfig(data.config);
+            
+            const cleanConfig = (cfg: any) => {
+              if (cfg?.benefits?.items) {
+                cfg.benefits.items = cfg.benefits.items.filter((item: any) => item.id !== "5" && item.title !== "Rende até 200 litros");
+              }
+              return cfg;
+            };
+
+            setHomeComercialConfig(cleanConfig(data.config));
           }
         } catch (err) {
           console.warn('[HomeComercial] Não foi possível obter configuração do banco:', err);
@@ -439,7 +447,7 @@ const App: React.FC = () => {
   const [blingQueue, setBlingQueue] = useState<BlingOrderQueue[]>([]);
 
   const [selectedStoreCategory, setSelectedStoreCategory] = useState<string | null>(null);
-  const [redirectAfterLogin, setRedirectAfterLogin] = useState<'checkout' | null>(null);
+  const [redirectAfterLogin, setRedirectAfterLogin] = useState<string | null>(null);
   const [forcePasswordReset, setForcePasswordReset] = useState(false);
 
   // Helper para limpar cache de dados (Produtos/Categorias)
@@ -596,7 +604,7 @@ const App: React.FC = () => {
     runFetch('coupons', supabase.from('coupons').select('*').limit(1000), (data) => {
       setCoupons(data.map((c: any) => ({
         id: c.id, code: c.code, type: c.type, value: parseFloat(c.value),
-        usageCount: c.usage_count, expiryDate: c.expiry_date
+        usageCount: c.usage_count, expiryDate: c.expiry_date, isFreeShipping: c.is_free_shipping || false
       })));
     });
 
@@ -1043,7 +1051,7 @@ const App: React.FC = () => {
         Object.keys(sessionStorage).forEach(key => {
           if (key.startsWith('cart_loaded_')) sessionStorage.removeItem(key);
         });
-        setView('store');
+        setView('home-comercial');
       }
     });
 
@@ -2973,7 +2981,11 @@ const App: React.FC = () => {
 
 
   const handleNavbarLogin = (role: UserRole) => {
-    setRedirectAfterLogin(null);
+    if (view === 'store' || view === 'product-detail' || view === 'checkout') {
+      setRedirectAfterLogin(view);
+    } else {
+      setRedirectAfterLogin(null);
+    }
     setView('login');
   };
 
@@ -3171,7 +3183,8 @@ const App: React.FC = () => {
         value: c.value,
         min_order_value: c.minOrderValue,
         usage_count: c.usageCount,
-        expiry_date: c.expiryDate
+        expiry_date: c.expiryDate,
+        is_free_shipping: c.isFreeShipping || false
       }));
 
       const { error } = await supabase.from('coupons').upsert(payload);
@@ -3795,7 +3808,7 @@ const App: React.FC = () => {
       if (key.startsWith('cart_loaded_')) sessionStorage.removeItem(key);
     });
     hasLoadedDeferredRef.current = false;
-    setView('store');
+    setView('home-comercial');
     window.scrollTo(0, 0);
   };
 

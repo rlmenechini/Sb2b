@@ -210,11 +210,18 @@ const AdminView: React.FC<AdminViewProps> = ({
       if (error) throw error;
       setHomeVersions(data || []);
 
+      const cleanConfig = (cfg: any) => {
+        if (cfg?.benefits?.items) {
+          cfg.benefits.items = cfg.benefits.items.filter((item: any) => item.id !== "5" && item.title !== "Rende até 200 litros");
+        }
+        return cfg;
+      };
+
       const active = data?.find((v: any) => v.is_active);
       if (active) {
-        setHomeConfig(active.config);
+        setHomeConfig(cleanConfig(active.config));
       } else if (data && data.length > 0) {
-        setHomeConfig(data[0].config);
+        setHomeConfig(cleanConfig(data[0].config));
       } else {
         setHomeConfig(JSON.parse(JSON.stringify(DEFAULT_HOME_COMERCIAL_CONFIG)));
       }
@@ -418,7 +425,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [couponSearchTerm, setCouponSearchTerm] = useState('');
   const [couponsPage, setCouponsPage] = useState(1);
   const [couponForm, setCouponForm] = useState({
-    code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: '', minOrderValue: '', expiryDate: ''
+    code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: '', minOrderValue: '', expiryDate: '', isFreeShipping: false
   });
 
   // Estados para Depoimentos
@@ -1703,7 +1710,8 @@ const AdminView: React.FC<AdminViewProps> = ({
       value: couponForm.type === 'PERCENT' ? parseFloat(couponForm.value) / 100 : parseFloat(couponForm.value),
       minOrderValue: parseFloat(couponForm.minOrderValue) || 0,
       usageCount: editingCoupon ? editingCoupon.usageCount : 0,
-      expiryDate: couponForm.expiryDate || undefined
+      expiryDate: couponForm.expiryDate || undefined,
+      isFreeShipping: couponForm.isFreeShipping
     };
 
     if (editingCoupon) {
@@ -1712,7 +1720,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       onUpdateCoupons([...coupons, data]);
     }
 
-    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '', expiryDate: '' });
+    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '', expiryDate: '', isFreeShipping: false });
     setShowCouponForm(false);
     setEditingCoupon(null);
   };
@@ -5003,6 +5011,21 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <p className="text-[10px] text-slate-400 font-bold ml-1 mt-1">O cupom será desativado após esta data.</p>
                       </div>
 
+                      <div className="space-y-1">
+                        <label className="flex items-center gap-3 p-4 bg-slate-50 border border-slate-100 rounded-xl cursor-pointer hover:border-[#002b5c] transition-all">
+                          <input
+                            type="checkbox"
+                            checked={couponForm.isFreeShipping}
+                            onChange={e => setCouponForm({ ...couponForm, isFreeShipping: e.target.checked })}
+                            className="w-5 h-5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                          />
+                          <div className="flex flex-col">
+                            <span className="text-sm font-bold text-slate-800 uppercase tracking-wide">Frete Grátis e Sem Etiqueta (Retirada)</span>
+                            <span className="text-xs text-slate-500 font-medium">Não vai gerar etiqueta no SuperFrete e zera o valor do envio.</span>
+                          </div>
+                        </label>
+                      </div>
+
                       <div className="pt-4 flex gap-4">
                         <button
                           type="button"
@@ -5078,7 +5101,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         type: c.type,
                                         value: c.type === 'PERCENT' ? (c.value * 100).toString() : c.value.toString(),
                                         minOrderValue: c.minOrderValue?.toString() || '',
-                                        expiryDate: c.expiryDate || ''
+                                        expiryDate: c.expiryDate || '',
+                                        isFreeShipping: c.isFreeShipping || false
                                       });
                                       setShowCouponForm(true);
                                     }}
