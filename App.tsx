@@ -475,8 +475,8 @@ const App: React.FC = () => {
   const [customization, setCustomization] = useState<SiteCustomization>({
     logo: 'https://storage.googleapis.com/a1aa/image/onbio_logo_placeholder.png',
     banners: [
-      'https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=2000',
-      'https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&q=80&w=2000'
+      '',
+      ''
     ],
     primaryColor: '#002b5c',
     secondaryColor: '#004a99'

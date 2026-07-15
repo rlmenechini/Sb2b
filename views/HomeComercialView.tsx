@@ -79,7 +79,7 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
         title: "Você merece uma casa limpa.",
         subtitle: "E uma vida mais leve.",
         description: "Do chão ao teto, limpeza eficiente para todos os ambientes da sua casa.",
-        imageUrl: "https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=2000",
+        imageUrl: "",
         imageUrlMobile: "",
         buttonText: "COMPRAR AGORA",
         buttonLink: "#produtos",
@@ -98,7 +98,7 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
     title: "O QUE É ONBIO",
     headline: "Menos tempo limpando. Mais tempo vivendo.",
     description: "Um único produto para cuidar da casa inteira com praticidade, eficiência e um cheirinho que acolhe.",
-    imageUrl: "https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&q=80&w=1200",
+    imageUrl: "",
     imageUrlMobile: "",
     linkText: "CONHEÇA MAIS SOBRE NÓS",
     linkUrl: "#sobre-nos",
@@ -109,9 +109,9 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
     ]
   },
   lines: [
-    { id: "1", name: "Limpeza", description: "Um único produto, infinitas possibilidades.", imageUrl: "https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=600", buttonLink: "#produtos", order: 1 },
-    { id: "2", name: "Aromas", description: "Fragrâncias que transformam ambientes e despertam sensações.", imageUrl: "https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&q=80&w=600", buttonLink: "#aromas", order: 2 },
-    { id: "3", name: "Itens para Casa", description: "Acessórios que facilitam sua rotina de limpeza e organização.", imageUrl: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&q=80&w=600", buttonLink: "#itens-casa", order: 3 }
+    { id: "1", name: "Limpeza", description: "Um único produto, infinitas possibilidades.", imageUrl: "", buttonLink: "#produtos", order: 1 },
+    { id: "2", name: "Aromas", description: "Fragrâncias que transformam ambientes e despertam sensações.", imageUrl: "", buttonLink: "#aromas", order: 2 },
+    { id: "3", name: "Itens para Casa", description: "Acessórios que facilitam sua rotina de limpeza e organização.", imageUrl: "", buttonLink: "#itens-casa", order: 3 }
   ],
   videoSection: {
     title: "ONBIO EM AÇÃO",
@@ -120,7 +120,7 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
     buttonText: "ASSISTA AGORA",
     youtubeUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
     mp4Url: "",
-    thumbnailUrl: "https://images.unsplash.com/photo-1584824486509-112e4181ff6b?auto=format&fit=crop&q=80&w=1200",
+    thumbnailUrl: "",
     tabs: [
       { name: "Banheiro", videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ" },
       { name: "Roupas", videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ" },
@@ -132,12 +132,12 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
     title: "ONDE USAR",
     headline: "Onbio é perfeito para todos os ambientes.",
     items: [
-      { id: "1", name: "Casa inteira", imageUrl: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&q=80&w=200", description: "" },
-      { id: "2", name: "Banheiro", imageUrl: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&q=80&w=200", description: "" },
-      { id: "3", name: "Cozinha", imageUrl: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=200", description: "" },
-      { id: "4", name: "Roupas", imageUrl: "https://images.unsplash.com/photo-1545173159-bb19fc6502f8?auto=format&fit=crop&q=80&w=200", description: "" },
-      { id: "5", name: "Carro", imageUrl: "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&q=80&w=200", description: "" },
-      { id: "6", name: "Quintal", imageUrl: "https://images.unsplash.com/photo-1558904541-efa8c3a30fc9?auto=format&fit=crop&q=80&w=200", description: "" }
+      { id: "1", name: "Casa inteira", imageUrl: "", description: "" },
+      { id: "2", name: "Banheiro", imageUrl: "", description: "" },
+      { id: "3", name: "Cozinha", imageUrl: "", description: "" },
+      { id: "4", name: "Roupas", imageUrl: "", description: "" },
+      { id: "5", name: "Carro", imageUrl: "", description: "" },
+      { id: "6", name: "Quintal", imageUrl: "", description: "" }
     ]
   },
   benefits: {
@@ -153,7 +153,7 @@ export const DEFAULT_HOME_COMERCIAL_CONFIG: HomeComercialConfig = {
   affiliate: {
     title: "Seja um afiliado Onbio",
     subtitle: "Indique, venda e ganhe dinheiro com produtos que todo mundo ama e usa todos os dias.",
-    imageUrl: "https://images.unsplash.com/photo-1552581230-c01bc0d4842d?auto=format&fit=crop&q=80&w=600",
+    imageUrl: "",
     buttonText: "QUERO SER AFILIADO",
     buttonLink: "#pre-cadastro",
     benefits: [
@@ -215,7 +215,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       content: "Onbio facilitou minha vida! Limpa tudo, perfuma e ainda me sobra tempo pra minha família.",
       rating: 5,
       role: "São Paulo - SP",
-      avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=150",
+      avatar: "",
       status: "APPROVED"
     },
     {
@@ -224,7 +224,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       content: "O cheirinho de lavanda é o meu favorito! A casa fica sempre limpa e acolhedora.",
       rating: 5,
       role: "Curitiba - PR",
-      avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150",
+      avatar: "",
       status: "APPROVED"
     },
     {
@@ -233,7 +233,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       content: "Rende muito e realmente limpa de verdade. Uso em todos os ambientes!",
       rating: 5,
       role: "Belo Horizonte - MG",
-      avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150",
+      avatar: "",
       status: "APPROVED"
     }
   ];
@@ -675,7 +675,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   >
                     <div className="flex items-center gap-4">
                       <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-100 bg-slate-50">
-                        <img src={testimonial.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150"} alt={testimonial.name} className="w-full h-full object-cover" />
+                        <img src={testimonial.avatar || ""} alt={testimonial.name} className="w-full h-full object-cover" />
                       </div>
                       <div>
                         <h4 className="text-sm font-bold text-[#2E1A47]">{testimonial.name}</h4>

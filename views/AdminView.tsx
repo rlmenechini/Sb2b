@@ -6637,7 +6637,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 title: 'Título Novo Banner',
                                 subtitle: 'Subtítulo do Banner',
                                 description: 'Breve descrição de demonstração do novo banner comercial.',
-                                imageUrl: 'https://images.unsplash.com/photo-1581578731522-7b6349a276fc?auto=format&fit=crop&q=80&w=1600',
+                                imageUrl: '',
                                 buttonText: 'COMPRAR AGORA',
                                 buttonLink: '#produtos',
                                 isActive: true
@@ -6918,7 +6918,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 id: String(Date.now()),
                                 name: 'Nova Linha',
                                 description: 'Breve descrição sobre o que esta linha de produtos Onbio representa.',
-                                imageUrl: 'https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&q=80&w=600',
+                                imageUrl: '',
                                 buttonLink: '#produtos',
                                 order: newLines.length + 1
                               });
@@ -7248,7 +7248,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               newItems.push({
                                 id: String(Date.now()),
                                 name: 'Novo Ambiente',
-                                imageUrl: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&q=80&w=200',
+                                imageUrl: '',
                                 description: ''
                               });
                               setHomeConfig({

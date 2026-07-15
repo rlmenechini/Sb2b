@@ -293,7 +293,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                     />
                     <img
                       key={cat.bannerUrl || 'default'}
-                      src={cat.bannerUrl || 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=2000'}
+                      src={cat.bannerUrl || ''}
                       alt="Banner Desktop"
                       className="w-full h-auto hidden sm:block transition-opacity duration-700 ease-in-out"
                     />
@@ -312,7 +312,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               }
             }
             
-            const defaultBanner = banners[0] || "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&q=80&w=2000";
+            const defaultBanner = banners[0] || "";
             return (
               <img
                 src={defaultBanner}
