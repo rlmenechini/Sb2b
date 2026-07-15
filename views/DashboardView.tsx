@@ -56,6 +56,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   products = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
 }) => {
   const isLeader = [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(user.role as UserRole);
+  
+  // Helper para verificar se um afiliado está na rede (downline) de um membro específico
+  const isDownlineOf = (affiliateId: string | undefined, memberId: string): boolean => {
+    if (!affiliateId) return false;
+    if (affiliateId === memberId) return true;
+    const affiliate = allUsers.find(u => u.id === affiliateId);
+    if (!affiliate || !affiliate.managerId) return false;
+    return isDownlineOf(affiliate.managerId, memberId);
+  };
+
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals' | 'invites'>('overview');
   const [invitationLinks, setInvitationLinks] = useState<any[]>([]);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
@@ -481,12 +491,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       .reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
 
     // Volume da equipe (vendas dos afiliados vinculados) - APENAS APROVADOS E MÊS ATUAL
-    const teamMemberIds = new Set(team.map(m => m.id));
     const teamTotalVolume = orders
       .filter(o => {
         const orderDate = new Date(o.createdAt);
-        return o.affiliateId &&
-          teamMemberIds.has(o.affiliateId) &&
+        return isDownlineOf(o.affiliateId, user.id) && o.affiliateId !== user.id &&
           VALID_SALE_STATUSES.includes(o.status as any) &&
           orderDate.getMonth() === currentMonth &&
           orderDate.getFullYear() === currentYear;
@@ -520,7 +528,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     });
 
     orders
-      .filter(o => VALID_SALE_STATUSES.includes(o.status as any) && (o.affiliateId === user.id || (o.affiliateId && teamMemberIds.has(o.affiliateId))))
+      .filter(o => VALID_SALE_STATUSES.includes(o.status as any) && isDownlineOf(o.affiliateId, user.id))
       .forEach(o => {
         const orderDate = new Date(o.createdAt);
         const m = orderDate.getMonth();
@@ -543,7 +551,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         const orderDate = new Date(o.createdAt);
         return VALID_SALE_STATUSES.includes(o.status as any) &&
                o.affiliateId &&
-               teamMemberIds.has(o.affiliateId) &&
+               o.affiliateId !== user.id &&
+               isDownlineOf(o.affiliateId, user.id) &&
                orderDate.getMonth() === currentMonth &&
                orderDate.getFullYear() === currentYear;
       })
@@ -785,6 +794,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             (salesYearFilter === -1 || commDate.getFullYear() === salesYearFilter);
 
         return matchesClient && matchesStatus && matchesDate;
+      })
+      .sort((a, b) => {
+        if (!a.order || !b.order) return 0;
+        return new Date(b.order.createdAt).getTime() - new Date(a.order.createdAt).getTime();
       });
   }, [commissions, orders, allUsers, searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter, user.id]);
 
@@ -1034,7 +1047,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     return orders
       .filter(o => {
         const orderDate = new Date(o.createdAt);
-        return o.affiliateId === memberId &&
+        return isDownlineOf(o.affiliateId, memberId) &&
           VALID_SALE_STATUSES.includes(o.status as any) &&
           orderDate.getMonth() === filterMonth &&
           orderDate.getFullYear() === filterYear;
@@ -2018,7 +2031,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       .filter(c => {
                         const order = orders.find(o => o.id === c.orderId);
                         const orderDate = order ? new Date(order.createdAt) : null;
-                        return order?.affiliateId === member.id &&
+                        return isDownlineOf(order?.affiliateId, member.id) &&
                                orderDate?.getMonth() === filterMonth &&
                                orderDate?.getFullYear() === filterYear;
                       })

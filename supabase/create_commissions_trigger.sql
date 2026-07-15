@@ -66,6 +66,7 @@ DECLARE
     v_supervisor_paid boolean := false;
     v_ambassador_paid boolean := false;
     v_director_paid boolean := false;
+    v_paid_users text[] := ARRAY[]::text[];
 BEGIN
     SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
     IF NOT FOUND THEN RETURN false; END IF;
@@ -94,6 +95,12 @@ BEGIN
         FROM public.users WHERE id = v_current_user_id;
         
         IF NOT FOUND THEN EXIT; END IF;
+        
+        IF v_current_user_id = ANY(v_paid_users) THEN
+            -- Evita pagar a mesma pessoa duas vezes na mesma venda (caso de loop ou self-reference)
+            EXIT;
+        END IF;
+        v_paid_users := array_append(v_paid_users, v_current_user_id);
 
         IF v_is_first_node THEN
             INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
@@ -108,13 +115,15 @@ BEGIN
         ELSE
             v_team_rate := 0;
             
+            -- O PRIMEIRO líder acima do afiliado (Gestor Direto) sempre ganha a cota de 5%, independente de ser Supervisora, etc.
             IF NOT v_manager_paid THEN
                 v_team_rate := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.05);
                 v_manager_paid := true;
-            ELSIF NOT v_supervisor_paid AND v_current_role IN ('SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA') THEN
+            -- Os líderes acima do Gestor Direto recebem APENAS a cota do seu próprio cargo
+            ELSIF NOT v_supervisor_paid AND v_current_role = 'SUPERVISORA' THEN
                 v_team_rate := COALESCE((v_rules->>'SUPERVISOR_PERCENTAGE')::numeric, 0.025);
                 v_supervisor_paid := true;
-            ELSIF NOT v_ambassador_paid AND v_current_role IN ('EMBAIXADORA', 'DIRETORA_EXECUTIVA') THEN
+            ELSIF NOT v_ambassador_paid AND v_current_role = 'EMBAIXADORA' THEN
                 v_team_rate := COALESCE((v_rules->>'AMBASSADOR_PERCENTAGE')::numeric, 0.02);
                 v_ambassador_paid := true;
             ELSIF NOT v_director_paid AND v_current_role = 'DIRETORA_EXECUTIVA' THEN
