@@ -2178,20 +2178,20 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       {activeSubTab === 'withdrawals' && (
         <div className="space-y-4 animate-in slide-in-from-bottom-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-emerald-100 transition-all">
-              <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">Total Recebido (Pago)</p>
-              <h4 className="text-3xl font-black text-emerald-600 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawn)}</h4>
-              <div className="mt-2 opacity-0 group-hover:opacity-100 transition-opacity"><CheckCircle size={18} className="mx-auto text-emerald-100" /></div>
+            <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-emerald-100 transition-all">
+              <p className="text-[9px] font-black text-slate-400 uppercase mb-1 tracking-widest">Total Recebido (Pago)</p>
+              <h4 className="text-xl font-black text-emerald-600 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawn)}</h4>
+              <div className="mt-1 opacity-0 group-hover:opacity-100 transition-opacity"><CheckCircle size={14} className="mx-auto text-emerald-100" /></div>
             </div>
-            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-orange-100 transition-all">
-              <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">Em Processamento</p>
-              <h4 className="text-3xl font-black text-orange-500 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawalPending)}</h4>
-              <div className="mt-2 opacity-0 group-hover:opacity-100 transition-opacity"><Clock size={18} className="mx-auto text-orange-100" /></div>
+            <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-orange-100 transition-all">
+              <p className="text-[9px] font-black text-slate-400 uppercase mb-1 tracking-widest">Em Processamento</p>
+              <h4 className="text-xl font-black text-orange-500 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawalPending)}</h4>
+              <div className="mt-1 opacity-0 group-hover:opacity-100 transition-opacity"><Clock size={14} className="mx-auto text-orange-100" /></div>
             </div>
-            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-blue-100 transition-all">
-              <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">Saldo para Retirada</p>
-              <h4 className="text-3xl font-black text-[#002b5c] italic tracking-tighter">R$ {formatCurrency(stats.availableBalance)}</h4>
-              <div className="mt-2 opacity-0 group-hover:opacity-100 transition-opacity"><Wallet size={18} className="mx-auto text-blue-100" /></div>
+            <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-blue-100 transition-all">
+              <p className="text-[9px] font-black text-slate-400 uppercase mb-1 tracking-widest">Saldo para Retirada</p>
+              <h4 className="text-xl font-black text-[#002b5c] italic tracking-tighter">R$ {formatCurrency(stats.availableBalance)}</h4>
+              <div className="mt-1 opacity-0 group-hover:opacity-100 transition-opacity"><Wallet size={14} className="mx-auto text-blue-100" /></div>
             </div>
           </div>
 
@@ -2311,13 +2311,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               );
             })()}
-          </div>                      </span>
-                        </td>
-                      </tr>
-                    ))
-                )}
-              </tbody>
-            </table>
           </div>
         </div>
       )}
