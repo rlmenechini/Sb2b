@@ -2739,43 +2739,43 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Conteúdo de Convites */}
       {activeSubTab === 'invites' && (
-        <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
-          <div className="bg-white p-8 md:p-10 rounded-[2.5rem] border border-slate-200 shadow-sm">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-10">
+        <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
               <div>
-                <h3 className="text-2xl font-black text-slate-900 tracking-tight uppercase italic flex items-center gap-3">
-                  <Link2 className="text-[#002b5c]" size={28} /> Links de Convite Único
+                <h3 className="text-lg font-black text-slate-900 tracking-tight uppercase italic flex items-center gap-2">
+                  <Link2 className="text-[#002b5c]" size={18} /> Links de Convite Único
                 </h3>
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-2">
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
                   Gere links seguros de uso único para pré-cadastro de parceiros.
                 </p>
               </div>
               <button
                 onClick={handleGenerateLink}
                 disabled={isGeneratingLink}
-                className="bg-[#002b5c] text-white px-8 py-4 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-3 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50 whitespace-nowrap w-full md:w-auto"
+                className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50 whitespace-nowrap w-full md:w-auto"
               >
-                {isGeneratingLink ? <Clock className="animate-spin" size={18} /> : <Plus size={18} />}
+                {isGeneratingLink ? <Clock className="animate-spin" size={14} /> : <Plus size={14} />}
                 Gerar Novo Link Único
               </button>
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-3">
               {invitationLinks.length === 0 ? (
-                <div className="py-16 text-center border-2 border-dashed border-slate-100 rounded-[2rem]">
-                  <Link2 size={40} className="mx-auto text-slate-200 mb-4" />
-                  <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Nenhum convite gerado</p>
-                  <p className="text-[10px] text-slate-400 mt-2">Clique no botão acima para criar o seu primeiro link de convite.</p>
+                <div className="py-10 text-center border-2 border-dashed border-slate-100 rounded-2xl">
+                  <Link2 size={32} className="mx-auto text-slate-200 mb-2" />
+                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Nenhum convite gerado</p>
+                  <p className="text-[9px] text-slate-400 mt-1">Clique no botão acima para criar o seu primeiro link de convite.</p>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
-                        <th className="pb-4 pl-4">Status</th>
-                        <th className="pb-4">Link Exclusivo</th>
-                        <th className="pb-4">Data de Criação</th>
-                        <th className="pb-4 pr-4">Utilizado por</th>
+                      <tr className="border-b border-slate-100 text-[9px] font-black uppercase tracking-widest text-slate-400">
+                        <th className="pb-2.5 pl-3">Status</th>
+                        <th className="pb-2.5">Link Exclusivo</th>
+                        <th className="pb-2.5">Data de Criação</th>
+                        <th className="pb-2.5 pr-3">Utilizado por</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-50">
@@ -2783,15 +2783,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         const url = `${window.location.origin}?token=${link.code}`;
                         return (
                           <tr key={link.id} className={`hover:bg-slate-50/50 transition-colors ${link.used ? 'opacity-70' : ''}`}>
-                            <td className="py-4 pl-4">
-                              <div className={`inline-flex px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest items-center gap-1.5 ${link.used ? 'bg-slate-200 text-slate-500' : 'bg-emerald-100 text-emerald-700'}`}>
-                                {link.used ? <CheckCircle size={12} /> : <Zap size={12} />}
+                            <td className="py-2.5 pl-3">
+                              <div className={`inline-flex px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest items-center gap-1 ${link.used ? 'bg-slate-200 text-slate-500' : 'bg-emerald-100 text-emerald-700'}`}>
+                                {link.used ? <CheckCircle size={10} /> : <Zap size={10} />}
                                 {link.used ? 'Utilizado' : 'Disponível'}
                               </div>
                             </td>
-                            <td className="py-4">
-                              <div className="flex items-center gap-2 max-w-md bg-slate-50 p-2 pr-3 rounded-xl border border-slate-100/80">
-                                <code className="text-xs font-mono font-bold text-[#002b5c] truncate flex-1 pl-2">{url}</code>
+                            <td className="py-2.5">
+                              <div className="flex items-center gap-2 max-w-md bg-slate-50 p-1.5 pr-2 rounded-lg border border-slate-100/80">
+                                <code className="text-[10px] font-mono font-bold text-[#002b5c] truncate flex-1 pl-1">{url}</code>
                                 {!link.used && (
                                   <button
                                     onClick={() => {
@@ -2799,27 +2799,27 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                       setCopyFeedback(link.id);
                                       setTimeout(() => setCopyFeedback(null), 2000);
                                     }}
-                                    className="p-1.5 bg-white rounded-lg border border-slate-200 text-slate-400 hover:text-[#5c56e9] transition-colors"
+                                    className="p-1 bg-white rounded border border-slate-200 text-slate-400 hover:text-[#5c56e9] transition-colors"
                                     title="Copiar Link"
                                   >
-                                    {copyFeedback === link.id ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+                                    {copyFeedback === link.id ? <Check size={10} className="text-emerald-500" /> : <Copy size={10} />}
                                   </button>
                                 )}
                               </div>
                             </td>
-                            <td className="py-4">
-                              <span className="text-xs font-bold text-slate-500">
+                            <td className="py-2.5">
+                              <span className="text-[10px] font-bold text-slate-500">
                                 {new Date(link.created_at).toLocaleDateString('pt-BR')}
                               </span>
                             </td>
-                            <td className="py-4 pr-4">
+                            <td className="py-2.5 pr-3">
                               {link.used && link.used_by_email ? (
-                                <div className="flex items-center gap-1.5">
-                                  <Users size={12} className="text-slate-400" />
-                                  <span className="text-xs font-bold text-slate-600">{link.used_by_email}</span>
+                                <div className="flex items-center gap-1">
+                                  <Users size={10} className="text-slate-400" />
+                                  <span className="text-[10px] font-bold text-slate-600">{link.used_by_email}</span>
                                 </div>
                               ) : (
-                                <span className="text-xs font-medium text-slate-300">-</span>
+                                <span className="text-[10px] font-medium text-slate-300">-</span>
                               )}
                             </td>
                           </tr>
