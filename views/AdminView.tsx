@@ -2952,52 +2952,54 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {/* Conteúdo da Aba Ativa */}
                     <div className="flex-1 overflow-y-auto p-4 bg-slate-50/30">
                       {orderViewTab === 'logistics' && (
-                        <section className="bg-indigo-50/30 border border-indigo-100 p-4 rounded-[1.5rem] space-y-4">
-                            <div className="flex items-center justify-between border-b border-indigo-100/50 pb-3">
+                        <div className="space-y-4">
+                          <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                            <div className="bg-gradient-to-r from-teal-700 to-teal-600 px-4 py-2.5 flex items-center justify-between">
                               <div className="flex items-center gap-2">
-                                <Globe className="text-indigo-600" size={16} />
-                                <h3 className="text-sm font-black text-[#002b5c] italic">Ações Super Frete</h3>
+                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                  <Truck size={12} className="text-white" />
+                                </div>
+                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Logística & Envio — Super Frete</p>
                               </div>
                               {(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) && (
                                 <div className="flex items-center gap-2">
-                                  <span className="text-[8px] font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded uppercase tracking-widest border border-emerald-100 flex items-center gap-1">
-                                    <Check size={8} /> {selectedOrderForView.shippingLabelUrl ? 'Etiqueta Pronta' : 'Etiqueta Emitida'}
+                                  <span className="text-[8px] font-black text-white bg-emerald-500/80 px-2 py-0.5 rounded-lg uppercase tracking-widest flex items-center gap-1">
+                                    <Check size={8} /> {selectedOrderForView.shippingLabelUrl ? 'Etiqueta Pronta' : 'Emitida'}
                                   </span>
                                   {selectedOrderForView.shippingLabelUrl ? (
-                                    <div className="flex items-center gap-2">
-                                      <a
-                                        href={selectedOrderForView.shippingLabelUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="bg-emerald-600 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 hover:bg-emerald-700 shadow-xl shadow-emerald-200 transition-all"
-                                      >
-                                        <Printer size={14} /> Imprimir Agora
-                                      </a>
-                                    </div>
+                                    <a
+                                      href={selectedOrderForView.shippingLabelUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
+                                    >
+                                      <Printer size={9} /> Imprimir
+                                    </a>
                                   ) : selectedOrderForView.labelId ? (
                                     <button
                                       onClick={() => handleSyncTracking(selectedOrderForView)}
                                       disabled={isSyncingTracking}
-                                      className="bg-amber-500 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 hover:brightness-110 shadow-xl shadow-amber-200"
+                                      className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
                                     >
-                                      {isSyncingTracking ? <RefreshCw size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                                      Recuperar Etiqueta
+                                      {isSyncingTracking ? <RefreshCw size={9} className="animate-spin" /> : <RefreshCw size={9} />}
+                                      Recuperar
                                     </button>
                                   ) : null}
                                 </div>
                               )}
                             </div>
+                            <div className="p-4">
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                              <div className="space-y-2">
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Emissão de Etiqueta</p>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div className="space-y-2">
+                                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Emissão de Etiqueta</p>
+                                  <div className="space-y-2">
                                   <button
                                     disabled={isGeneratingLabel || !!(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) || selectedOrderForView.status !== OrderStatus.APPROVED}
                                     onClick={() => handleGenerateLabel(selectedOrderForView.id)}
                                     className={`w-full py-2.5 rounded-xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center justify-center gap-2 shadow-sm ${(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId)
-                                      ? "bg-emerald-50 text-emerald-600 border-emerald-100 cursor-not-allowed"
-                                      : "bg-white border-2 border-indigo-100 text-indigo-600 hover:bg-indigo-50"
+                                      ? "bg-emerald-50 text-emerald-600 border border-emerald-100 cursor-not-allowed"
+                                      : "bg-teal-50 border border-teal-200 text-teal-700 hover:bg-teal-100"
                                       }`}
                                   >
                                     {isGeneratingLabel ? <Clock className="animate-spin" size={14} /> : (selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) ? <Check size={14} strokeWidth={3} /> : <Receipt size={14} />}
@@ -3005,31 +3007,26 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   </button>
 
                                   {(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) && (
-                                    <div className="bg-white p-3.5 rounded-xl border border-indigo-100 shadow-sm flex items-center gap-3">
-                                      <div className="w-8 h-8 bg-green-50 text-green-600 rounded-lg flex items-center justify-center"><Check size={16} strokeWidth={3} /></div>
+                                    <div className="bg-teal-50 p-3 rounded-xl border border-teal-100 flex items-center gap-3">
+                                      <div className="w-8 h-8 bg-teal-600 text-white rounded-xl flex items-center justify-center flex-shrink-0"><Check size={14} strokeWidth={3} /></div>
                                       <div className="flex-1 min-w-0">
-                                        <p className="text-[9px] font-black text-slate-400 uppercase leading-none mb-1">Rastreio ({selectedOrderForView.carrier || 'SuperFrete'})</p>
+                                        <p className="text-[8px] font-black text-teal-500 uppercase tracking-widest mb-0.5">Código de Rastreio — {selectedOrderForView.carrier || 'SuperFrete'}</p>
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           {selectedOrderForView.trackingCode ? (
-                                            <span className="text-sm font-black text-slate-900 tracking-widest font-mono">
-                                              {selectedOrderForView.trackingCode}
-                                            </span>
+                                            <span className="text-sm font-black text-slate-900 tracking-widest font-mono">{selectedOrderForView.trackingCode}</span>
                                           ) : (
-                                            <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Aguardando emissão</span>
+                                            <span className="text-[10px] text-teal-400 font-bold uppercase tracking-widest">Aguardando emissão</span>
                                           )}
-
                                           {selectedOrderForView.trackingCode && getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier, selectedOrderForView.shippingServiceId) && (
                                             <a
                                               href={getTrackingUrl(selectedOrderForView.trackingCode, selectedOrderForView.carrier, selectedOrderForView.shippingServiceId)!}
                                               target="_blank"
                                               rel="noopener noreferrer"
-                                              className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-[#5c56e9] hover:text-[#5c56e9]/80 bg-indigo-50 px-2 py-0.5 rounded transition-all ml-1"
-                                              title="Rastrear objeto na transportadora"
+                                              className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-teal-700 hover:text-teal-800 bg-white border border-teal-200 px-2 py-0.5 rounded-lg transition-all"
                                             >
                                               Rastrear <ExternalLink size={8} strokeWidth={3} />
                                             </a>
                                           )}
-
                                           {logisticsConfig.isSandbox && (
                                             <span className="text-[9px] text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 uppercase tracking-widest font-black">Homologação</span>
                                           )}
@@ -3037,72 +3034,71 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       </div>
                                     </div>
                                   )}
+                                  </div>
                                 </div>
-                              </div>
 
-                              <div className="space-y-2">
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Histórico de Movimentação</p>
-                                <div className="bg-white p-3.5 rounded-xl border border-indigo-100 min-h-[110px] max-h-36 overflow-y-auto space-y-3">
-                                  {getDisplayTrackingHistory(selectedOrderForView).length > 0 ? (
-                                    getDisplayTrackingHistory(selectedOrderForView).map((event, idx) => {
-                                      const isDelivered = event.status.toLowerCase().includes('entregue') || event.status.toLowerCase() === 'delivered';
-                                      const isCancelled = event.status.toLowerCase().includes('cancelado') || event.status.toLowerCase().includes('cancelada') || event.status.toLowerCase() === 'cancelled' || event.status.toLowerCase() === 'canceled';
-
-                                      return (
-                                        <div key={idx} className="flex gap-2 relative">
-                                          {idx < getDisplayTrackingHistory(selectedOrderForView).length - 1 && <div className="absolute left-1.5 top-5 w-px h-full bg-indigo-50" />}
-                                          <div className={`w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${idx === 0
-                                            ? isDelivered
-                                              ? 'bg-emerald-500 shadow-sm shadow-emerald-100'
-                                              : isCancelled
-                                                ? 'bg-rose-500 shadow-sm shadow-rose-100'
-                                                : 'bg-indigo-600 shadow-sm shadow-indigo-100'
-                                            : 'bg-indigo-200'
-                                            }`} />
-                                          <div className="space-y-0.5">
-                                            <p className={`text-[9px] font-black uppercase leading-none ${idx === 0
-                                              ? isDelivered
-                                                ? 'text-emerald-600'
-                                                : isCancelled
-                                                  ? 'text-rose-600'
-                                                  : 'text-indigo-600'
-                                              : 'text-indigo-300'
-                                              }`}>{event.status}</p>
-                                            <p className="text-xs font-bold text-slate-700 leading-tight">{event.description}</p>
-                                            <p className="text-[9px] text-slate-400 font-medium">{event.date} • {event.location}</p>
+                                <div className="space-y-2">
+                                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Histórico de Movimentação</p>
+                                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 min-h-[110px] max-h-40 overflow-y-auto space-y-3">
+                                    {getDisplayTrackingHistory(selectedOrderForView).length > 0 ? (
+                                      getDisplayTrackingHistory(selectedOrderForView).map((event, idx) => {
+                                        const isDelivered = event.status.toLowerCase().includes('entregue') || event.status.toLowerCase() === 'delivered';
+                                        const isCancelled = event.status.toLowerCase().includes('cancelado') || event.status.toLowerCase().includes('cancelada') || event.status.toLowerCase() === 'cancelled' || event.status.toLowerCase() === 'canceled';
+                                        return (
+                                          <div key={idx} className="flex gap-2.5 relative">
+                                            {idx < getDisplayTrackingHistory(selectedOrderForView).length - 1 && <div className="absolute left-1.5 top-5 w-px h-full bg-teal-100" />}
+                                            <div className={`w-3 h-3 rounded-full mt-0.5 shrink-0 ${idx === 0
+                                              ? isDelivered ? 'bg-emerald-500' : isCancelled ? 'bg-rose-500' : 'bg-teal-600'
+                                              : 'bg-teal-200'
+                                              }`} />
+                                            <div className="space-y-0.5">
+                                              <p className={`text-[9px] font-black uppercase leading-none ${idx === 0
+                                                ? isDelivered ? 'text-emerald-600' : isCancelled ? 'text-rose-600' : 'text-teal-600'
+                                                : 'text-slate-400'
+                                                }`}>{event.status}</p>
+                                              <p className="text-xs font-bold text-slate-700 leading-tight">{event.description}</p>
+                                              <p className="text-[9px] text-slate-400 font-medium">{event.date} • {event.location}</p>
+                                            </div>
                                           </div>
-                                        </div>
-                                      );
-                                    })
-                                  ) : (
-                                    <div className="flex flex-col items-center justify-center h-full text-slate-300 opacity-60 italic py-4">
-                                      <Truck size={20} className="mb-1" />
-                                      <p className="text-[9px] uppercase font-black">Aguardando Postagem</p>
-                                    </div>
-                                  )}
+                                        );
+                                      })
+                                    ) : (
+                                      <div className="flex flex-col items-center justify-center h-full text-slate-300 italic py-6 gap-1">
+                                        <Truck size={22} />
+                                        <p className="text-[9px] uppercase font-black">Aguardando Postagem</p>
+                                      </div>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </div>
-                        </section>
+                          </section>
+                        </div>
                       )}
 
                       {orderViewTab === 'items' && (
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                          <div className="lg:col-span-8 space-y-4">
-                            <section className="bg-white border border-slate-100 p-4 rounded-xl space-y-3">
-                              <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-1.5 flex items-center gap-2"><BoxIcon size={12} /> Itens Comprados</p>
-                              <div className="space-y-2.5">
+                          {/* Itens */}
+                          <div className="lg:col-span-8">
+                            <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                              <div className="bg-gradient-to-r from-slate-700 to-slate-600 px-4 py-2.5 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                  <BoxIcon size={12} className="text-white" />
+                                </div>
+                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Itens Comprados</p>
+                              </div>
+                              <div className="p-4 space-y-2.5">
                                 {selectedOrderForView.items.map((item, idx) => {
                                   const prod = products.find(p => p.id === item.productId);
                                   return (
-                                    <div key={idx} className="flex items-center gap-4 bg-slate-50/50 p-3 rounded-xl border border-slate-100 hover:bg-white hover:shadow-md transition-all">
-                                      <img src={prod?.images[0]} className="w-12 h-12 bg-white rounded-lg object-contain border border-slate-100 p-1" />
-                                      <div className="flex-1">
-                                        <h4 className="font-black text-xs text-slate-900 tracking-tight italic">{prod?.name}</h4>
-                                        <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">REF: {item.productId.toUpperCase()} {item.selectedSize && `• TAM: ${item.selectedSize}`}</p>
+                                    <div key={idx} className="flex items-center gap-3 bg-slate-50 p-3 rounded-xl border border-slate-100 hover:bg-white hover:shadow-md transition-all">
+                                      <img src={prod?.images[0]} className="w-11 h-11 bg-white rounded-xl object-contain border border-slate-100 p-1 flex-shrink-0" />
+                                      <div className="flex-1 min-w-0">
+                                        <h4 className="font-black text-xs text-slate-900 tracking-tight italic truncate">{prod?.name}</h4>
+                                        <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">REF: {item.productId.slice(0, 12).toUpperCase()} {item.selectedSize && `• TAM: ${item.selectedSize}`}</p>
                                       </div>
-                                      <div className="text-right">
-                                        <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">{item.quantity} un x R$ {formatCurrency(item.price)}</p>
+                                      <div className="text-right flex-shrink-0">
+                                        <p className="text-[8px] font-bold text-slate-400 uppercase">{item.quantity}× R$ {formatCurrency(item.price)}</p>
                                         <p className="text-sm font-black text-[#002b5c]">R$ {formatCurrency(item.price * item.quantity)}</p>
                                       </div>
                                     </div>
@@ -3112,35 +3108,46 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </section>
                           </div>
 
+                          {/* Resumo */}
                           <div className="lg:col-span-4">
-                            <section className="bg-slate-50 p-4 rounded-xl border border-slate-200 font-black text-slate-600 text-xs">
-                              <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-200 pb-2 mb-3">Resumo de Valores</p>
-                              <div className="space-y-3 font-black text-slate-600 text-xs">
-                                <div className="flex justify-between"><span>Subtotal Produtos</span><span>R$ {formatCurrency(selectedOrderForView.total - (selectedOrderForView.shippingCost || 0))}</span></div>
-                                <div className="flex justify-between"><span>Frete Real</span><span>R$ {formatCurrency(selectedOrderForView.shippingCost || 0)}</span></div>
-                                <div className="pt-3 border-t border-slate-200 flex justify-between items-end"><span className="uppercase text-[9px] text-slate-400">Total do Pedido</span><span className="text-2xl font-black text-slate-900 tracking-tighter leading-none italic">R$ {formatCurrency(selectedOrderForView.total)}</span></div>
-                                {selectedOrderForView.payment_data?.commissionBalanceUsed && selectedOrderForView.payment_data.commissionBalanceUsed > 0 ? (
-                                  <div className="flex justify-between items-center text-emerald-600 font-bold mt-2 bg-emerald-50 p-2 rounded-lg">
-                                    <span className="text-[10px] uppercase flex items-center gap-1"><Wallet size={12}/> Pago com Saldo</span>
-                                    <span className="text-xs tracking-tighter">- R$ {formatCurrency(selectedOrderForView.payment_data.commissionBalanceUsed)}</span>
+                            <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                              <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-4 py-2.5 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                  <Wallet size={12} className="text-white" />
+                                </div>
+                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Resumo de Valores</p>
+                              </div>
+                              <div className="p-4 space-y-2">
+                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex justify-between items-center">
+                                  <span className="text-[9px] font-black text-slate-400 uppercase">Subtotal Produtos</span>
+                                  <span className="text-xs font-black text-slate-700">R$ {formatCurrency(selectedOrderForView.total - (selectedOrderForView.shippingCost || 0))}</span>
+                                </div>
+                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex justify-between items-center">
+                                  <span className="text-[9px] font-black text-slate-400 uppercase">Frete Real</span>
+                                  <span className="text-xs font-black text-slate-700">R$ {formatCurrency(selectedOrderForView.shippingCost || 0)}</span>
+                                </div>
+                                {selectedOrderForView.payment_data?.commissionBalanceUsed && selectedOrderForView.payment_data.commissionBalanceUsed > 0 && (
+                                  <div className="bg-emerald-50 rounded-xl px-3 py-2 border border-emerald-100 flex justify-between items-center">
+                                    <span className="text-[9px] font-black text-emerald-600 uppercase flex items-center gap-1"><Wallet size={10}/> Saldo Usado</span>
+                                    <span className="text-xs font-black text-emerald-700">- R$ {formatCurrency(selectedOrderForView.payment_data.commissionBalanceUsed)}</span>
                                   </div>
-                                ) : null}
-                                <div className="flex items-center gap-1.5 pt-3 opacity-75 text-[#002b5c]">
-                                  <Wallet size={12} />
-                                  <span className="text-[9px] uppercase tracking-widest font-black">
+                                )}
+                                <div className="bg-[#002b5c] rounded-xl px-3 py-3 flex justify-between items-center mt-1">
+                                  <span className="text-[9px] font-black text-blue-200 uppercase">Total do Pedido</span>
+                                  <span className="text-xl font-black text-white tracking-tighter leading-none">R$ {formatCurrency(selectedOrderForView.total)}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 px-1 pt-1">
+                                  <Wallet size={10} className="text-slate-400" />
+                                  <span className="text-[8px] uppercase tracking-widest font-black text-slate-400">
                                     {(() => {
                                       const isBalance = selectedOrderForView.paymentMethod === 'COMMISSION_BALANCE';
                                       const balanceUsed = selectedOrderForView.payment_data?.commissionBalanceUsed;
                                       const hasPartBalance = balanceUsed && balanceUsed > 0;
-                                      
                                       let label = selectedOrderForView.paymentMethod === 'PIX' ? 'PIX' :
                                                   (selectedOrderForView.paymentMethod === 'MERCADO_PAGO' || selectedOrderForView.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
                                                   selectedOrderForView.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
                                                   isBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || '---';
-
-                                      if (hasPartBalance && !isBalance) {
-                                        return `${label} + Saldo de Comissões`;
-                                      }
+                                      if (hasPartBalance && !isBalance) return `${label} + Saldo`;
                                       return label;
                                     })()}
                                   </span>
@@ -3323,22 +3330,27 @@ const AdminView: React.FC<AdminViewProps> = ({
                       )}
 
                       {orderViewTab === 'payment' && selectedOrderForView.paymentId && (
-                        <div className="max-w-md mx-auto">
-                          <section className="bg-[#002b5c] text-white p-4.5 rounded-xl shadow-lg shadow-blue-900/10">
-                            <p className="text-[9px] font-black uppercase text-blue-200 tracking-widest border-b border-white/10 pb-2 mb-3 flex items-center gap-2"><CreditCard size={12} /> Dados do Pagamento</p>
-                            <div className="space-y-3">
-                              <div>
-                                <p className="text-[9px] font-black text-blue-300 uppercase">Gateway / ID Transação</p>
-                                <p className="font-mono text-xs font-black truncate">Mercado Pago • {selectedOrderForView.paymentId}</p>
+                        <div className="max-w-lg mx-auto">
+                          <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                            <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-4 py-2.5 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                <CreditCard size={12} className="text-white" />
                               </div>
-                              <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                  <p className="text-[9px] font-black text-blue-300 uppercase">Status Pagto</p>
-                                  <p className="font-black text-xs uppercase tracking-widest">{selectedOrderForView.paymentStatus}</p>
+                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados do Pagamento</p>
+                            </div>
+                            <div className="p-4 space-y-2">
+                              <div className="bg-[#002b5c] rounded-xl px-3 py-3">
+                                <p className="text-[8px] font-black text-blue-300 uppercase tracking-widest mb-1">Gateway / ID Transação</p>
+                                <p className="font-mono text-sm font-black text-white break-all">Mercado Pago • {selectedOrderForView.paymentId}</p>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Status Pagto</p>
+                                  <p className="font-black text-xs uppercase tracking-widest text-slate-900">{selectedOrderForView.paymentStatus}</p>
                                 </div>
-                                <div>
-                                  <p className="text-[9px] font-black text-blue-300 uppercase">Detalhe</p>
-                                  <p className="font-bold text-[9px] uppercase truncate">{selectedOrderForView.paymentStatusDetail?.replace(/_/g, ' ')}</p>
+                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Detalhe</p>
+                                  <p className="font-bold text-[9px] uppercase text-slate-700 truncate">{selectedOrderForView.paymentStatusDetail?.replace(/_/g, ' ')}</p>
                                 </div>
                               </div>
                             </div>
@@ -3347,11 +3359,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                       )}
 
                       {orderViewTab === 'actions' && (
-                        <div className="max-w-md mx-auto">
-                          <section className="bg-white border border-slate-200 p-4.5 rounded-xl shadow-sm">
-                            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-2 mb-3 flex items-center gap-2"><Clock size={12} /> Ações do Pedido</p>
-                            <div className="flex flex-col gap-2.5">
-                              <div className="grid grid-cols-1 gap-2">
+                        <div className="max-w-lg mx-auto">
+                          <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                            <div className="bg-gradient-to-r from-slate-800 to-slate-700 px-4 py-2.5 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                <Settings size={12} className="text-white" />
+                              </div>
+                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Ações Administrativas</p>
+                            </div>
+                            <div className="p-4">
+                            <div className="grid grid-cols-1 gap-2">
                                 {selectedOrderForView.status !== OrderStatus.APPROVED && (
                                   <button
                                     onClick={() => {
