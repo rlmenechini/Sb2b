@@ -902,35 +902,39 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     if (isCustomAddress && (!address.street || !address.number || !address.zipCode || !address.city || !address.state)) {
       errs.push("Endereço de entrega incompleto.");
     }
-    if (paymentMethod === PaymentMethod.CARD && selectedCardId === 'new') {
-      if (!cardData.number || !cardData.name || !cardData.expiry || !cardData.cvv) {
-        errs.push("Dados do novo cartão de crédito incompletos.");
-      }
-    }
 
-    if (paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.PIX) {
-      const docLen = cpf.replace(/\D/g, '').length;
-      if (!cpf) {
-        errs.push(`${docLen > 11 ? 'CNPJ' : 'CPF'} é obrigatório.`);
-      } else if (docLen === 11) {
-        if (!isValidCPF(cpf)) errs.push("CPF inválido. Verifique os números.");
-      } else if (docLen === 14) {
-        if (!isValidCNPJ(cpf)) errs.push("CNPJ inválido. Verifique os números.");
-      } else {
-        errs.push("Documento deve ter 11 (CPF) ou 14 (CNPJ) dígitos.");
-      }
-
-      if (!payerEmail || !payerEmail.includes('@')) {
-        errs.push(`E-mail obrigatório para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
-      }
-      if (paymentMethod === PaymentMethod.MERCADO_PAGO && selectedCardId === 'new') {
+    // Se total === 0 (coberto inteiramente pelo saldo), pula validações de pagamento
+    if (total > 0) {
+      if (paymentMethod === PaymentMethod.CARD && selectedCardId === 'new') {
         if (!cardData.number || !cardData.name || !cardData.expiry || !cardData.cvv) {
-          errs.push("Dados do cartão incompletos.");
+          errs.push("Dados do novo cartão de crédito incompletos.");
+        }
+      }
+
+      if (paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.PIX) {
+        const docLen = cpf.replace(/\D/g, '').length;
+        if (!cpf) {
+          errs.push(`${docLen > 11 ? 'CNPJ' : 'CPF'} é obrigatório.`);
+        } else if (docLen === 11) {
+          if (!isValidCPF(cpf)) errs.push("CPF inválido. Verifique os números.");
+        } else if (docLen === 14) {
+          if (!isValidCNPJ(cpf)) errs.push("CNPJ inválido. Verifique os números.");
+        } else {
+          errs.push("Documento deve ter 11 (CPF) ou 14 (CNPJ) dígitos.");
+        }
+
+        if (!payerEmail || !payerEmail.includes('@')) {
+          errs.push(`E-mail obrigatório para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
+        }
+        if (paymentMethod === PaymentMethod.MERCADO_PAGO && selectedCardId === 'new') {
+          if (!cardData.number || !cardData.name || !cardData.expiry || !cardData.cvv) {
+            errs.push("Dados do cartão incompletos.");
+          }
         }
       }
     }
     return errs;
-  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, savedCards, cpf, lgpdAccepted, payerEmail]);
+  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, savedCards, cpf, lgpdAccepted, payerEmail, total]);
 
   const getFriendlyErrorMessage = (statusDetail: string): string => {
     const messages: Record<string, string> = {
@@ -1822,7 +1826,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 </>
               )}
 
-              {isCardPayment && (
+              {isCardPayment && total > 0 && (
                 <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
                   <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
                     <CardIcon className="text-[#002b5c]" size={16} />
