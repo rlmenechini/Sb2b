@@ -2568,6 +2568,32 @@ const App: React.FC = () => {
             };
             setWithdrawalRequests(prev => [...prev, newDebit]);
             console.log('[Order] Commission balance debited successfully:', commissionBalanceUsed);
+
+            // Deduct from pending commissions and mark as RELEASED to actually reduce available balance
+            const today = new Date();
+            const readyCommissions = commissions
+              .filter(c => c.userId === orderWithAffiliate.customerId && c.status === 'PENDING' && new Date(c.releaseDate) <= today)
+              .sort((a, b) => new Date(a.releaseDate).getTime() - new Date(b.releaseDate).getTime());
+
+            let amountToRelease = commissionBalanceUsed;
+            const commissionsToUpdate: string[] = [];
+            
+            for (const comm of readyCommissions) {
+              if (amountToRelease <= 0) break;
+              commissionsToUpdate.push(comm.id);
+              amountToRelease -= comm.amount;
+            }
+
+            if (commissionsToUpdate.length > 0) {
+              const { error: cError } = await supabase.from('commissions')
+                .update({ status: 'RELEASED' })
+                .in('id', commissionsToUpdate);
+              if (cError) console.error('[Order] Erro ao liberar comissões', cError);
+              
+              setCommissions(prev => prev.map(c => 
+                commissionsToUpdate.includes(c.id) ? { ...c, status: 'RELEASED' } : c
+              ));
+            }
           }
         } catch (debitErr) {
           console.error('[Order] Commission debit failed:', debitErr);

@@ -69,7 +69,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     if (!currentUser || currentUser.role === UserRole.CUSTOMER || !commissions || !withdrawalRequests) return 0;
     const today = new Date();
     const myCommissions = commissions.filter(c => c.userId === currentUser.id);
-    const availableCommissions = myCommissions.filter(c => new Date(c.releaseDate) <= today);
+    const pendingCommissions = myCommissions.filter(c => c.status === 'PENDING');
+    const availableCommissions = pendingCommissions.filter(c => new Date(c.releaseDate) <= today);
     const rawAvailableBalance = availableCommissions.reduce((acc, c) => acc + c.amount, 0);
     const myWithdrawals = withdrawalRequests.filter(w => w.userId === currentUser.id);
     const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
