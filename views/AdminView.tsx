@@ -2657,6 +2657,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <th className="px-4 py-2.5">Código / Data</th>
                           <th className="px-4 py-2.5">Cliente</th>
                           <th className="px-4 py-2.5">Gestor/Afiliado</th>
+                          <th className="px-4 py-2.5">Pagamento</th>
                           <th className="px-4 py-2.5 text-right">Preço</th>
                           <th className="px-4 py-2.5 text-center">Status</th>
                           <th className="px-4 py-2.5 text-right">Logística</th>
@@ -2708,6 +2709,33 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         <div className="flex items-center gap-1">
                                           <span className="text-[8px] font-black bg-emerald-50 text-emerald-600 px-1.5 py-0.5 rounded uppercase tracking-tighter">Afiliado</span>
                                           <span className="text-[10px] font-bold text-slate-700 truncate max-w-[100px]" title={affiliate.name}>{affiliate.name}</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                {(() => {
+                                  const isBalance = o.paymentMethod === 'COMMISSION_BALANCE';
+                                  const balanceUsed = o.payment_data?.commissionBalanceUsed;
+                                  const hasPartBalance = balanceUsed && balanceUsed > 0;
+                                  
+                                  let label = o.paymentMethod === 'PIX' ? 'PIX' :
+                                              (o.paymentMethod === 'MERCADO_PAGO' || o.paymentMethod === 'CARD') ? 'Cartão' :
+                                              o.paymentMethod === 'BOLETO' ? 'Boleto' :
+                                              isBalance ? 'Saldo' : o.paymentMethod || '---';
+
+                                  return (
+                                    <div className="space-y-0.5">
+                                      <span className={`inline-block text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                                        isBalance ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-slate-50 text-slate-700 border border-slate-200/60'
+                                      }`}>
+                                        {label}
+                                      </span>
+                                      {hasPartBalance && !isBalance && (
+                                        <div className="text-[8px] font-black text-emerald-600 uppercase tracking-tighter">
+                                          + R$ {formatCurrency(balanceUsed)} Saldo
                                         </div>
                                       )}
                                     </div>
@@ -3097,7 +3125,26 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     <span className="text-xs tracking-tighter">- R$ {formatCurrency(selectedOrderForView.payment_data.commissionBalanceUsed)}</span>
                                   </div>
                                 ) : null}
-                                <div className="flex items-center gap-1.5 pt-3 opacity-50"><Wallet size={12} /><span className="text-[9px] uppercase tracking-widest">{selectedOrderForView.paymentMethod}</span></div>
+                                <div className="flex items-center gap-1.5 pt-3 opacity-75 text-[#002b5c]">
+                                  <Wallet size={12} />
+                                  <span className="text-[9px] uppercase tracking-widest font-black">
+                                    {(() => {
+                                      const isBalance = selectedOrderForView.paymentMethod === 'COMMISSION_BALANCE';
+                                      const balanceUsed = selectedOrderForView.payment_data?.commissionBalanceUsed;
+                                      const hasPartBalance = balanceUsed && balanceUsed > 0;
+                                      
+                                      let label = selectedOrderForView.paymentMethod === 'PIX' ? 'PIX' :
+                                                  (selectedOrderForView.paymentMethod === 'MERCADO_PAGO' || selectedOrderForView.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
+                                                  selectedOrderForView.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
+                                                  isBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || '---';
+
+                                      if (hasPartBalance && !isBalance) {
+                                        return `${label} + Saldo de Comissões`;
+                                      }
+                                      return label;
+                                    })()}
+                                  </span>
+                                </div>
                               </div>
                             </section>
                           </div>

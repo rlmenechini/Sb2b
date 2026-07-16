@@ -2467,9 +2467,25 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
 
                         <div className="bg-slate-50 p-6 rounded-3xl space-y-4">
-                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
+                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
                             <span className="text-slate-400">PAGAMENTO</span>
-                            <span className="text-[#002b5c]">{order.paymentMethod}</span>
+                            <span className="text-[#002b5c]">
+                              {(() => {
+                                const isBalance = order.paymentMethod === 'COMMISSION_BALANCE';
+                                const balanceUsed = order.payment_data?.commissionBalanceUsed;
+                                const hasPartBalance = balanceUsed && balanceUsed > 0;
+                                
+                                let label = order.paymentMethod === 'PIX' ? 'PIX' :
+                                            (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão' :
+                                            order.paymentMethod === 'BOLETO' ? 'Boleto' :
+                                            isBalance ? 'Saldo' : order.paymentMethod || '---';
+
+                                if (hasPartBalance && !isBalance) {
+                                  return `${label} + Saldo`;
+                                }
+                                return label;
+                              })()}
+                            </span>
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest border-t border-slate-200 pt-4">
                             <span className="text-slate-400">FRETE</span>
