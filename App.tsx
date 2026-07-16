@@ -604,7 +604,17 @@ const App: React.FC = () => {
     runFetch('coupons', supabase.from('coupons').select('*').limit(1000), (data) => {
       setCoupons(data.map((c: any) => ({
         id: c.id, code: c.code, type: c.type, value: parseFloat(c.value),
-        usageCount: c.usage_count, expiryDate: c.expiry_date, isFreeShipping: c.is_free_shipping || false
+        usageCount: c.usage_count, expiryDate: c.expiry_date, isFreeShipping: c.is_free_shipping || false,
+        startDate: c.start_date || '',
+        endDate: c.end_date || '',
+        startTime: c.start_time || '',
+        endTime: c.end_time || '',
+        isSingleUse: c.is_single_use || false,
+        isActive: c.is_active !== false,
+        applicableProducts: c.applicable_products || [],
+        applicableCategories: c.applicable_categories || [],
+        applicableSubcategories: c.applicable_subcategories || [],
+        maxUses: c.max_uses != null ? parseInt(c.max_uses) : undefined
       })));
     });
 
@@ -2521,12 +2531,23 @@ const App: React.FC = () => {
       if (order.couponCode) {
         const coupon = coupons.find(c => c.code === order.couponCode);
         if (coupon) {
+          const newUsageCount = coupon.usageCount + 1;
+          const hitMaxLimit = coupon.maxUses != null && newUsageCount >= coupon.maxUses;
+          const shouldDeactivate = coupon.isSingleUse || hitMaxLimit;
+          
           await supabase
             .from('coupons')
-            .update({ usage_count: coupon.usageCount + 1 })
+            .update({ 
+              usage_count: newUsageCount,
+              ...(shouldDeactivate ? { is_active: false } : {})
+            })
             .eq('code', order.couponCode);
 
-          setCoupons(prev => prev.map(c => c.code === order.couponCode ? { ...c, usageCount: c.usageCount + 1 } : c));
+          setCoupons(prev => prev.map(c => c.code === order.couponCode ? { 
+            ...c, 
+            usageCount: newUsageCount,
+            ...(shouldDeactivate ? { isActive: false } : {})
+          } : c));
         }
       }
 
@@ -3184,7 +3205,17 @@ const App: React.FC = () => {
         min_order_value: c.minOrderValue,
         usage_count: c.usageCount,
         expiry_date: c.expiryDate,
-        is_free_shipping: c.isFreeShipping || false
+        is_free_shipping: c.isFreeShipping || false,
+        start_date: c.startDate || null,
+        end_date: c.endDate || null,
+        start_time: c.startTime || null,
+        end_time: c.endTime || null,
+        is_single_use: c.isSingleUse || false,
+        is_active: c.isActive !== false,
+        applicable_products: c.applicableProducts || [],
+        applicable_categories: c.applicableCategories || [],
+        applicable_subcategories: c.applicableSubcategories || [],
+        max_uses: c.maxUses || null
       }));
 
       const { error } = await supabase.from('coupons').upsert(payload);

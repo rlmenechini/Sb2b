@@ -290,12 +290,44 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const affiliateSavings = useMemo(() => realSubtotal - subtotal, [realSubtotal, subtotal]);
 
+  const eligibleSubtotal = useMemo(() => {
+    if (!appliedCoupon) return subtotal;
+    
+    const hasProductRestriction = appliedCoupon.applicableProducts && appliedCoupon.applicableProducts.length > 0;
+    const hasCategoryRestriction = appliedCoupon.applicableCategories && appliedCoupon.applicableCategories.length > 0;
+    const hasSubcategoryRestriction = appliedCoupon.applicableSubcategories && appliedCoupon.applicableSubcategories.length > 0;
+    const hasAnyRestriction = hasProductRestriction || hasCategoryRestriction || hasSubcategoryRestriction;
+
+    if (!hasAnyRestriction) return subtotal;
+
+    return selectedItems.reduce((acc, item) => {
+      const matchesProduct = hasProductRestriction && appliedCoupon.applicableProducts?.includes(item.id);
+      const matchesCategory = hasCategoryRestriction && appliedCoupon.applicableCategories?.includes(item.categoryId);
+      const matchesSubcategory = hasSubcategoryRestriction && item.subCategoryId && appliedCoupon.applicableSubcategories?.includes(item.subCategoryId);
+      
+      if (matchesProduct || matchesCategory || matchesSubcategory) {
+        let itemPrice = item.price;
+        const catalogProduct = products.find(p => p.id === item.id);
+        if (catalogProduct) {
+          if (item.selectedSize && catalogProduct.sizes && catalogProduct.sizePrices) {
+            const sizeIndex = catalogProduct.sizes.indexOf(item.selectedSize);
+            if (sizeIndex !== -1 && catalogProduct.sizePrices[sizeIndex] !== undefined) {
+              itemPrice = catalogProduct.sizePrices[sizeIndex];
+            }
+          }
+        }
+        return acc + itemPrice * item.quantity;
+      }
+      return acc;
+    }, 0);
+  }, [appliedCoupon, selectedItems, subtotal, products]);
+
   const discountAmount = useMemo(() => {
     if (!appliedCoupon) return 0;
-    const sub = safeNum(subtotal);
+    const sub = safeNum(eligibleSubtotal);
     if (appliedCoupon.type === 'PERCENT') return sub * safeNum(appliedCoupon.value);
     return Math.min(safeNum(appliedCoupon.value), sub);
-  }, [appliedCoupon, subtotal]);
+  }, [appliedCoupon, eligibleSubtotal]);
 
   const total = useMemo(() => {
     const sub = safeNum(subtotal);
@@ -459,10 +491,60 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
 
     // Validações
-    if (coupon.expiryDate) {
-      const expiry = new Date(coupon.expiryDate + 'T23:59:59');
-      if (expiry < new Date()) {
+    if (coupon.isActive === false) {
+      setErrorMessage("Este cupom está inativo.");
+      return;
+    }
+
+    if (coupon.maxUses != null && coupon.usageCount >= coupon.maxUses) {
+      setErrorMessage("Este cupom atingiu o limite máximo de utilizações.");
+      return;
+    }
+
+    const now = new Date();
+
+    // Validação da Data/Hora de Início
+    if (coupon.startDate) {
+      const startStr = `${coupon.startDate}T${coupon.startTime || '00:00:00'}`;
+      const start = new Date(startStr);
+      if (now < start) {
+        setErrorMessage("Este cupom ainda não está ativo.");
+        return;
+      }
+    }
+
+    // Validação da Data/Hora Limite
+    if (coupon.endDate) {
+      const endStr = `${coupon.endDate}T${coupon.endTime || '23:59:59'}`;
+      const end = new Date(endStr);
+      if (now > end) {
         setErrorMessage("Este cupom está expirado.");
+        return;
+      }
+    } else if (coupon.expiryDate) {
+      const expiry = new Date(coupon.expiryDate + 'T23:59:59');
+      if (expiry < now) {
+        setErrorMessage("Este cupom está expirado.");
+        return;
+      }
+    }
+
+    // Validação de aplicabilidade de produtos/categorias/subcategorias
+    const hasProductRestriction = coupon.applicableProducts && coupon.applicableProducts.length > 0;
+    const hasCategoryRestriction = coupon.applicableCategories && coupon.applicableCategories.length > 0;
+    const hasSubcategoryRestriction = coupon.applicableSubcategories && coupon.applicableSubcategories.length > 0;
+    const hasAnyRestriction = hasProductRestriction || hasCategoryRestriction || hasSubcategoryRestriction;
+
+    if (hasAnyRestriction) {
+      const eligibleItems = selectedItems.filter(item => {
+        const matchesProduct = hasProductRestriction && coupon.applicableProducts?.includes(item.id);
+        const matchesCategory = hasCategoryRestriction && coupon.applicableCategories?.includes(item.categoryId);
+        const matchesSubcategory = hasSubcategoryRestriction && item.subCategoryId && coupon.applicableSubcategories?.includes(item.subCategoryId);
+        return matchesProduct || matchesCategory || matchesSubcategory;
+      });
+
+      if (eligibleItems.length === 0) {
+        setErrorMessage("Este cupom não é válido para nenhum dos produtos participantes no carrinho.");
         return;
       }
     }
@@ -492,8 +574,6 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
     } catch (err) {
       console.error('Erro ao verificar uso do cupom:', err);
-      // Prosseguimos mesmo com erro de verificação para não bloquear o usuário, 
-      // mas o ideal é que o banco tenha restrição se possível.
     }
 
     setAppliedCoupon(coupon);

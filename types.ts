@@ -270,6 +270,16 @@ export interface Coupon {
   expiryDate?: string;
   usageCount: number;
   isFreeShipping?: boolean;
+  startDate?: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  isSingleUse?: boolean;
+  isActive?: boolean;
+  applicableProducts?: string[];
+  applicableCategories?: string[];
+  applicableSubcategories?: string[];
+  maxUses?: number;
 }
 
 export interface CommissionTier {
