@@ -1430,12 +1430,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <h1 className="text-3xl font-black text-slate-900 tracking-tight italic uppercase">Painel de Performance</h1>
           <p className="text-slate-500 font-medium">Gestão de resultados Onbio.</p>
         </div>
-        <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm overflow-x-auto scrollbar-hide">
+        <div className="flex gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm overflow-x-auto lg:overflow-x-visible scrollbar-hide">
           {['overview', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
-            <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}>
+            <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-400 hover:bg-slate-50'}`}>
               {tab === 'overview' && 'Início'}
               {tab === 'direct-sales' && 'Vendas Diretas'}
-              {tab === 'sales' && (isLeader ? 'Comissões (Geral)' : 'Vendas')}
+              {tab === 'sales' && (isLeader ? 'Comissões' : 'Vendas')}
               {tab === 'withdrawals' && 'Meus Saques'}
               {tab === 'purchases' && 'Minhas Compras'}
               {tab === 'team' && 'Sua Rede'}
