@@ -1687,8 +1687,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Vendas Diretas do Gestor */}
       {activeSubTab === 'direct-sales' && (
-        <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm animate-in slide-in-from-bottom-4">
-          <div className="p-8 border-b border-slate-50 flex flex-col lg:flex-row gap-6 justify-between items-start lg:items-center bg-slate-50/30">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm animate-in slide-in-from-bottom-4">
+          <div className="p-4 border-b border-slate-50 flex flex-col lg:flex-row gap-3 justify-between items-start lg:items-center bg-slate-50/30">
             <div className="space-y-1">
               <h3 className="text-xl font-black text-slate-900 italic uppercase">Minhas Vendas Diretas</h3>
               <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Vendas realizadas através do seu link exclusivo</p>
@@ -1751,11 +1751,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <table className="w-full text-left">
             <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
               <tr>
-                <th className="px-8 py-5">Cliente / Pedido</th>
-                <th className="px-8 py-5">Valor Pedido</th>
-                <th className="px-8 py-5">Sua Comissão</th>
-                <th className="px-8 py-5">Data Liberação</th>
-                <th className="px-8 py-5 text-right">Status</th>
+                <th className="px-4 py-3">Cliente / Pedido</th>
+                <th className="px-4 py-3">Valor Pedido</th>
+                <th className="px-4 py-3">Sua Comissão</th>
+                <th className="px-4 py-3">Data Liberação</th>
+                <th className="px-4 py-3 text-right">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1763,19 +1763,19 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
                 return (
                   <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-8 py-5">
+                    <td className="px-4 py-3">
                       <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
                       <p className="text-[9px] font-mono text-slate-400 mt-1">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
                     </td>
-                    <td className="px-8 py-5 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
-                    <td className="px-8 py-5 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
-                    <td className="px-8 py-5">
+                    <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
+                    <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
+                    <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <Calendar size={14} className="text-blue-500" />
                         <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
                       </div>
                     </td>
-                    <td className="px-8 py-5 text-right">
+                    <td className="px-4 py-3 text-right">
                       <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
                         isAvailable ? 'bg-emerald-50 text-emerald-700' :
                           'bg-orange-50 text-orange-700'
