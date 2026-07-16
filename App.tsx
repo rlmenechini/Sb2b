@@ -482,10 +482,11 @@ const App: React.FC = () => {
     secondaryColor: '#004a99'
   });
 
-  // Cálculo de Descontos por Categoria/Subcategoria (Afiliado/Gerente)
+  // Cálculo de Descontos por Categoria/Subcategoria (Afiliado/Gerente e demais funções não-cliente)
   // Regra: Desconto da Categoria tem prioridade. Se for 0, usa o desconto da Subcategoria do produto.
   const productsWithDiscounts = React.useMemo(() => {
-    const affiliate = activeAffiliate || (['AFFILIATE', 'MANAGER'].includes(currentUser?.role || '') ? currentUser : null);
+    const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA', 'ADMIN'];
+    const affiliate = activeAffiliate || (NON_CUSTOMER_ROLES.includes(currentUser?.role || '') ? currentUser : null);
 
     if (!affiliate) return products;
 
