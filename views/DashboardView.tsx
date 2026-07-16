@@ -1796,8 +1796,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Vendas com Data de Liberação */}
       {activeSubTab === 'sales' && (
-        <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm animate-in slide-in-from-bottom-4">
-          <div className="p-8 border-b border-slate-50 flex flex-col lg:flex-row gap-6 justify-between items-start lg:items-center bg-slate-50/30">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm animate-in slide-in-from-bottom-4">
+          <div className="p-4 border-b border-slate-50 flex flex-col lg:flex-row gap-3 justify-between items-start lg:items-center bg-slate-50/30">
             <h3 className="text-xl font-black text-slate-900 italic">Histórico de Comissões</h3>
 
             <div className="flex flex-wrap items-center gap-4 w-full lg:w-auto">
@@ -1857,11 +1857,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <table className="w-full text-left">
             <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
               <tr>
-                <th className="px-8 py-5">Pedido / Cliente</th>
-                <th className="px-8 py-5">Valor Pedido</th>
-                <th className="px-8 py-5">Sua Comissão</th>
-                <th className="px-8 py-5">Data Liberação</th>
-                <th className="px-8 py-5 text-right">Status</th>
+                <th className="px-4 py-3">Pedido / Cliente</th>
+                <th className="px-4 py-3">Valor Pedido</th>
+                <th className="px-4 py-3">Sua Comissão</th>
+                <th className="px-4 py-3">Data Liberação</th>
+                <th className="px-4 py-3 text-right">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1869,7 +1869,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
                 return (
                   <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-8 py-5">
+                    <td className="px-4 py-3">
                       <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
                       <div className="flex items-center gap-2 mt-1">
                         <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
@@ -1883,15 +1883,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         )}
                       </div>
                     </td>
-                    <td className="px-8 py-5 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
-                    <td className="px-8 py-5 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
-                    <td className="px-8 py-5">
+                    <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
+                    <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
+                    <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <Calendar size={14} className="text-blue-500" />
                         <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
                       </div>
                     </td>
-                    <td className="px-8 py-5 text-right">
+                    <td className="px-4 py-3 text-right">
                       <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
                         isAvailable ? 'bg-emerald-50 text-emerald-700' :
                           'bg-orange-50 text-orange-700'
@@ -2109,32 +2109,32 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Meus Saques */}
       {activeSubTab === 'withdrawals' && (
-        <div className="space-y-6 animate-in slide-in-from-bottom-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm text-center group hover:border-emerald-100 transition-all">
+        <div className="space-y-4 animate-in slide-in-from-bottom-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-emerald-100 transition-all">
               <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">Total Recebido (Pago)</p>
               <h4 className="text-3xl font-black text-emerald-600 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawn)}</h4>
-              <div className="mt-4 opacity-0 group-hover:opacity-100 transition-opacity"><CheckCircle size={20} className="mx-auto text-emerald-100" /></div>
+              <div className="mt-2 opacity-0 group-hover:opacity-100 transition-opacity"><CheckCircle size={18} className="mx-auto text-emerald-100" /></div>
             </div>
-            <div className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm text-center group hover:border-orange-100 transition-all">
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-orange-100 transition-all">
               <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">Em Processamento</p>
               <h4 className="text-3xl font-black text-orange-500 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawalPending)}</h4>
-              <div className="mt-4 opacity-0 group-hover:opacity-100 transition-opacity"><Clock size={20} className="mx-auto text-orange-100" /></div>
+              <div className="mt-2 opacity-0 group-hover:opacity-100 transition-opacity"><Clock size={18} className="mx-auto text-orange-100" /></div>
             </div>
-            <div className="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm text-center group hover:border-blue-100 transition-all">
+            <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-blue-100 transition-all">
               <p className="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest">Saldo para Retirada</p>
               <h4 className="text-3xl font-black text-[#002b5c] italic tracking-tighter">R$ {formatCurrency(stats.availableBalance)}</h4>
-              <div className="mt-4 opacity-0 group-hover:opacity-100 transition-opacity"><Wallet size={20} className="mx-auto text-blue-100" /></div>
+              <div className="mt-2 opacity-0 group-hover:opacity-100 transition-opacity"><Wallet size={18} className="mx-auto text-blue-100" /></div>
             </div>
           </div>
 
-          <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
-            <div className="p-8 border-b border-slate-50 flex items-center justify-between">
-              <h3 className="text-xl font-black text-slate-900 italic flex items-center gap-2"><History size={20} /> Histórico de Solicitações</h3>
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="p-4 border-b border-slate-50 flex items-center justify-between">
+              <h3 className="text-xl font-black text-slate-900 italic flex items-center gap-2"><History size={18} /> Histórico de Solicitações</h3>
               <button
                 onClick={() => setShowWithdrawalModal(true)}
                 disabled={stats.availableBalance < MINIMUM_WITHDRAWAL}
-                className="bg-[#002b5c] disabled:opacity-50 text-white px-8 py-2.5 rounded-xl text-[10px] font-black uppercase shadow-lg shadow-blue-900/10 active:scale-95 transition-all"
+                className="bg-[#002b5c] disabled:opacity-50 text-white px-6 py-2 rounded-xl text-[10px] font-black uppercase shadow-lg shadow-blue-900/10 active:scale-95 transition-all"
               >
                 Solicitar Saque
               </button>
@@ -2142,11 +2142,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <table className="w-full text-left">
               <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                 <tr>
-                  <th className="px-8 py-5">Código</th>
-                  <th className="px-8 py-5">Data Solicitação</th>
-                  <th className="px-8 py-5">Valor Bruto</th>
-                  <th className="px-8 py-5">Destino PIX</th>
-                  <th className="px-8 py-5 text-right">Status</th>
+                  <th className="px-4 py-3">Código</th>
+                  <th className="px-4 py-3">Data Solicitação</th>
+                  <th className="px-4 py-3">Valor Bruto</th>
+                  <th className="px-4 py-3">Destino PIX</th>
+                  <th className="px-4 py-3 text-right">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -2158,7 +2158,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
                     .map(w => (
                       <tr key={w.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-8 py-5 font-mono text-[10px] font-black text-slate-400 uppercase flex items-center gap-2">
+                        <td className="px-4 py-3 font-mono text-[10px] font-black text-slate-400 uppercase flex items-center gap-2">
                           #{w.id.slice(-8)}
                           {w.declarationCommissions && w.declarationTaxes && w.declarationNoEmployment && (
                             <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5" title="Declarações Legais Aceitas">
@@ -2177,12 +2177,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             </a>
                           )}
                         </td>
-                        <td className="px-8 py-5">
+                        <td className="px-4 py-3">
                           <p className="text-xs font-black text-slate-800">{new Date(w.createdAt).toLocaleDateString('pt-BR')}</p>
                           <p className="text-[9px] font-bold text-slate-400">{new Date(w.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
                         </td>
-                        <td className="px-8 py-5 font-black text-[#002b5c] italic">R$ {formatCurrency(w.amount)}</td>
-                        <td className="px-8 py-5 text-xs font-bold text-slate-700 truncate max-w-[180px]">
+                        <td className="px-4 py-3 font-black text-[#002b5c] italic">R$ {formatCurrency(w.amount)}</td>
+                        <td className="px-4 py-3 text-xs font-bold text-slate-700 truncate max-w-[180px]">
                           {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? (
                             <span className="text-emerald-600 flex items-center gap-1.5 font-black uppercase tracking-tight text-[10px]">
                               <Wallet size={12} /> Saldo Usado na Loja
@@ -2191,7 +2191,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             w.pixKey
                           )}
                         </td>
-                        <td className="px-8 py-5 text-right">
+                        <td className="px-4 py-3 text-right">
                           <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
                             w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-700' :
                             w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
