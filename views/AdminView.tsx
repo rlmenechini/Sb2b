@@ -3597,70 +3597,72 @@ const AdminView: React.FC<AdminViewProps> = ({
 
               {showUserForm && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-                  <div className="bg-white w-full max-w-4xl rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-                    <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                      <div>
-                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">{editingUser ? 'Editar Perfil' : 'Cadastrar Usuário'}</h3>
-                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Gerenciamento de acesso e dados do sistema</p>
+                  <div className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-5 py-3 flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-7 h-7 rounded-xl bg-white/10 flex items-center justify-center">
+                          <UserIcon size={13} className="text-white" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-black text-white italic tracking-tight">{editingUser ? 'Editar Perfil' : 'Cadastrar Usuário'}</h3>
+                          <p className="text-[8px] text-blue-200 font-bold uppercase tracking-widest">Gerenciamento de acesso e dados do sistema</p>
+                        </div>
                       </div>
-                      <button onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="p-3 bg-white border border-slate-200 rounded-2xl hover:rotate-90 transition-all shadow-sm"><X size={20} /></button>
+                      <button onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="p-2 bg-white/10 hover:bg-white/20 rounded-xl hover:rotate-90 transition-all">
+                        <X size={15} className="text-white" />
+                      </button>
                     </div>
 
-                    <div className="px-8 py-4 bg-white border-b border-slate-50 flex gap-4 overflow-x-auto scrollbar-hide">
+                    {/* Tabs */}
+                    <div className="px-4 py-2 bg-white border-b border-slate-100 flex gap-1.5 overflow-x-auto scrollbar-hide">
                       {[
-                        { id: 'ident', label: 'Identificação', icon: <UserIcon size={16} /> },
-                        { id: 'address', label: 'Endereço', icon: <MapPin size={16} /> },
-                        { id: 'bank', label: 'Financeiro', icon: <Landmark size={16} /> }
+                        { id: 'ident', label: 'Identificação', icon: <UserIcon size={11} /> },
+                        { id: 'address', label: 'Endereço', icon: <MapPin size={11} /> },
+                        { id: 'bank', label: 'Financeiro', icon: <Landmark size={11} /> }
                       ].map(tab => (
                         <button
                           key={tab.id}
                           type="button"
                           onClick={() => setUserFormTab(tab.id as any)}
-                          className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${userFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100 shadow-sm' : 'text-slate-400 hover:bg-slate-50'}`}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${userFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100 shadow-sm' : 'text-slate-400 hover:bg-slate-50'}`}
                         >
                           {tab.icon} {tab.label}
                         </button>
                       ))}
                     </div>
 
-                    <form onSubmit={handleUserSubmit} className="flex-1 overflow-y-auto p-10 space-y-10">
+                    <form onSubmit={handleUserSubmit} className="flex-1 overflow-y-auto p-4 space-y-3">
                       {userFormTab === 'ident' && (
-                        <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NOME COMPLETO *</label>
-                              <input required value={userForm.name} onChange={e => setUserForm({ ...userForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                        <div className="space-y-3 animate-in slide-in-from-bottom-2 duration-300">
+
+                          {/* Dados Pessoais */}
+                          <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                            <div className="bg-gradient-to-r from-slate-700 to-slate-600 px-4 py-2.5 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><UserIcon size={11} className="text-white" /></div>
+                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados Pessoais</p>
                             </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">E-MAIL *</label>
-                              <input required type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
-                            </div>
-                            <div className="grid grid-cols-1 gap-8">
-                              <div className="space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF/CNPJ *</label>
-                                <div className="relative group">
-                                  <input
-                                    required
-                                    type={showCPF ? "text" : "password"}
-                                    value={userForm.cpf}
-                                    onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })}
-                                    placeholder="000.000.000-00 ou 00.000.000/0000-00"
-                                    className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowCPF(!showCPF)}
-                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#002b5c] transition-colors"
-                                  >
-                                    {showCPF ? <EyeOff size={18} /> : <Eye size={18} />}
-                                  </button>
+                            <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">NOME COMPLETO *</label>
+                                <input required value={userForm.name} onChange={e => setUserForm({ ...userForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">E-MAIL *</label>
+                                <input required type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF/CNPJ *</label>
+                                <div className="relative">
+                                  <input required type={showCPF ? "text" : "password"} value={userForm.cpf} onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })} placeholder="000.000.000-00" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 pr-10 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                                  <button type="button" onClick={() => setShowCPF(!showCPF)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#002b5c] transition-colors">{showCPF ? <EyeOff size={14} /> : <Eye size={14} />}</button>
                                 </div>
                               </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                              <div className="space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
-                                  <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none cursor-pointer">
+                              <div className="grid grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
+                                  <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer">
                                     <option value={UserRole.ADMIN}>Administrador</option>
                                     <option value={UserRole.DIRETORA_EXECUTIVA}>Diretor Executivo</option>
                                     <option value={UserRole.EMBAIXADORA}>Embaixador</option>
@@ -3669,162 +3671,160 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     <option value={UserRole.AFFILIATE}>Afiliado</option>
                                     <option value={UserRole.CUSTOMER}>Cliente</option>
                                   </select>
-                              </div>
-                              <div className="space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">TEL / WHATSAPP</label>
-                                <input value={userForm.phone} onChange={e => setUserForm({ ...userForm, phone: maskPhone(e.target.value) })} placeholder="(00) 00000-0000" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">TEL / WHATSAPP</label>
+                                  <input value={userForm.phone} onChange={e => setUserForm({ ...userForm, phone: maskPhone(e.target.value) })} placeholder="(00) 00000-0000" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none" />
+                                </div>
                               </div>
                             </div>
-                            {editingUser && (
-                              <div className="space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">AÇÕES DE ACESSO</label>
+                          </section>
+
+                          {/* Acesso (somente editando) */}
+                          {editingUser && (
+                            <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                              <div className="bg-gradient-to-r from-orange-600 to-orange-500 px-4 py-2.5 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><Fingerprint size={11} className="text-white" /></div>
+                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Ações de Acesso</p>
+                              </div>
+                              <div className="p-4">
                                 <button
                                   type="button"
                                   onClick={async () => {
                                     if (window.confirm('Deseja resetar a senha deste usuário para Onbio123 e forçar a troca no próximo login?')) {
                                       try {
-                                        const { error } = await supabase.auth.admin.updateUserById(
-                                          editingUser.auth_id!,
-                                          { password: 'Onbio123', user_metadata: { must_reset_password: true } }
-                                        );
+                                        const { error } = await supabase.auth.admin.updateUserById(editingUser.auth_id!, { password: 'Onbio123', user_metadata: { must_reset_password: true } });
                                         if (error) throw error;
-
-                                        await onUpdateUser(editingUser.id, {
-                                          mustResetPassword: true
-                                        });
+                                        await onUpdateUser(editingUser.id, { mustResetPassword: true });
                                         setSuccessMessage('Senha resetada para: Onbio123.');
                                         setTimeout(() => setSuccessMessage(null), 5000);
-                                      } catch (err: any) {
-                                        alert('Erro ao resetar senha: ' + err.message);
-                                      }
+                                      } catch (err: any) { alert('Erro ao resetar senha: ' + err.message); }
                                     }
                                   }}
-                                  className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-orange-50 text-orange-600 rounded-2xl font-black uppercase hover:bg-orange-600 hover:text-white transition-all group"
+                                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-50 text-orange-600 border border-orange-100 rounded-xl font-black text-[9px] uppercase tracking-widest hover:bg-orange-600 hover:text-white transition-all group"
                                 >
-                                  <Fingerprint className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                                  Forçar Reset de Senha
+                                  <Fingerprint size={13} className="group-hover:scale-110 transition-transform" />
+                                  Forçar Reset de Senha (→ Onbio123)
                                 </button>
-                                <p className="text-[9px] text-slate-400 font-medium ml-1">
-                                  A senha será definida temporariamente como <span className="font-bold">Onbio123</span>.
-                                </p>
                               </div>
-                            )}
-                          </div>
+                            </section>
+                          )}
+
+                          {/* Rede */}
                           {(userForm.role !== UserRole.CUSTOMER && userForm.role !== UserRole.ADMIN) && (
-                            <div className="bg-blue-50 p-6 rounded-2xl border border-blue-100 space-y-4">
-                              <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Configuração de Rede (Hierarquia)</p>
-                              <div className="grid grid-cols-1 gap-4">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CÓDIGO DE AFILIADO</label>
-                                <input
-                                  placeholder="Cód. Afiliado (Ex: BOB2024)"
-                                  value={userForm.affiliateCode}
-                                  onChange={e => setUserForm({ ...userForm, affiliateCode: e.target.value.toUpperCase() })}
-                                  readOnly={!!editingUser?.affiliateCode}
-                                  disabled={!!editingUser?.affiliateCode}
-                                  className={`bg-white border border-blue-200 px-4 py-3 rounded-xl font-black uppercase ${editingUser?.affiliateCode ? 'opacity-50 cursor-not-allowed bg-slate-100' : ''}`}
-                                />
+                            <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                              <div className="bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2.5 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><Layers size={11} className="text-white" /></div>
+                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Configuração de Rede</p>
                               </div>
-                              {userForm.role !== UserRole.DIRETORA_EXECUTIVA && (
-                                <div className="grid grid-cols-1 gap-2 mt-4">
-                                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">LÍDER DIRETO</label>
-                                  <div className="relative">
-                                    <select
-                                      value={userForm.managerId || ''}
-                                      onChange={e => setUserForm({ ...userForm, managerId: e.target.value })}
-                                      className="w-full bg-white border border-blue-200 px-4 py-3 rounded-xl font-bold appearance-none cursor-pointer focus:outline-none focus:border-[#002b5c] transition-all"
-                                    >
-                                      <option value="">Sem líder vinculado</option>
-                                      {users
-                                        .filter(u => {
+                              <div className="p-4 space-y-3">
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">CÓDIGO DE AFILIADO</label>
+                                  <input placeholder="Ex: BOB2024" value={userForm.affiliateCode} onChange={e => setUserForm({ ...userForm, affiliateCode: e.target.value.toUpperCase() })} readOnly={!!editingUser?.affiliateCode} disabled={!!editingUser?.affiliateCode} className={`w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-black text-sm uppercase ${editingUser?.affiliateCode ? 'opacity-50 cursor-not-allowed' : ''}`} />
+                                </div>
+                                {userForm.role !== UserRole.DIRETORA_EXECUTIVA && (
+                                  <div className="space-y-1">
+                                    <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">LÍDER DIRETO</label>
+                                    <div className="relative">
+                                      <select value={userForm.managerId || ''} onChange={e => setUserForm({ ...userForm, managerId: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer focus:outline-none focus:border-[#002b5c] transition-all">
+                                        <option value="">Sem líder vinculado</option>
+                                        {users.filter(u => {
                                           const allowedLeaderRoles = {
                                             [UserRole.EMBAIXADORA]: [UserRole.DIRETORA_EXECUTIVA, UserRole.ADMIN],
                                             [UserRole.SUPERVISORA]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.ADMIN],
                                             [UserRole.MANAGER]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.SUPERVISORA, UserRole.ADMIN],
                                             [UserRole.AFFILIATE]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.SUPERVISORA, UserRole.MANAGER, UserRole.ADMIN],
                                           }[userForm.role as UserRole] || [UserRole.ADMIN];
-                                          
                                           return allowedLeaderRoles.includes(u.role) && u.id !== editingUser?.id;
-                                        })
-                                        .sort((a, b) => a.name.localeCompare(b.name))
-                                        .map(m => (
-                                          <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
-                                        ))}
-                                    </select>
-                                    <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
+                                        }).sort((a, b) => a.name.localeCompare(b.name)).map(m => (<option key={m.id} value={m.id}>{m.name} ({m.role})</option>))}
+                                      </select>
+                                      <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={13} />
+                                    </div>
                                   </div>
-                                </div>
-                              )}
-                            </div>
+                                )}
+                              </div>
+                            </section>
                           )}
                         </div>
                       )}
 
                       {userFormTab === 'address' && (
-                        <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
-                          <div className="space-y-6">
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CEP *</label>
-                              <input value={userForm.address?.zipCode} onChange={e => handleCEPChange(e.target.value)} placeholder="00000-000" className="w-full bg-slate-50 border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none transition-all focus:bg-white" />
+                        <div className="space-y-3 animate-in slide-in-from-bottom-2 duration-300">
+                          <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                            <div className="bg-gradient-to-r from-indigo-600 to-indigo-500 px-4 py-2.5 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><MapPin size={11} className="text-white" /></div>
+                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Endereço de Entrega</p>
                             </div>
-                            <div className="grid grid-cols-12 gap-4">
-                              <div className="col-span-12 md:col-span-9 space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">RUA/AV *</label>
-                                <input value={userForm.address?.street} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                            <div className="p-4 space-y-3">
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">CEP *</label>
+                                <input value={userForm.address?.zipCode} onChange={e => handleCEPChange(e.target.value)} placeholder="00000-000" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-black text-sm text-[#002b5c] outline-none transition-all focus:bg-white focus:border-[#002b5c]" />
                               </div>
-                              <div className="col-span-12 md:col-span-3 space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nº *</label>
-                                <input value={userForm.address?.number} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, number: e.target.value.replace(/\D/g, '') } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
+                              <div className="grid grid-cols-12 gap-3">
+                                <div className="col-span-9 space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">RUA/AV *</label>
+                                  <input value={userForm.address?.street} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none" />
+                                </div>
+                                <div className="col-span-3 space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nº *</label>
+                                  <input value={userForm.address?.number} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, number: e.target.value.replace(/\D/g, '') } })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none" />
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">COMPLEMENTO</label>
+                                <input value={userForm.address?.complement} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, complement: e.target.value } })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">BAIRRO</label>
+                                <input value={userForm.address?.neighborhood} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, neighborhood: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none" />
+                              </div>
+                              <div className="grid grid-cols-12 gap-3">
+                                <div className="col-span-9 space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">CIDADE *</label>
+                                  <input value={userForm.address?.city} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, city: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none" />
+                                </div>
+                                <div className="col-span-3 space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">UF *</label>
+                                  <input maxLength={2} value={userForm.address?.state} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, state: e.target.value.toUpperCase() } })} placeholder="UF" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-black text-sm text-center outline-none" />
+                                </div>
                               </div>
                             </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">COMPLEMENTO</label>
-                              <input value={userForm.address?.complement} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, complement: e.target.value } })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
-                            </div>
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">BAIRRO</label>
-                              <input value={userForm.address?.neighborhood} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, neighborhood: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
-                            </div>
-                            <div className="grid grid-cols-12 gap-4">
-                              <div className="col-span-12 md:col-span-9 space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CIDADE *</label>
-                                <input value={userForm.address?.city} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, city: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
-                              </div>
-                              <div className="col-span-12 md:col-span-3 space-y-2">
-                                <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">ESTADO (UF) *</label>
-                                <input maxLength={2} value={userForm.address?.state} onChange={e => setUserForm({ ...userForm, address: { ...userForm.address!, state: e.target.value.toUpperCase() } })} placeholder="UF" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-black text-center outline-none" />
-                              </div>
-                            </div>
-                          </div>
+                          </section>
                         </div>
                       )}
 
                       {userFormTab === 'bank' && (
-                        <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
-                          <div className="bg-emerald-50/50 p-8 rounded-[2rem] border border-emerald-100 flex items-center gap-6">
-                            <Landmark size={32} className="text-emerald-600" />
-                            <div>
-                              <h4 className="font-black text-emerald-600 italic tracking-tight">Dados de Repasse</h4>
-                              <p className="text-xs text-slate-500 font-medium">Informações obrigatórias para liquidação de comissões.</p>
+                        <div className="space-y-3 animate-in slide-in-from-bottom-2 duration-300">
+                          <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                            <div className="bg-gradient-to-r from-emerald-700 to-emerald-600 px-4 py-2.5 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><Landmark size={11} className="text-white" /></div>
+                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados de Repasse</p>
                             </div>
-                          </div>
-                          <div className="space-y-2">
-                            <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CHAVE PIX PRINCIPAL *</label>
-                            <input value={userForm.bankAccount?.pixKey} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none" />
-                          </div>
+                            <div className="p-4 space-y-3">
+                              <div className="flex items-center gap-3 bg-emerald-50 rounded-xl border border-emerald-100 px-3 py-2.5">
+                                <Landmark size={16} className="text-emerald-600 flex-shrink-0" />
+                                <p className="text-[9px] text-emerald-700 font-bold">Informações obrigatórias para liquidação de comissões via PIX.</p>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">CHAVE PIX PRINCIPAL *</label>
+                                <input value={userForm.bankAccount?.pixKey} onChange={e => setUserForm({ ...userForm, bankAccount: { ...userForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-black text-sm text-[#002b5c] outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                              </div>
+                            </div>
+                          </section>
                         </div>
                       )}
                     </form>
 
-                    <div className="p-8 border-t border-slate-100 bg-slate-50/50 flex gap-4 justify-between items-center">
-                      <button type="button" onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="px-6 py-3 text-slate-400 font-black uppercase text-[10px] tracking-widest hover:text-slate-600 transition-colors">DESCARTAR</button>
-                      <div className="flex gap-4">
+                    <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex justify-between items-center">
+                      <button type="button" onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="px-3 py-1.5 text-slate-400 font-black uppercase text-[9px] tracking-widest hover:text-slate-600 transition-colors">DESCARTAR</button>
+                      <div className="flex gap-2">
                         {userFormTab !== 'ident' && (
-                          <button type="button" onClick={() => setUserFormTab(userFormTab === 'bank' ? 'address' : 'ident')} className="px-6 py-2 bg-white border border-slate-200 rounded-xl font-black uppercase text-[10px] hover:bg-slate-50 transition-all">VOLTAR</button>
+                          <button type="button" onClick={() => setUserFormTab(userFormTab === 'bank' ? 'address' : 'ident')} className="px-4 py-2 bg-white border border-slate-200 rounded-lg font-black uppercase text-[9px] hover:bg-slate-50 transition-all">VOLTAR</button>
                         )}
                         {userFormTab !== 'bank' ? (
-                          <button type="button" onClick={() => setUserFormTab(userFormTab === 'ident' ? 'address' : 'bank')} className="px-6 py-2 bg-slate-900 text-white rounded-xl font-black uppercase text-[10px] flex items-center gap-2 hover:brightness-110 transition-all">PRÓXIMO <ArrowRight size={12} /></button>
+                          <button type="button" onClick={() => setUserFormTab(userFormTab === 'ident' ? 'address' : 'bank')} className="px-5 py-2 bg-[#002b5c] text-white rounded-lg font-black uppercase text-[9px] flex items-center gap-1.5 hover:brightness-110 transition-all">PRÓXIMO <ArrowRight size={11} /></button>
                         ) : (
-                          <button type="button" onClick={handleUserSubmit} className="px-8 py-2 bg-[#002b5c] text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow-lg hover:brightness-125 transition-all flex items-center gap-2"><Save size={14} /> CONCLUIR</button>
+                          <button type="button" onClick={handleUserSubmit} className="px-5 py-2 bg-[#002b5c] text-white rounded-lg font-black uppercase text-[9px] tracking-widest shadow-lg hover:brightness-125 transition-all flex items-center gap-1.5"><Save size={12} /> CONCLUIR</button>
                         )}
                       </div>
                     </div>
