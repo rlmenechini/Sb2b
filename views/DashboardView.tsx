@@ -1438,8 +1438,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Cabeçalho */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
-          <h1 className="text-3xl font-black text-slate-900 tracking-tight italic uppercase">Painel de Performance</h1>
-          <p className="text-slate-500 font-medium">Gestão de resultados Onbio.</p>
+          <h1 className="text-xl font-black text-slate-900 tracking-tight italic uppercase">Painel de Performance</h1>
+          <p className="text-slate-400 text-xs font-medium">Gestão de resultados Onbio.</p>
         </div>
         <div className="flex gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm overflow-x-auto lg:overflow-x-visible scrollbar-hide">
           {['overview', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
