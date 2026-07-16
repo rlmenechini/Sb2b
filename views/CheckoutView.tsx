@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
-import { CartItem, Order, OrderStatus, PaymentMethod, Coupon, UserAddress, User, PaymentConfig, UserCard, Product } from '../types';
+import { CartItem, Order, OrderStatus, PaymentMethod, Coupon, UserAddress, User, PaymentConfig, UserCard, Product, Commission, WithdrawalRequest, UserRole } from '../types';
 import { calculateFreight } from '../src/services/superfrete';
 import {
   Trash2, Plus, Minus, ArrowLeft, CreditCard, ShieldCheck,
@@ -8,7 +8,7 @@ import {
   QrCode, Receipt, Loader2, ArrowRight, ReceiptText, Banknote,
   UserCheck, User as UserIcon, Calendar as CalendarIcon, Lock, Package,
   Zap, Clock, Info, ShieldAlert, CreditCard as CardIcon, FileText, AlertTriangle,
-  X, Warehouse, Ruler, Scale, Copy, Sparkles, Edit
+  X, Warehouse, Ruler, Scale, Copy, Sparkles, Edit, Wallet
 } from 'lucide-react';
 import { generatePixData, getSavedCards, saveCard } from '../src/services/payment';
 import { ConsentCheckbox } from '../components/LGPDConsent';
@@ -45,10 +45,12 @@ interface CheckoutViewProps {
   onCheckoutSuccess?: (shouldRedirect?: boolean, tab?: string) => void;
   products?: Product[];
   isSandbox?: boolean;
+  commissions?: Commission[];
+  withdrawalRequests?: WithdrawalRequest[];
 }
 
 const CheckoutView: React.FC<CheckoutViewProps> = ({
-  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess, products, isSandbox
+  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess, products, isSandbox, commissions, withdrawalRequests
 }) => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.MERCADO_PAGO);
   const [couponInput, setCouponInput] = useState('');
@@ -60,6 +62,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
+  
+  const [useCommissionBalance, setUseCommissionBalance] = useState(false);
+  
+  const availableBalance = useMemo(() => {
+    if (!currentUser || currentUser.role === UserRole.CUSTOMER || !commissions || !withdrawalRequests) return 0;
+    const today = new Date();
+    const myCommissions = commissions.filter(c => c.userId === currentUser.id);
+    const availableCommissions = myCommissions.filter(c => new Date(c.releaseDate) <= today);
+    const rawAvailableBalance = availableCommissions.reduce((acc, c) => acc + c.amount, 0);
+    const myWithdrawals = withdrawalRequests.filter(w => w.userId === currentUser.id);
+    const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
+    return Math.max(0, rawAvailableBalance - totalWithdrawalPending);
+  }, [currentUser, commissions, withdrawalRequests]);
 
   const [isCustomAddress, setIsCustomAddress] = useState(!currentUser?.address?.zipCode);
   const [address, setAddress] = useState<UserAddress>(currentUser?.address || {
@@ -329,12 +344,21 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return Math.min(safeNum(appliedCoupon.value), sub);
   }, [appliedCoupon, eligibleSubtotal]);
 
+  const usedBalance = useMemo(() => {
+    if (!useCommissionBalance || availableBalance <= 0) return 0;
+    const sub = safeNum(subtotal);
+    const ship = safeNum(selectedShipping?.price);
+    const disc = safeNum(discountAmount);
+    const amountBeforeBalance = safeNum(Math.max(0, sub + ship - disc).toFixed(2));
+    return Math.min(availableBalance, amountBeforeBalance);
+  }, [useCommissionBalance, availableBalance, subtotal, selectedShipping, discountAmount]);
+
   const total = useMemo(() => {
     const sub = safeNum(subtotal);
     const ship = safeNum(selectedShipping?.price);
     const disc = safeNum(discountAmount);
-    return safeNum(Math.max(0, sub + ship - disc).toFixed(2));
-  }, [subtotal, selectedShipping, discountAmount]);
+    return safeNum(Math.max(0, sub + ship - disc - usedBalance).toFixed(2));
+  }, [subtotal, selectedShipping, discountAmount, usedBalance]);
 
   const totalWithInterest = useMemo(() => {
     const isCard = paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.CARD;
@@ -991,8 +1015,33 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       shippingAddress: address,
       customerEmail: payerEmail,
       customerName: cardData.name || currentUser?.name || 'Cliente',
-      installments: (paymentMethod === PaymentMethod.PIX) ? 1 : installments
+      installments: (paymentMethod === PaymentMethod.PIX) ? 1 : installments,
+      payment_data: usedBalance > 0 ? { commissionBalanceUsed: usedBalance } : undefined,
     };
+
+    // Fluxo: Pedido pago INTEGRALMENTE com saldo de comissões (total === 0)
+    if (useCommissionBalance && total === 0) {
+      const fullBalanceOrder = {
+        ...orderData,
+        status: OrderStatus.APPROVED,
+        paymentMethod: PaymentMethod.COMMISSION_BALANCE,
+        payment_data: { commissionBalanceUsed: usedBalance, paymentStatus: 'approved' },
+      };
+      (async () => {
+        try {
+          await onPlaceOrder(fullBalanceOrder, { silent: true });
+          setPaymentSuccess(true);
+          setSuccessMessage('✓ Pedido pago com seu saldo! Redirecionando...');
+          sessionStorage.removeItem('onbio_pay_lock_global');
+          releaseLock();
+          setTimeout(() => { if (onCheckoutSuccess) onCheckoutSuccess(true, 'orders'); }, 3000);
+        } catch (err: any) {
+          setErrorMessage(err.message || 'Erro ao finalizar pedido com saldo.');
+          releaseLock();
+        }
+      })();
+      return;
+    }
 
     if (paymentMethod === PaymentMethod.MERCADO_PAGO) {
       console.log('[MP] Starting Mercado Pago payment flow for order:', orderData.id);
@@ -1720,27 +1769,58 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <h3 className="text-base font-bold text-[#002b5c]">Pagamento</h3>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
-                  { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
-                ].map((m) => (
-                  <button
-                    key={m.type}
-                    onClick={() => {
-                      setPaymentMethod(m.type as any);
-                      if (showValidationAlert) setShowValidationAlert(false);
-                    }}
-                    className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
-                  >
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
-                    <div>
-                      <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none">{m.label}</p>
-                      <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none">{m.sub}</p>
+              {availableBalance > 0 && (
+                <div className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col gap-2 ${useCommissionBalance ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`} onClick={() => setUseCommissionBalance(!useCommissionBalance)}>
+                  <div className="flex justify-between items-center">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${useCommissionBalance ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-100 text-slate-400'}`}>
+                        <Wallet size={18} />
+                      </div>
+                      <div>
+                        <p className={`font-black text-[10px] uppercase tracking-tight leading-none ${useCommissionBalance ? 'text-emerald-700' : 'text-slate-700'}`}>Usar Saldo</p>
+                        <p className="text-[9px] font-bold text-slate-400 mt-1 leading-none">Disponível: R$ {formatCurrency(availableBalance)}</p>
+                      </div>
                     </div>
-                  </button>
-                ))}
-              </div>
+                    <div className={`w-10 h-5 rounded-full flex items-center px-1 transition-colors ${useCommissionBalance ? 'bg-emerald-500' : 'bg-slate-200'}`}>
+                      <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${useCommissionBalance ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </div>
+                  </div>
+                  {useCommissionBalance && (
+                    <p className="text-[10px] text-emerald-600 font-bold ml-11 leading-none">
+                      (-) Abatimento de R$ {formatCurrency(usedBalance)} no pedido
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {total > 0 && (
+                <>
+                  {availableBalance > 0 && useCommissionBalance && (
+                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mt-2 ml-1">Completar o restante via:</p>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
+                      { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
+                    ].map((m) => (
+                      <button
+                        key={m.type}
+                        onClick={() => {
+                          setPaymentMethod(m.type as any);
+                          if (showValidationAlert) setShowValidationAlert(false);
+                        }}
+                        className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
+                      >
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
+                        <div>
+                          <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none">{m.label}</p>
+                          <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none">{m.sub}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
 
               {isCardPayment && (
                 <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
@@ -1977,6 +2057,15 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                   <span className="text-sm">- R$ {formatCurrency(discountAmount)}</span>
                 </div>
               )}
+              {usedBalance > 0 && (
+                <div className="flex justify-between items-center text-emerald-400">
+                  <div className="flex items-center gap-2">
+                    <Wallet size={12} />
+                    <span>Saldo Comissões</span>
+                  </div>
+                  <span className="text-sm">- R$ {formatCurrency(usedBalance)}</span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-3 pt-6 border-t border-white/10">
@@ -2004,10 +2093,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                   <p className="text-[10px] font-semibold text-blue-400 mt-1">Incluindo taxas de parcelamento</p>
                 )}
               </div>
-              {(affiliateSavings + discountAmount) > 0 && (
+              {(affiliateSavings + discountAmount + usedBalance) > 0 && (
                 <div className="text-right">
                   <p className="text-xs font-bold text-emerald-400 mb-0.5">Economia</p>
-                  <p className="text-lg font-bold text-emerald-400 leading-none">R$ {formatCurrency(affiliateSavings + discountAmount)}</p>
+                  <p className="text-lg font-bold text-emerald-400 leading-none">R$ {formatCurrency(affiliateSavings + discountAmount + usedBalance)}</p>
                 </div>
               )}
             </div>

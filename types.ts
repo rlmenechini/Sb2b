@@ -24,7 +24,8 @@ export enum PaymentMethod {
   PIX = 'PIX',
   CARD = 'CARD',
   BOLETO = 'BOLETO',
-  MERCADO_PAGO = 'MERCADO_PAGO'
+  MERCADO_PAGO = 'MERCADO_PAGO',
+  COMMISSION_BALANCE = 'COMMISSION_BALANCE'
 }
 
 export interface LogisticsConfig {

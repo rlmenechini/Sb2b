@@ -2527,6 +2527,50 @@ const App: React.FC = () => {
         return [...prev, orderWithAffiliate];
       });
 
+      // Débito automático do saldo de comissões (Carteira Digital)
+      const commissionBalanceUsed = orderWithAffiliate.payment_data?.commissionBalanceUsed;
+      if (commissionBalanceUsed && commissionBalanceUsed > 0 && orderWithAffiliate.customerId) {
+        try {
+          const debitPayload = {
+            user_id: orderWithAffiliate.customerId,
+            amount: commissionBalanceUsed,
+            status: 'APPROVED',
+            pix_key: `PAGAMENTO_PEDIDO_${orderWithAffiliate.id}`,
+            bank_name: 'Débito Interno - Saldo Aplicado ao Pedido',
+            declaration_commissions: true,
+            declaration_taxes: true,
+            declaration_no_employment: true,
+            processed_at: new Date().toISOString(),
+          };
+          const { data: debitData, error: debitError } = await supabase
+            .from('withdrawal_requests')
+            .insert(debitPayload)
+            .select()
+            .single();
+          if (debitError) {
+            console.error('[Order] Error creating commission debit:', debitError);
+          } else if (debitData) {
+            const newDebit: WithdrawalRequest = {
+              id: debitData.id,
+              userId: debitData.user_id,
+              amount: debitData.amount,
+              status: 'APPROVED',
+              pixKey: debitData.pix_key,
+              bankName: debitData.bank_name,
+              createdAt: debitData.created_at,
+              processedAt: debitData.processed_at,
+              declarationCommissions: true,
+              declarationTaxes: true,
+              declarationNoEmployment: true,
+            };
+            setWithdrawalRequests(prev => [...prev, newDebit]);
+            console.log('[Order] Commission balance debited successfully:', commissionBalanceUsed);
+          }
+        } catch (debitErr) {
+          console.error('[Order] Commission debit failed:', debitErr);
+        }
+      }
+
       // Update coupon usage if applicable
       if (order.couponCode) {
         const coupon = coupons.find(c => c.code === order.couponCode);
@@ -4142,6 +4186,8 @@ const App: React.FC = () => {
               isSandbox={logisticsConfig.isSandbox}
               paymentConfig={paymentConfig}
               products={products}
+              commissions={commissions}
+              withdrawalRequests={withdrawalRequests}
             />
           )}
 
