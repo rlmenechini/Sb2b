@@ -1489,53 +1489,53 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Conteúdo Início */}
       {activeSubTab === 'overview' && (
-        <div className="space-y-8 animate-in slide-in-from-bottom-4 duration-500">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
-              <TrendingUp className="text-blue-600 mb-4" size={24} />
-              <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest">Seu Volume Direto ({months[filterMonth].slice(0, 3)})</p>
-              <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.totalSalesVolume)}</h3>
+        <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+              <TrendingUp className="text-blue-600 mb-2" size={18} />
+              <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest">Seu Volume Direto ({months[filterMonth].slice(0, 3)})</p>
+              <h3 className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.totalSalesVolume)}</h3>
             </div>
-            <div className="bg-[#002b5c] p-8 rounded-[2.5rem] text-white shadow-xl relative group overflow-hidden">
+            <div className="bg-[#002b5c] p-4 rounded-2xl text-white shadow-xl relative group overflow-hidden">
               <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-white/5 rounded-full blur-2xl"></div>
-              <Wallet className="text-emerald-400 mb-4 relative z-10" size={24} />
-              <p className="text-white/60 text-[10px] font-black uppercase tracking-widest relative z-10">Disponível para Saque</p>
-              <h3 className="text-2xl font-black tracking-tighter italic relative z-10">R$ {formatCurrency(stats.availableBalance)}</h3>
-              <button onClick={() => setShowWithdrawalModal(true)} className="absolute top-8 right-8 bg-emerald-500 text-white p-2 rounded-xl hover:scale-110 transition-transform shadow-lg z-20"><Plus size={16} strokeWidth={4} /></button>
+              <Wallet className="text-emerald-400 mb-2 relative z-10" size={18} />
+              <p className="text-white/60 text-[9px] font-black uppercase tracking-widest relative z-10">Disponível para Saque</p>
+              <h3 className="text-xl font-black tracking-tighter italic relative z-10">R$ {formatCurrency(stats.availableBalance)}</h3>
+              <button onClick={() => setShowWithdrawalModal(true)} className="absolute top-4 right-4 bg-emerald-500 text-white p-1.5 rounded-xl hover:scale-110 transition-transform shadow-lg z-20"><Plus size={14} strokeWidth={4} /></button>
             </div>
-            <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
-              <Clock className="text-orange-600 mb-4" size={24} />
-              <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest">Comissões Pendentes</p>
-              <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.pending)}</h3>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+              <Clock className="text-orange-600 mb-2" size={18} />
+              <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest">Comissões Pendentes</p>
+              <h3 className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.pending)}</h3>
             </div>
 
             {/* Link de Indicação / Vendas */}
-            <div className="bg-gradient-to-br from-indigo-600 to-blue-700 p-8 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between group overflow-hidden relative min-h-[200px]">
+            <div className="bg-gradient-to-br from-indigo-600 to-blue-700 p-4 rounded-2xl text-white shadow-xl flex flex-col justify-between group overflow-hidden relative">
               <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-700"></div>
-              <div className="relative z-10 space-y-4 flex-1 flex flex-col justify-between">
+              <div className="relative z-10 space-y-2 flex-1 flex flex-col justify-between">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Link2 size={24} className="text-indigo-200" />
-                    <p className="text-indigo-100 text-[10px] font-black uppercase tracking-widest">Link de Vendas</p>
+                  <div className="flex items-center gap-1.5">
+                    <Link2 size={16} className="text-indigo-200" />
+                    <p className="text-indigo-100 text-[9px] font-black uppercase tracking-widest">Link de Vendas</p>
                   </div>
                   <button
                     onClick={handleCopyLink}
                     disabled={!user.affiliateCode}
-                    className="text-[10px] font-black text-[#002b5c] hover:brightness-110 transition-all uppercase tracking-widest flex items-center gap-1.5 bg-white px-3.5 py-2 rounded-xl border border-white/5 shadow-md"
+                    className="text-[9px] font-black text-[#002b5c] hover:brightness-110 transition-all uppercase tracking-widest flex items-center gap-1 bg-white px-2.5 py-1.5 rounded-xl border border-white/5 shadow-md"
                   >
-                    <Copy size={12} /> Copiar
+                    <Copy size={10} /> Copiar
                   </button>
                 </div>
-                <div className="bg-white/10 p-3 rounded-2xl border border-white/10">
-                  <p className="text-[10px] font-mono truncate">{referralLink}</p>
+                <div className="bg-white/10 p-2 rounded-xl border border-white/10">
+                  <p className="text-[9px] font-mono truncate">{referralLink}</p>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
             {/* Gráfico de Vendas */}
-            <div className="lg:col-span-4 bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+            <div className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">Performance Mensal</h4>
@@ -1546,7 +1546,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   <span className="text-[10px] font-black">EM CRESCIMENTO</span>
                 </div>
               </div>
-              <div className="h-[250px] w-full">
+              <div className="h-[180px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={stats.monthlySalesData} margin={{ top: 22, right: 4, left: 4, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
