@@ -5372,13 +5372,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
                               <td className="px-4 py-2.5 text-xs font-bold text-slate-500">
                                 {req.createdAt ? new Date(req.createdAt).toLocaleDateString('pt-BR') : '---'}
+                                {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') && (
+                                  <span className="block text-[9px] text-emerald-500 mt-0.5 flex items-center gap-1"><Wallet size={10} />Uso na Loja</span>
+                                )}
                               </td>
                               <td className="px-4 py-2.5 font-black text-slate-900 text-xs">R$ {formatCurrency(req.amount)}</td>
                               <td className="px-4 py-2.5 text-right">
-                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-600' :
+                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                                  req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-600' :
+                                  req.status === 'APPROVED' ? 'bg-green-50 text-green-600' :
                                   req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
                                   }`}>
-                                  {req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
+                                  {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO' : req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
                                 </span>
                               </td>
                             </tr>

@@ -2180,13 +2180,25 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           <p className="text-[9px] font-bold text-slate-400">{new Date(w.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
                         </td>
                         <td className="px-8 py-5 font-black text-[#002b5c] italic">R$ {formatCurrency(w.amount)}</td>
-                        <td className="px-8 py-5 text-xs font-bold text-slate-700 truncate max-w-[180px]">{w.pixKey}</td>
+                        <td className="px-8 py-5 text-xs font-bold text-slate-700 truncate max-w-[180px]">
+                          {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? (
+                            <span className="text-emerald-600 flex items-center gap-1.5 font-black uppercase tracking-tight text-[10px]">
+                              <Wallet size={12} /> Saldo Usado na Loja
+                            </span>
+                          ) : (
+                            w.pixKey
+                          )}
+                        </td>
                         <td className="px-8 py-5 text-right">
-                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
+                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                            w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-700' :
+                            w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
                             w.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
                               'bg-red-50 text-red-700'
                             }`}>
-                            {w.status === 'APPROVED' ? 'EFETUADO' : w.status === 'PENDING' ? 'PROCESSANDO' : 'NEGADO'}
+                            {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO NO PEDIDO' : 
+                             w.status === 'APPROVED' ? 'EFETUADO' : 
+                             w.status === 'PENDING' ? 'PROCESSANDO' : 'NEGADO'}
                           </span>
                         </td>
                       </tr>
