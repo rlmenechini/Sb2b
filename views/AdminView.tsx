@@ -3152,62 +3152,73 @@ const AdminView: React.FC<AdminViewProps> = ({
                       )}
 
                       {orderViewTab === 'buyer' && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <section className="bg-white border border-slate-200 p-4.5 rounded-xl shadow-sm">
-                            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-2 mb-3 flex items-center gap-2"><Layers size={12} /> Informações de Origem</p>
+                        <div className="space-y-4">
+                          {/* Row 1: Origin + Buyer side-by-side */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                            {/* INFORMAÇÕES DE ORIGEM */}
                             {(() => {
                               const manager = users.find(u => u.id === selectedOrderForView.managerId);
                               const affiliate = users.find(u => u.id === selectedOrderForView.affiliateId);
-
                               return (
-                                <div className="space-y-2.5">
-                                  <div className="grid grid-cols-2 gap-2.5">
-                                    <div>
-                                      <p className="text-[9px] font-black text-slate-400 uppercase">Líder Direto</p>
-                                      {manager ? (
-                                        <div>
-                                          <p className="font-black text-xs text-slate-900 tracking-tight italic uppercase">{manager.name}</p>
-                                          <p className="text-[8px] text-slate-400 font-bold">{manager.email}</p>
-                                        </div>
-                                      ) : (
-                                        <p className="text-[10px] font-bold text-slate-300 italic">Sem Líder</p>
-                                      )}
+                                <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                                  <div className="bg-gradient-to-r from-slate-800 to-slate-700 px-4 py-2.5 flex items-center gap-2">
+                                    <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                      <Layers size={12} className="text-white" />
                                     </div>
-                                    <div>
-                                      <p className="text-[9px] font-black text-slate-400 uppercase">Afiliado Responsável</p>
-                                      {affiliate ? (
-                                        <div>
-                                          <p className="font-black text-xs text-slate-900 tracking-tight italic uppercase">{affiliate.name}</p>
-                                          <p className="text-[8px] text-slate-400 font-bold">{affiliate.email}</p>
-                                        </div>
-                                      ) : (
-                                        <p className="text-[10px] font-bold text-slate-300 italic">Sem Afiliado</p>
-                                      )}
-                                    </div>
+                                    <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Rede de Indicação</p>
                                   </div>
-                                  {!manager && !affiliate && (
-                                    <div className="bg-slate-50 p-2.5 rounded-lg border border-dashed border-slate-200 text-center">
-                                      <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Venda Direta (Sem Indicação)</p>
-                                    </div>
-                                  )}
-                                </div>
+                                  <div className="p-4 space-y-3">
+                                    {!manager && !affiliate ? (
+                                      <div className="flex flex-col items-center justify-center py-4 gap-2">
+                                        <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
+                                          <Layers size={16} className="text-slate-300" />
+                                        </div>
+                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center">Venda Direta<br/>Sem Indicação</p>
+                                      </div>
+                                    ) : (
+                                      <div className="space-y-2.5">
+                                        {manager && (
+                                          <div className="flex items-center gap-3 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                                            <div className="w-8 h-8 rounded-full bg-[#002b5c] flex items-center justify-center flex-shrink-0">
+                                              <span className="text-[10px] font-black text-white">{manager.name?.charAt(0).toUpperCase()}</span>
+                                            </div>
+                                            <div className="min-w-0">
+                                              <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Líder Direto</p>
+                                              <p className="font-black text-[11px] text-slate-900 uppercase truncate">{manager.name}</p>
+                                              <p className="text-[8px] text-slate-400 font-medium truncate">{manager.email}</p>
+                                            </div>
+                                          </div>
+                                        )}
+                                        {affiliate && (
+                                          <div className="flex items-center gap-3 p-2.5 bg-blue-50 rounded-xl border border-blue-100">
+                                            <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center flex-shrink-0">
+                                              <span className="text-[10px] font-black text-white">{affiliate.name?.charAt(0).toUpperCase()}</span>
+                                            </div>
+                                            <div className="min-w-0">
+                                              <p className="text-[8px] font-black text-blue-400 uppercase tracking-widest">Afiliado Responsável</p>
+                                              <p className="font-black text-[11px] text-slate-900 uppercase truncate">{affiliate.name}</p>
+                                              <p className="text-[8px] text-slate-400 font-medium truncate">{affiliate.email}</p>
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </section>
                               );
                             })()}
-                          </section>
 
-                          <section className="bg-white border border-slate-200 p-4.5 rounded-xl shadow-sm">
-                            <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-50 pb-2 mb-3 flex items-center gap-2"><UserIcon size={12} /> Dados do Comprador</p>
+                            {/* DADOS DO COMPRADOR */}
                             {(() => {
                               let c = users.find(u => u.id === selectedOrderForView.customerId);
                               if (!c && selectedOrderForView.customerEmail) {
                                 c = users.find(u => u.email?.toLowerCase() === selectedOrderForView.customerEmail.toLowerCase());
                               }
-
                               let customerCpf = c?.cpf || '';
                               let customerPhone = c?.phone || '';
                               let customerName = c?.name || selectedOrderForView.customerName || 'Visitante';
                               let customerEmail = c?.email || selectedOrderForView.customerEmail || '---';
-
                               if (!customerCpf) {
                                 const reqId = selectedOrderForView.paymentData?.affiliate_request_id;
                                 const req = affiliateRequests?.find(r =>
@@ -3220,44 +3231,94 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   if (customerName === 'Visitante') customerName = (req.data as any).name || customerName;
                                 }
                               }
-
-                              const addr = selectedOrderForView.shippingAddress;
+                              const initials = customerName.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase();
                               return (
-                                <div className="space-y-2.5">
-                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Nome Completo</p><p className="font-black text-xs text-slate-900 tracking-tight italic uppercase">{customerName}</p></div>
-                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">E-mail</p><p className="font-bold text-xs text-slate-700">{customerEmail}</p></div>
-                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">Telefone</p><p className="font-bold text-xs text-slate-700">{customerPhone || '---'}</p></div>
-                                  <div><p className="text-[9px] font-black text-slate-400 uppercase">CPF / CNPJ</p><p className="font-bold text-xs text-slate-700">{customerCpf || '---'}</p></div>
-
-                                  {addr && (
-                                    <div className="pt-2.5 mt-2.5 border-t border-slate-100">
-                                      <div className="flex items-center justify-between mb-1.5">
-                                        <p className="text-[9px] font-black text-indigo-500 uppercase flex items-center gap-1.5"><MapPin size={10} /> Endereço de Entrega</p>
-                                        <button
-                                          onClick={() => {
-                                            const text = `${addr.street}, ${addr.number}${addr.complement ? ' - ' + addr.complement : ''}\n${addr.neighborhood}\n${addr.city} - ${addr.state}\nCEP: ${addr.zipCode}`;
-                                            navigator.clipboard.writeText(text);
-                                            setSuccessMessage('Endereço copiado!');
-                                            setTimeout(() => setSuccessMessage(null), 3000);
-                                          }}
-                                          className="text-[8px] font-black text-slate-400 hover:text-indigo-600 uppercase tracking-widest flex items-center gap-1"
-                                        >
-                                          <Copy size={10} /> Copiar
-                                        </button>
-                                      </div>
-                                      <p className="text-xs font-bold text-slate-700 leading-tight uppercase">
-                                        {addr.street}, {addr.number} {addr.complement && `- ${addr.complement}`}
-                                      </p>
-                                      <p className="text-[10px] text-slate-500 font-medium uppercase">
-                                        {addr.neighborhood} • {addr.city}/{addr.state}
-                                      </p>
-                                      <p className="text-[10px] text-slate-400 font-mono">{addr.zipCode}</p>
+                                <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                                  <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-4 py-2.5 flex items-center gap-2">
+                                    <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                      <UserIcon size={12} className="text-white" />
                                     </div>
-                                  )}
-                                </div>
+                                    <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados do Comprador</p>
+                                  </div>
+                                  <div className="p-4">
+                                    {/* Avatar + name */}
+                                    <div className="flex items-center gap-3 mb-4">
+                                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#002b5c] to-blue-500 flex items-center justify-center flex-shrink-0 shadow">
+                                        <span className="text-sm font-black text-white">{initials}</span>
+                                      </div>
+                                      <div>
+                                        <p className="font-black text-sm text-slate-900 uppercase leading-tight">{customerName}</p>
+                                        <p className="text-[9px] text-slate-400 font-medium">Comprador</p>
+                                      </div>
+                                    </div>
+                                    {/* Info grid */}
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                        <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">E-mail</p>
+                                        <p className="font-bold text-[10px] text-slate-700 break-all">{customerEmail}</p>
+                                      </div>
+                                      <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                        <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Telefone</p>
+                                        <p className="font-bold text-[10px] text-slate-700">{customerPhone || '---'}</p>
+                                      </div>
+                                      <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 col-span-2">
+                                        <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">CPF / CNPJ</p>
+                                        <p className="font-bold text-[10px] text-slate-700 font-mono">{customerCpf || '---'}</p>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </section>
                               );
                             })()}
-                          </section>
+                          </div>
+
+                          {/* Row 2: Shipping Address (full width) */}
+                          {selectedOrderForView.shippingAddress && (() => {
+                            const addr = selectedOrderForView.shippingAddress;
+                            return (
+                              <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                                <div className="bg-gradient-to-r from-indigo-600 to-indigo-500 px-4 py-2.5 flex items-center justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
+                                      <MapPin size={12} className="text-white" />
+                                    </div>
+                                    <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Endereço de Entrega</p>
+                                  </div>
+                                  <button
+                                    onClick={() => {
+                                      const text = `${addr.street}, ${addr.number}${addr.complement ? ' - ' + addr.complement : ''}\n${addr.neighborhood}\n${addr.city} - ${addr.state}\nCEP: ${addr.zipCode}`;
+                                      navigator.clipboard.writeText(text);
+                                      setSuccessMessage('Endereço copiado!');
+                                      setTimeout(() => setSuccessMessage(null), 3000);
+                                    }}
+                                    className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
+                                  >
+                                    <Copy size={9} /> Copiar
+                                  </button>
+                                </div>
+                                <div className="p-4">
+                                  <div className="flex flex-wrap items-start gap-3">
+                                    <div className="flex-1 min-w-[160px]">
+                                      <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Logradouro</p>
+                                      <p className="font-black text-sm text-slate-900 uppercase leading-tight">{addr.street}, {addr.number}{addr.complement && ` - ${addr.complement}`}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Bairro</p>
+                                      <p className="font-bold text-[11px] text-slate-700 uppercase">{addr.neighborhood}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Cidade / Estado</p>
+                                      <p className="font-bold text-[11px] text-slate-700 uppercase">{addr.city} / {addr.state}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">CEP</p>
+                                      <p className="font-mono font-black text-[11px] text-slate-900 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-lg">{addr.zipCode}</p>
+                                    </div>
+                                  </div>
+                                </div>
+                              </section>
+                            );
+                          })()}
                         </div>
                       )}
 
