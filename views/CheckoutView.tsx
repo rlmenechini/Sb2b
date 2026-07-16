@@ -344,14 +344,17 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return Math.min(safeNum(appliedCoupon.value), sub);
   }, [appliedCoupon, eligibleSubtotal]);
 
-  const usedBalance = useMemo(() => {
-    if (!useCommissionBalance || availableBalance <= 0) return 0;
+  const orderGrossTotal = useMemo(() => {
     const sub = safeNum(subtotal);
     const ship = safeNum(selectedShipping?.price);
     const disc = safeNum(discountAmount);
-    const amountBeforeBalance = safeNum(Math.max(0, sub + ship - disc).toFixed(2));
-    return Math.min(availableBalance, amountBeforeBalance);
-  }, [useCommissionBalance, availableBalance, subtotal, selectedShipping, discountAmount]);
+    return safeNum(Math.max(0, sub + ship - disc).toFixed(2));
+  }, [subtotal, selectedShipping, discountAmount]);
+
+  const usedBalance = useMemo(() => {
+    if (!useCommissionBalance || availableBalance <= 0) return 0;
+    return Math.min(availableBalance, orderGrossTotal);
+  }, [useCommissionBalance, availableBalance, orderGrossTotal]);
 
   const total = useMemo(() => {
     const sub = safeNum(subtotal);
@@ -1008,7 +1011,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       id: orderId,
       customerId: currentUser.id,
       items: selectedItems.map(i => ({ productId: i.id, quantity: i.quantity, price: i.discountPrice || i.price, selectedSize: i.selectedSize, selectedVariation: i.selectedVariation })),
-      total,
+      total: orderGrossTotal,
       shippingCost: selectedShipping?.price,
       status: OrderStatus.PENDING,
       paymentMethod,

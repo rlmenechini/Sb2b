@@ -3090,7 +3090,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <div className="space-y-3 font-black text-slate-600 text-xs">
                                 <div className="flex justify-between"><span>Subtotal Produtos</span><span>R$ {formatCurrency(selectedOrderForView.total - (selectedOrderForView.shippingCost || 0))}</span></div>
                                 <div className="flex justify-between"><span>Frete Real</span><span>R$ {formatCurrency(selectedOrderForView.shippingCost || 0)}</span></div>
-                                <div className="pt-3 border-t border-slate-200 flex justify-between items-end"><span className="uppercase text-[9px] text-slate-400">Total Pago</span><span className="text-2xl font-black text-slate-900 tracking-tighter leading-none italic">R$ {formatCurrency(selectedOrderForView.total)}</span></div>
+                                <div className="pt-3 border-t border-slate-200 flex justify-between items-end"><span className="uppercase text-[9px] text-slate-400">Total do Pedido</span><span className="text-2xl font-black text-slate-900 tracking-tighter leading-none italic">R$ {formatCurrency(selectedOrderForView.total)}</span></div>
+                                {selectedOrderForView.payment_data?.commissionBalanceUsed && selectedOrderForView.payment_data.commissionBalanceUsed > 0 ? (
+                                  <div className="flex justify-between items-center text-emerald-600 font-bold mt-2 bg-emerald-50 p-2 rounded-lg">
+                                    <span className="text-[10px] uppercase flex items-center gap-1"><Wallet size={12}/> Pago com Saldo</span>
+                                    <span className="text-xs tracking-tighter">- R$ {formatCurrency(selectedOrderForView.payment_data.commissionBalanceUsed)}</span>
+                                  </div>
+                                ) : null}
                                 <div className="flex items-center gap-1.5 pt-3 opacity-50"><Wallet size={12} /><span className="text-[9px] uppercase tracking-widest">{selectedOrderForView.paymentMethod}</span></div>
                               </div>
                             </section>
