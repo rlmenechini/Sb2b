@@ -1459,14 +1459,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Filtro Global de Período (Apenas para abas de performance) */}
       {(activeSubTab === 'overview' || activeSubTab === 'team') && (
-        <div className="bg-white p-6 rounded-[2rem] border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4 animate-in fade-in duration-500">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center shadow-inner">
-              <Calendar size={20} />
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-500">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 bg-blue-50 text-[#002b5c] rounded-lg flex items-center justify-center shadow-inner">
+              <Calendar size={16} />
             </div>
             <div>
-              <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Período de Referência</h4>
-              <p className="text-xs font-bold text-[#002b5c] italic uppercase">{months[filterMonth]} {filterYear}</p>
+              <h4 className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Período de Referência</h4>
+              <p className="text-xs font-black text-[#002b5c] italic uppercase">{months[filterMonth]} {filterYear}</p>
             </div>
           </div>
 
@@ -1474,24 +1474,24 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <select
               value={filterMonth}
               onChange={e => setFilterMonth(parseInt(e.target.value))}
-              className="bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer hover:bg-slate-100"
+              className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer hover:bg-slate-100"
             >
               {months.map((m, i) => <option key={i} value={i}>{m}</option>)}
             </select>
             <select
               value={filterYear}
               onChange={e => setFilterYear(parseInt(e.target.value))}
-              className="bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer hover:bg-slate-100"
+              className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase outline-none focus:border-[#002b5c] transition-all cursor-pointer hover:bg-slate-100"
             >
               {years.map(y => <option key={y} value={y}>{y}</option>)}
             </select>
             {(filterMonth !== new Date().getMonth() || filterYear !== new Date().getFullYear()) && (
               <button
                 onClick={() => { setFilterMonth(new Date().getMonth()); setFilterYear(new Date().getFullYear()); }}
-                className="p-2.5 text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-all"
                 title="Resetar para mês atual"
               >
-                <X size={18} />
+                <X size={15} />
               </button>
             )}
           </div>
@@ -1985,10 +1985,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
             {/* Card de Meta Dinâmico */}
-            <div className="lg:col-span-3 bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col justify-center space-y-3">
+            <div className="lg:col-span-3 bg-white p-3.5 rounded-2xl border border-slate-100 shadow-sm flex flex-col justify-center space-y-2">
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
-                  <Target className="text-[#002b5c]" size={18} />
+                  <Target className="text-[#002b5c]" size={15} />
                   <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Meta Equipe ({months[filterMonth].slice(0, 3)})</p>
                 </div>
                 {isEditingGoal ? (
@@ -2007,12 +2007,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 )}
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <div className="flex justify-between items-end">
-                  <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">R$ {formatCurrency(stats.teamTotalVolume)} <span className="text-[10px] text-slate-400 font-bold not-italic">/ R$ {formatCurrency(user.teamGoal || 0)}</span></h3>
-                  <span className="text-xs font-black text-[#002b5c]">{stats.goalProgress.toFixed(0)}%</span>
+                  <h3 className="text-lg font-black text-slate-900 tracking-tight italic leading-none">R$ {formatCurrency(stats.teamTotalVolume)} <span className="text-[9px] text-slate-400 font-bold not-italic">/ R$ {formatCurrency(user.teamGoal || 0)}</span></h3>
+                  <span className="text-[10px] font-black text-[#002b5c]">{stats.goalProgress.toFixed(0)}%</span>
                 </div>
-                <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                   <div
                     className="h-full bg-[#002b5c] transition-all duration-1000 ease-out shadow-[0_0_15px_rgba(0,43,92,0.3)]"
                     style={{ width: `${stats.goalProgress}%` }}
