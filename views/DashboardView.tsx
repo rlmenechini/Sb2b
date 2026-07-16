@@ -2487,6 +2487,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               })()}
                             </span>
                           </div>
+                          {order.payment_data?.commissionBalanceUsed && order.payment_data.commissionBalanceUsed > 0 && (
+                            <div className="flex justify-between items-center text-emerald-700 font-bold bg-emerald-50 border border-emerald-100 px-3 py-2 rounded-xl">
+                              <span className="text-[9px] uppercase flex items-center gap-1.5">
+                                <Wallet size={11} /> Saldo Utilizado
+                              </span>
+                              <span className="text-[10px] tracking-tighter">- R$ {formatCurrency(order.payment_data.commissionBalanceUsed)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest border-t border-slate-200 pt-4">
                             <span className="text-slate-400">FRETE</span>
                             <span className="text-[#002b5c]">R$ {formatCurrency(order.shippingCost || 0)}</span>
