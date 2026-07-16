@@ -177,6 +177,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
+  // Estados de Paginação (10 registros por página)
+  const [directSalesPage, setDirectSalesPage] = useState(1);
+  const [salesPage, setSalesPage] = useState(1);
+  const [withdrawalsPage, setWithdrawalsPage] = useState(1);
+
+  useEffect(() => {
+    setDirectSalesPage(1);
+    setSalesPage(1);
+  }, [searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter]);
+
   React.useEffect(() => {
     const hasRecentOrders = orders.some(o => (Date.now() - new Date(o.createdAt).getTime()) < 20000);
     if (!hasRecentOrders) return;
@@ -1759,38 +1769,67 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {directSalesHistory.map(item => {
-                const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
-                return (
-                  <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-4 py-3">
-                      <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
-                      <p className="text-[9px] font-mono text-slate-400 mt-1">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
-                    </td>
-                    <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
-                    <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <Calendar size={14} className="text-blue-500" />
-                        <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
-                        isAvailable ? 'bg-emerald-50 text-emerald-700' :
-                          'bg-orange-50 text-orange-700'
-                        }`}>
-                        {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
+              {(() => {
+                const startIndex = (directSalesPage - 1) * 10;
+                const paginatedSales = directSalesHistory.slice(startIndex, startIndex + 10);
+                return paginatedSales.map(item => {
+                  const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
+                  return (
+                    <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="px-4 py-3">
+                        <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
+                        <p className="text-[9px] font-mono text-slate-400 mt-1">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
+                      </td>
+                      <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
+                      <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Calendar size={14} className="text-blue-500" />
+                          <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
+                          isAvailable ? 'bg-emerald-50 text-emerald-700' :
+                            'bg-orange-50 text-orange-700'
+                          }`}>
+                          {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                });
+              })()}
               {directSalesHistory.length === 0 && (
                 <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda direta registrada.</td></tr>
               )}
             </tbody>
           </table>
+
+          {/* Controle de Paginação */}
+          {directSalesHistory.length > 10 && (
+            <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
+              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                Página {directSalesPage} de {Math.ceil(directSalesHistory.length / 10)} ({directSalesHistory.length} registros)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  disabled={directSalesPage === 1}
+                  onClick={() => setDirectSalesPage(prev => Math.max(1, prev - 1))}
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                >
+                  Anterior
+                </button>
+                <button
+                  disabled={directSalesPage >= Math.ceil(directSalesHistory.length / 10)}
+                  onClick={() => setDirectSalesPage(prev => Math.min(Math.ceil(directSalesHistory.length / 10), prev + 1))}
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                >
+                  Próximo
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1865,48 +1904,77 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {mySalesHistory.map(item => {
-                const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
-                return (
-                  <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-4 py-3">
-                      <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
-                      <div className="flex items-center gap-2 mt-1">
-                        <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
-                        {item.commission.type === 'INDIRECT' ? (
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100 shrink-0">Equipe</span>
-                            <span className="text-[10px] font-bold text-slate-500 italic max-w-[100px] truncate" title={item.affiliate?.name}>{item.affiliate?.name}</span>
-                          </div>
-                        ) : (
-                          <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold uppercase tracking-wider border border-slate-100">Própria</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
-                    <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <Calendar size={14} className="text-blue-500" />
-                        <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
-                        isAvailable ? 'bg-emerald-50 text-emerald-700' :
-                          'bg-orange-50 text-orange-700'
-                        }`}>
-                        {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
+              {(() => {
+                const startIndex = (salesPage - 1) * 10;
+                const paginatedSales = mySalesHistory.slice(startIndex, startIndex + 10);
+                return paginatedSales.map(item => {
+                  const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
+                  return (
+                    <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="px-4 py-3">
+                        <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
+                        <div className="flex items-center gap-2 mt-1">
+                          <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
+                          {item.commission.type === 'INDIRECT' ? (
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100 shrink-0">Equipe</span>
+                              <span className="text-[10px] font-bold text-slate-500 italic max-w-[100px] truncate" title={item.affiliate?.name}>{item.affiliate?.name}</span>
+                            </div>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold uppercase tracking-wider border border-slate-100">Própria</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
+                      <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <Calendar size={14} className="text-blue-500" />
+                          <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
+                          isAvailable ? 'bg-emerald-50 text-emerald-700' :
+                            'bg-orange-50 text-orange-700'
+                          }`}>
+                          {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                });
+              })()}
               {mySalesHistory.length === 0 && (
                 <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda registrada.</td></tr>
               )}
             </tbody>
           </table>
+
+          {/* Controle de Paginação */}
+          {mySalesHistory.length > 10 && (
+            <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
+              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                Página {salesPage} de {Math.ceil(mySalesHistory.length / 10)} ({mySalesHistory.length} registros)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  disabled={salesPage === 1}
+                  onClick={() => setSalesPage(prev => Math.max(1, prev - 1))}
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                >
+                  Anterior
+                </button>
+                <button
+                  disabled={salesPage >= Math.ceil(mySalesHistory.length / 10)}
+                  onClick={() => setSalesPage(prev => Math.min(Math.ceil(mySalesHistory.length / 10), prev + 1))}
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                >
+                  Próximo
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2150,58 +2218,101 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {withdrawalRequests.filter(w => w.userId === user.id).length === 0 ? (
-                  <tr><td colSpan={5} className="py-20 text-center text-slate-400 font-bold italic uppercase opacity-50">Nenhuma solicitação de saque realizada.</td></tr>
-                ) : (
-                  withdrawalRequests
+                {(() => {
+                  const userWithdrawals = withdrawalRequests
                     .filter(w => w.userId === user.id)
-                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-                    .map(w => (
-                      <tr key={w.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-4 py-3 font-mono text-[10px] font-black text-slate-400 uppercase flex items-center gap-2">
-                          #{w.id.slice(-8)}
-                          {w.declarationCommissions && w.declarationTaxes && w.declarationNoEmployment && (
-                            <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5" title="Declarações Legais Aceitas">
-                              <ShieldCheck size={10} /> Legal
-                            </span>
-                          )}
-                          {w.invoiceUrl && (
-                            <a 
-                              href={w.invoiceUrl} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              className="px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5 hover:bg-blue-200 transition-colors"
-                              title="Ver Nota Fiscal"
-                            >
-                              <ReceiptText size={10} /> NF
-                            </a>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="text-xs font-black text-slate-800">{new Date(w.createdAt).toLocaleDateString('pt-BR')}</p>
-                          <p className="text-[9px] font-bold text-slate-400">{new Date(w.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
-                        </td>
-                        <td className="px-4 py-3 font-black text-[#002b5c] italic">R$ {formatCurrency(w.amount)}</td>
-                        <td className="px-4 py-3 text-xs font-bold text-slate-700 truncate max-w-[180px]">
-                          {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? (
-                            <span className="text-emerald-600 flex items-center gap-1.5 font-black uppercase tracking-tight text-[10px]">
-                              <Wallet size={12} /> Saldo Usado na Loja
-                            </span>
-                          ) : (
-                            w.pixKey
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                            w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-700' :
-                            w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
-                            w.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
-                              'bg-red-50 text-red-700'
-                            }`}>
-                            {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO NO PEDIDO' : 
-                             w.status === 'APPROVED' ? 'EFETUADO' : 
-                             w.status === 'PENDING' ? 'PROCESSANDO' : 'NEGADO'}
+                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+                  if (userWithdrawals.length === 0) {
+                    return <tr><td colSpan={5} className="py-20 text-center text-slate-400 font-bold italic uppercase opacity-50">Nenhuma solicitação de saque realizada.</td></tr>;
+                  }
+
+                  const startIndex = (withdrawalsPage - 1) * 10;
+                  const paginatedWithdrawals = userWithdrawals.slice(startIndex, startIndex + 10);
+
+                  return paginatedWithdrawals.map(w => (
+                    <tr key={w.id} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-3 font-mono text-[10px] font-black text-slate-400 uppercase flex items-center gap-2">
+                        #{w.id.slice(-8)}
+                        {w.declarationCommissions && w.declarationTaxes && w.declarationNoEmployment && (
+                          <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5" title="Declarações Legais Aceitas">
+                            <ShieldCheck size={10} /> Legal
                           </span>
+                        )}
+                        {w.invoiceUrl && (
+                          <a 
+                            href={w.invoiceUrl} 
+                            target="_blank" 
+                            rel="noopener noreferrer"
+                            className="px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5 hover:bg-blue-200 transition-colors"
+                            title="Ver Nota Fiscal"
+                          >
+                            <ReceiptText size={10} /> NF
+                          </a>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="text-xs font-black text-slate-800">{new Date(w.createdAt).toLocaleDateString('pt-BR')}</p>
+                        <p className="text-[9px] font-bold text-slate-400">{new Date(w.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
+                      </td>
+                      <td className="px-4 py-3 font-black text-[#002b5c] italic">R$ {formatCurrency(w.amount)}</td>
+                      <td className="px-4 py-3 text-xs font-bold text-slate-700 truncate max-w-[180px]">
+                        {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? (
+                          <span className="text-emerald-600 flex items-center gap-1.5 font-black uppercase tracking-tight text-[10px]">
+                            <Wallet size={12} /> Saldo Usado na Loja
+                          </span>
+                        ) : (
+                          w.pixKey
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                          w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-700' :
+                          w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
+                          w.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
+                            'bg-red-50 text-red-700'
+                          }`}>
+                          {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO NO PEDIDO' : 
+                           w.status === 'APPROVED' ? 'EFETUADO' : 
+                           w.status === 'PENDING' ? 'PROCESSANDO' : 'NEGADO'}
+                        </span>
+                      </td>
+                    </tr>
+                  ));
+                })()}
+              </tbody>
+            </table>
+
+            {/* Controle de Paginação */}
+            {(() => {
+              const totalWithdrawals = withdrawalRequests.filter(w => w.userId === user.id).length;
+              if (totalWithdrawals <= 10) return null;
+              const totalPages = Math.ceil(totalWithdrawals / 10);
+              return (
+                <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
+                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Página {withdrawalsPage} de {totalPages} ({totalWithdrawals} saques)
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      disabled={withdrawalsPage === 1}
+                      onClick={() => setWithdrawalsPage(prev => Math.max(1, prev - 1))}
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                    >
+                      Anterior
+                    </button>
+                    <button
+                      disabled={withdrawalsPage >= totalPages}
+                      onClick={() => setWithdrawalsPage(prev => Math.min(totalPages, prev + 1))}
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                    >
+                      Próximo
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>                      </span>
                         </td>
                       </tr>
                     ))
