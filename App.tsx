@@ -2412,8 +2412,9 @@ const App: React.FC = () => {
 
     let finalAffiliateId = activeAffiliate?.id || storedSession?.id || legacyAffiliateId || undefined;
     
-    // Auto-atribuição para afiliados ou gestores comprando em sua própria conta
-    if (!finalAffiliateId && (currentUser?.role === 'AFFILIATE' || currentUser?.role === 'MANAGER')) {
+    // Auto-atribuição para todos os não-clientes comprando em sua própria conta
+    const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA', 'ADMIN'];
+    if (!finalAffiliateId && currentUser?.role && NON_CUSTOMER_ROLES.includes(currentUser.role)) {
       console.log('[Order] Auto-atribuição detectada para usuário logado:', currentUser.name, 'Role:', currentUser.role);
       finalAffiliateId = currentUser.id;
     }
@@ -2774,18 +2775,39 @@ const App: React.FC = () => {
           releaseDate.setDate(releaseDate.getDate() + (rules.RELEASE_DAYS || 7));
 
           const baseAmountForCommission = order.total - (order.shippingCost || 0);
-          const affiliateCommissionAmount = baseAmountForCommission * rules.AFFILIATE_FIXED_PERCENTAGE;
 
-          newCommissions.push({
-            id: `com_d_${Math.random().toString(36).substr(2, 9)}`,
-            orderId: order.id,
-            userId: order.affiliateId,
-            amount: affiliateCommissionAmount,
-            type: 'DIRECT',
-            status: 'PENDING',
-            releaseDate: releaseDate.toISOString(),
-            paymentDate: formattedPaymentDate
-          });
+          // --- COMISSÃO DE AUTO-COMPRA (15%) ---
+          // Se o comprador é o próprio afiliado (compra pessoal), paga 15% para ele mesmo
+          const isSelfPurchase = order.affiliateId && order.customerId && order.affiliateId === order.customerId;
+          const selfPurchaseRate = rules.SELF_PURCHASE_PERCENTAGE || 0.15;
+
+          if (isSelfPurchase) {
+            const selfCommissionAmount = baseAmountForCommission * selfPurchaseRate;
+            newCommissions.push({
+              id: `com_self_${Math.random().toString(36).substr(2, 9)}`,
+              orderId: order.id,
+              userId: order.affiliateId!,
+              amount: selfCommissionAmount,
+              type: 'DIRECT',
+              status: 'PENDING',
+              releaseDate: releaseDate.toISOString(),
+              paymentDate: formattedPaymentDate
+            });
+          } else {
+            // Comissão de venda direta normal (AFFILIATE_FIXED_PERCENTAGE)
+            const affiliateCommissionAmount = baseAmountForCommission * rules.AFFILIATE_FIXED_PERCENTAGE;
+
+            newCommissions.push({
+              id: `com_d_${Math.random().toString(36).substr(2, 9)}`,
+              orderId: order.id,
+              userId: order.affiliateId!,
+              amount: affiliateCommissionAmount,
+              type: 'DIRECT',
+              status: 'PENDING',
+              releaseDate: releaseDate.toISOString(),
+              paymentDate: formattedPaymentDate
+            });
+          } // end isSelfPurchase else
 
           let currentUserInChain = users.find(u => u.id === order.affiliateId)?.managerId ? users.find(u => u.id === users.find(u2 => u2.id === order.affiliateId)?.managerId) : null;
           let safetyCounter = 0;
