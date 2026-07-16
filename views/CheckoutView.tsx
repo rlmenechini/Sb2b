@@ -74,7 +74,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     const rawAvailableBalance = availableCommissions.reduce((acc, c) => acc + c.amount, 0);
     const myWithdrawals = withdrawalRequests.filter(w => w.userId === currentUser.id);
     const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
-    return Math.max(0, rawAvailableBalance - totalWithdrawalPending);
+    const totalAutoDebited = myWithdrawals
+      .filter(w => w.status === 'APPROVED' && w.bankName?.includes('Débito Interno'))
+      .reduce((acc, w) => acc + w.amount, 0);
+    return Math.max(0, rawAvailableBalance - totalWithdrawalPending - totalAutoDebited);
   }, [currentUser, commissions, withdrawalRequests]);
 
   const [isCustomAddress, setIsCustomAddress] = useState(!currentUser?.address?.zipCode);

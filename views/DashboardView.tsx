@@ -467,11 +467,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     const availableCommissions = pendingCommissions.filter(c => new Date(c.releaseDate) <= today);
     const rawAvailableBalance = availableCommissions.reduce((acc, c) => acc + c.amount, 0);
 
-    // O saldo disponível para NOVOS saques deve subtrair o que está em processamento
-    // totalWithdrawn (Saques APROVADOS) não deve ser subtraído aqui pois rawAvailableBalance 
-    // já é calculado apenas sobre comissões PENDING. Quando o saque é aprovado, as comissões passam para RELEASED
-    // e param de contar no rawAvailableBalance naturalmente.
-    const availableBalance = Math.max(0, rawAvailableBalance - totalWithdrawalPending);
+    // Saques PENDENTES reduzem o saldo disponível
+    // Saques APROVADOS com banco 'Débito Interno' são compras na loja com saldo — também devem reduzir
+    // (caso o update de comissões para RELEASED tenha falhado por RLS)
+    const totalAutoDebited = myWithdrawals
+      .filter(w => w.status === 'APPROVED' && w.bankName?.includes('Débito Interno'))
+      .reduce((acc, w) => acc + w.amount, 0);
+    const availableBalance = Math.max(0, rawAvailableBalance - totalWithdrawalPending - totalAutoDebited);
 
     const actualPending = pendingCommissions.filter(c => new Date(c.releaseDate) > today).reduce((acc, c) => acc + c.amount, 0);
 
