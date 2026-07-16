@@ -808,8 +808,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         return matchesClient && matchesStatus && matchesDate;
       })
       .sort((a, b) => {
-        if (!a.order || !b.order) return 0;
-        return new Date(b.order.createdAt).getTime() - new Date(a.order.createdAt).getTime();
+        return new Date(b.commission.releaseDate).getTime() - new Date(a.commission.releaseDate).getTime();
       });
   }, [commissions, orders, allUsers, searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter, user.id]);
 
