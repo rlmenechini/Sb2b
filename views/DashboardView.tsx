@@ -1610,18 +1610,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
           {/* Gráfico de Rank de Afiliados - Apenas para Gestores */}
           {isLeader && stats.affiliateSalesRank.length > 0 && (
-            <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8 animate-in slide-in-from-bottom-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 animate-in slide-in-from-bottom-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">Top 10 Afiliados (Vendas)</h4>
                   <p className="text-[10px] font-medium text-slate-500">Ranking por volume de vendas em {months[filterMonth]} {filterYear}</p>
                 </div>
-                <div className="flex items-center gap-2 text-amber-500 bg-amber-50 px-4 py-2 rounded-full">
-                  <Trophy size={16} />
+                <div className="flex items-center gap-2 text-amber-500 bg-amber-50 px-3 py-1.5 rounded-full">
+                  <Trophy size={14} />
                   <span className="text-[10px] font-black uppercase tracking-widest">Ranking Oficial</span>
                 </div>
               </div>
-              <div className="h-[350px] w-full">
+              <div className="h-[200px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart 
                     data={stats.affiliateSalesRank} 
