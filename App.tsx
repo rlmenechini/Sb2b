@@ -2533,6 +2533,7 @@ const App: React.FC = () => {
       if (commissionBalanceUsed && commissionBalanceUsed > 0 && orderWithAffiliate.customerId) {
         try {
           const debitPayload = {
+            id: `wth_${Date.now()}_auto`,
             user_id: orderWithAffiliate.customerId,
             amount: commissionBalanceUsed,
             status: 'APPROVED',
@@ -2541,6 +2542,7 @@ const App: React.FC = () => {
             declaration_commissions: true,
             declaration_taxes: true,
             declaration_no_employment: true,
+            created_at: new Date().toISOString(),
             processed_at: new Date().toISOString(),
           };
           const { data: debitData, error: debitError } = await supabase
