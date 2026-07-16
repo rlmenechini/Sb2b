@@ -1072,25 +1072,25 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     <div className="space-y-8 pb-20 animate-in fade-in">
       {/* Banner Informativo de Pagamentos */}
       {(user.role === UserRole.AFFILIATE || isLeader) && (
-        <div className="bg-[#002b5c] text-white p-6 rounded-[2.5rem] shadow-xl shadow-blue-900/10 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative group">
-          <div className="flex items-center gap-5 relative z-10">
-            <div className="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-500">
-              <Calendar className="text-blue-200" size={28} />
+        <div className="bg-[#002b5c] text-white p-3.5 rounded-2xl shadow-xl shadow-blue-900/10 flex flex-col md:flex-row items-center justify-between gap-4 overflow-hidden relative group">
+          <div className="flex items-center gap-3.5 relative z-10">
+            <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform duration-500">
+              <Calendar className="text-blue-200" size={18} />
             </div>
             <div>
-              <h3 className="text-lg font-black italic tracking-tight flex items-center gap-2">
-                Programação de Pagamentos <Sparkles size={16} className="text-blue-300" />
+              <h3 className="text-sm font-black italic tracking-tight flex items-center gap-1.5 leading-none mb-1">
+                Programação de Pagamentos <Sparkles size={13} className="text-blue-300" />
               </h3>
-              <p className="text-xs text-blue-100/80 font-medium leading-relaxed max-w-xl">
+              <p className="text-[10px] text-blue-100/80 font-medium leading-relaxed max-w-xl">
                 Os saques solicitados entre o dia <strong>{rules.CYCLE_1_START || 1} e {rules.CYCLE_1_END || 15}</strong> serão pagos no dia <strong>{rules.PAYMENT_DAY_1 || 30}</strong>. <br className="hidden md:block" />
                 Solicitações feitas entre o dia <strong>{rules.CYCLE_2_START || 16} e {rules.CYCLE_2_END || 31}</strong> serão pagas no dia <strong>{rules.PAYMENT_DAY_2 === 0 ? 'Fim de Mês' : rules.PAYMENT_DAY_2 || 15}</strong>.
               </p>
             </div>
           </div>
-          <div className="flex bg-white/10 p-4 rounded-3xl backdrop-blur-md relative z-10 border border-white/5">
-            <div className="text-center px-4 border-r border-white/10">
-              <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Próximo Ciclo</p>
-              <p className="text-xl font-black italic">
+          <div className="flex bg-white/10 p-2.5 rounded-xl backdrop-blur-md relative z-10 border border-white/5">
+            <div className="text-center px-3 border-r border-white/10">
+              <p className="text-[8px] font-black uppercase tracking-widest text-blue-200">Próximo Ciclo</p>
+              <p className="text-sm font-black italic">
                 {(() => {
                   const day = new Date().getDate();
                   const s1 = rules.CYCLE_1_START || 1;
@@ -1101,9 +1101,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 })()}
               </p>
             </div>
-            <div className="text-center px-4">
-              <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Status</p>
-              <p className="text-xl font-black italic text-emerald-300">Liberado</p>
+            <div className="text-center px-3">
+              <p className="text-[8px] font-black uppercase tracking-widest text-blue-200">Status</p>
+              <p className="text-sm font-black italic text-emerald-300">Liberado</p>
             </div>
           </div>
           {/* Decorative background element */}
