@@ -181,11 +181,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [directSalesPage, setDirectSalesPage] = useState(1);
   const [salesPage, setSalesPage] = useState(1);
   const [withdrawalsPage, setWithdrawalsPage] = useState(1);
+  const [networkPage, setNetworkPage] = useState(1);
 
   useEffect(() => {
     setDirectSalesPage(1);
     setSalesPage(1);
-  }, [searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter]);
+    setNetworkPage(1);
+  }, [searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter, teamRoleFilter]);
 
   React.useEffect(() => {
     const hasRecentOrders = orders.some(o => (Date.now() - new Date(o.createdAt).getTime()) < 20000);
@@ -2050,18 +2052,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             ))}
           </div>
 
-          <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-hidden shadow-sm">
-              <div className="p-8 border-b border-slate-50 bg-slate-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+              <div className="p-4 border-b border-slate-50 bg-slate-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
-                  <h3 className="text-xl font-black text-slate-900 italic tracking-tight">Membros da Minha Rede</h3>
-                  <p className="text-xs text-slate-400 font-medium">Acompanhe a performance de todos os níveis da sua rede.</p>
+                  <h3 className="text-lg font-black text-slate-900 italic tracking-tight">Membros da Minha Rede</h3>
+                  <p className="text-[10px] text-slate-400 font-medium">Acompanhe a performance de todos os níveis da sua rede.</p>
                 </div>
                 <div className="flex items-center gap-3 w-full md:w-auto">
                   <select
                     value={teamRoleFilter}
                     onChange={(e) => setTeamRoleFilter(e.target.value)}
-                    className="bg-white border border-slate-200 text-slate-700 text-xs font-black uppercase rounded-xl px-4 py-2.5 outline-none focus:border-[#002b5c] transition-all shadow-sm flex-1 md:flex-none appearance-none pr-10 cursor-pointer"
-                    style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
+                    className="bg-white border border-slate-200 text-slate-700 text-[10px] font-black uppercase rounded-xl px-3 py-2 outline-none focus:border-[#002b5c] transition-all shadow-sm flex-1 md:flex-none appearance-none pr-8 cursor-pointer"
+                    style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '0.8rem', backgroundPosition: 'right 0.8rem center', backgroundRepeat: 'no-repeat' }}
                   >
                     <option value="ALL">Todas as Funções</option>
                     <option value={UserRole.DIRETORA_EXECUTIVA}>Dir. Executivas</option>
@@ -2072,28 +2074,34 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   </select>
                   <button
                     onClick={() => setShowAddAffiliateModal(true)}
-                    className="bg-[#002b5c] text-white px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
+                    className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
                   >
-                    <UserPlus size={16} /> <span className="hidden md:inline">Adicionar Novo Afiliado</span>
+                    <UserPlus size={14} /> <span className="hidden md:inline">Adicionar Novo Afiliado</span>
                   </button>
                 </div>
               </div>
             <table className="w-full text-left">
               <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                 <tr>
-                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Afiliado</th>
-                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Código</th>
-                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Função (Comissão)</th>
-                  <th className="px-8 py-5 text-left text-xs font-black text-slate-400 uppercase tracking-widest">Cadastro</th>
-                  <th className="px-8 py-5 text-right text-xs font-black text-slate-400 uppercase tracking-widest">Volume Vendas ({months[filterMonth].slice(0, 3)})</th>
-                  <th className="px-8 py-5 text-right text-xs font-black text-slate-400 uppercase tracking-widest">Sua Comissão (Gerada)</th>
+                  <th className="px-4 py-3 text-left">Afiliado</th>
+                  <th className="px-4 py-3 text-left">Código</th>
+                  <th className="px-4 py-3 text-left">Função (Comissão)</th>
+                  <th className="px-4 py-3 text-left">Cadastro</th>
+                  <th className="px-4 py-3 text-right">Volume Vendas ({months[filterMonth].slice(0, 3)})</th>
+                  <th className="px-4 py-3 text-right">Sua Comissão (Gerada)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).length === 0 ? (
-                  <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhum membro encontrado.</td></tr>
-                ) : (
-                  team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).map(member => {
+                {(() => {
+                  const filteredTeam = team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter);
+                  if (filteredTeam.length === 0) {
+                    return <tr><td colSpan={6} className="py-10 text-center text-slate-300 font-black uppercase text-[10px] tracking-widest">Nenhum membro encontrado.</td></tr>;
+                  }
+
+                  const startIndex = (networkPage - 1) * 10;
+                  const paginatedTeam = filteredTeam.slice(startIndex, startIndex + 10);
+
+                  return paginatedTeam.map(member => {
                     const memberVolume = getMemberVolume(member.id);
                     const managerCommission = commissions
                       .filter(c => c.type === 'INDIRECT' && c.userId === user.id)
@@ -2108,68 +2116,98 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
                     return (
                       <tr key={member.id} className="hover:bg-slate-50 transition-colors group">
-                        <td className="px-8 py-5">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center font-black text-xs uppercase shadow-sm group-hover:scale-110 transition-transform">{member.name.charAt(0)}</div>
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-3.5">
+                            <div className="w-8 h-8 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center font-black text-xs uppercase shadow-sm group-hover:scale-105 transition-transform">{member.name.charAt(0)}</div>
                             <div>
-                              <p className="font-black text-slate-900 text-sm group-hover:text-[#002b5c] transition-colors">{member.name}</p>
-                              <p className="text-[10px] font-bold text-slate-400 truncate max-w-[150px]">{member.email}</p>
+                              <p className="font-black text-slate-900 text-xs group-hover:text-[#002b5c] transition-colors">{member.name}</p>
+                              <p className="text-[9px] font-bold text-slate-400 truncate max-w-[150px]">{member.email}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="px-8 py-5">
-                          <div className="bg-slate-100 px-3 py-1 rounded-lg w-fit text-[10px] font-mono font-black text-slate-600 uppercase tracking-widest">#{member.affiliateCode}</div>
+                        <td className="px-4 py-2.5">
+                          <div className="bg-slate-100 px-2 py-0.5 rounded-lg w-fit text-[9px] font-mono font-black text-slate-600 uppercase tracking-widest">#{member.affiliateCode}</div>
                         </td>
-                        <td className="px-8 py-5">
+                        <td className="px-4 py-2.5">
                           <div className="flex flex-col">
-                            <span className="text-xs font-black text-slate-700 uppercase">
+                            <span className="text-[10px] font-black text-slate-700 uppercase">
                               {member.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretora Exec.' :
                                member.role === UserRole.EMBAIXADORA ? 'Embaixadora' :
                                member.role === UserRole.SUPERVISORA ? 'Supervisora' :
                                member.role === UserRole.MANAGER ? 'Gestora' : 'Afiliada'}
                             </span>
-                            <span className="text-[10px] font-bold text-slate-400">
+                            <span className="text-[9px] font-bold text-slate-400">
                               {getUserEarnedPercentage(member.id)}%
                             </span>
                           </div>
                         </td>
-                        <td className="px-8 py-5 text-xs font-bold text-slate-500">{new Date(member.joinedAt).toLocaleDateString('pt-BR')}</td>
-                        <td className="px-8 py-5 text-right">
-                          <p className="text-base font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(memberVolume)}</p>
+                        <td className="px-4 py-2.5 text-[10px] font-bold text-slate-500">{new Date(member.joinedAt).toLocaleDateString('pt-BR')}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          <p className="text-xs font-black text-slate-900 tracking-tight italic">R$ {formatCurrency(memberVolume)}</p>
                         </td>
-                        <td className="px-8 py-5 text-right flex items-center justify-end gap-4">
-                          <p className="text-base font-black text-indigo-600 tracking-tighter italic">R$ {formatCurrency(managerCommission)}</p>
+                        <td className="px-4 py-2.5 text-right flex items-center justify-end gap-3">
+                          <p className="text-xs font-black text-indigo-600 tracking-tight italic">R$ {formatCurrency(managerCommission)}</p>
                           {onDeleteUser && (isLeader || user.role === UserRole.ADMIN) && (
                             <button
                               onClick={() => onDeleteUser(member.id)}
-                              className="p-2 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm"
+                              className="p-1.5 bg-red-50 text-red-500 rounded-lg hover:bg-red-500 hover:text-white transition-all shadow-sm"
                               title="Excluir Usuário"
                             >
-                              <Trash2 size={16} />
+                              <Trash2 size={13} />
                             </button>
                           )}
                         </td>
                       </tr>
                     );
-                  })
-                )}
+                  });
+                })()}
               </tbody>
               <tfoot className="bg-slate-50/50 border-t border-slate-200">
                 <tr>
-                  <td colSpan={4} className="px-8 py-5 text-right text-xs font-black text-slate-500 uppercase tracking-widest">Totais (Filtrados):</td>
-                  <td className="px-8 py-5 text-right">
-                    <p className="text-lg font-black text-slate-900 tracking-tighter italic">
+                  <td colSpan={4} className="px-4 py-2.5 text-right text-[10px] font-black text-slate-500 uppercase tracking-widest">Totais (Filtrados):</td>
+                  <td className="px-4 py-2.5 text-right">
+                    <p className="text-xs font-black text-slate-900 tracking-tight italic">
                       R$ {formatCurrency(team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).reduce((acc, m) => acc + getMemberVolume(m.id), 0))}
                     </p>
                   </td>
-                  <td className="px-8 py-5 text-right">
-                    <p className="text-lg font-black text-indigo-600 tracking-tighter italic">
+                  <td className="px-4 py-2.5 text-right">
+                    <p className="text-xs font-black text-indigo-600 tracking-tight italic">
                       R$ {formatCurrency(team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).reduce((acc, m) => acc + commissions.filter(c => c.type === 'INDIRECT' && c.userId === user.id).filter(c => { const order = orders.find(o => o.id === c.orderId); const orderDate = order ? new Date(order.createdAt) : null; return order?.affiliateId === m.id && orderDate?.getMonth() === filterMonth && orderDate?.getFullYear() === filterYear; }).reduce((sum, c) => sum + c.amount, 0), 0))}
                     </p>
                   </td>
                 </tr>
               </tfoot>
             </table>
+
+            {/* Controle de Paginação de Rede */}
+            {(() => {
+              const filteredTeam = team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter);
+              if (filteredTeam.length <= 10) return null;
+              const totalPages = Math.ceil(filteredTeam.length / 10);
+              return (
+                <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
+                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Página {networkPage} de {totalPages} ({filteredTeam.length} membros)
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      disabled={networkPage === 1}
+                      onClick={() => setNetworkPage(prev => Math.max(1, prev - 1))}
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                    >
+                      Anterior
+                    </button>
+                    <button
+                      disabled={networkPage >= totalPages}
+                      onClick={() => setNetworkPage(prev => Math.min(totalPages, prev + 1))}
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                    >
+                      Próximo
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
