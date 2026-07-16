@@ -2632,6 +2632,78 @@ const App: React.FC = () => {
         alert(`Pedido registrado com sucesso via ${order.paymentMethod}!`);
       }
 
+      // Comissões para pedidos que já entram APROVADOS (Saldo, PIX confirmado, etc.)
+      if (orderWithAffiliate.status === OrderStatus.APPROVED && orderWithAffiliate.affiliateId && !orderWithAffiliate.commissionCalculated) {
+        try {
+          const orderDate = new Date(orderWithAffiliate.createdAt);
+          const orderDay = orderDate.getDate();
+          let paymentDate = new Date(orderDate);
+          const s1 = rules.CYCLE_1_START || 29;
+          const e1 = rules.CYCLE_1_END || 13;
+          const p1 = rules.PAYMENT_DAY_1 || 15;
+          const isInCycle1 = s1 > e1 ? (orderDay >= s1 || orderDay <= e1) : (orderDay >= s1 && orderDay <= e1);
+          if (isInCycle1) {
+            if (orderDay >= s1) paymentDate.setMonth(paymentDate.getMonth() + 1);
+            paymentDate.setDate(p1);
+          } else {
+            const p2 = rules.PAYMENT_DAY_2 || 0;
+            paymentDate.setMonth(paymentDate.getMonth() + 1);
+            if (p2 === 0) paymentDate.setDate(0);
+            else paymentDate.setDate(p2);
+          }
+          const formattedPaymentDate = paymentDate.toISOString().split('T')[0];
+          const releaseDate = new Date(orderWithAffiliate.createdAt);
+          releaseDate.setDate(releaseDate.getDate() + (rules.RELEASE_DAYS || 7));
+
+          const baseAmount = orderWithAffiliate.total - (orderWithAffiliate.shippingCost || 0);
+          const isSelfPurchase = orderWithAffiliate.affiliateId === orderWithAffiliate.customerId;
+          const rate = isSelfPurchase ? (rules.SELF_PURCHASE_PERCENTAGE || 0.15) : rules.AFFILIATE_FIXED_PERCENTAGE;
+          const autoCommissions: Commission[] = [{
+            id: `com_auto_${Math.random().toString(36).substr(2, 9)}`,
+            orderId: orderWithAffiliate.id,
+            userId: orderWithAffiliate.affiliateId,
+            amount: baseAmount * rate,
+            type: 'DIRECT',
+            status: 'PENDING',
+            releaseDate: releaseDate.toISOString(),
+            paymentDate: formattedPaymentDate
+          }];
+
+          // Upline indirect commissions
+          let chainUser = users.find(u => u.id === users.find(u2 => u2.id === orderWithAffiliate.affiliateId)?.managerId);
+          let maxPaid = 0;
+          let safety = 0;
+          while (chainUser && safety < 10) {
+            safety++;
+            let teamRate = 0;
+            if (chainUser.role === UserRole.MANAGER) teamRate = (rules.MANAGER_BASE_PERCENTAGE || 0.05);
+            else if (chainUser.role === UserRole.SUPERVISORA) teamRate = rules.SUPERVISOR_PERCENTAGE || 0.075;
+            else if (chainUser.role === UserRole.EMBAIXADORA) teamRate = rules.AMBASSADOR_PERCENTAGE || 0.095;
+            else if (chainUser.role === UserRole.DIRETORA_EXECUTIVA) teamRate = rules.EXECUTIVE_DIRECTOR_PERCENTAGE || 0.11;
+            if (teamRate > maxPaid) {
+              autoCommissions.push({
+                id: `com_ai_${Math.random().toString(36).substr(2, 9)}`,
+                orderId: orderWithAffiliate.id,
+                userId: chainUser.id,
+                amount: baseAmount * (teamRate - maxPaid),
+                type: 'INDIRECT',
+                status: 'PENDING',
+                releaseDate: releaseDate.toISOString(),
+                paymentDate: formattedPaymentDate
+              });
+              maxPaid = teamRate;
+            }
+            chainUser = users.find(u => u.id === chainUser!.managerId);
+          }
+
+          await saveCommissionsAndMarkOrder(orderWithAffiliate.id, autoCommissions);
+          setCommissions(prev => [...prev, ...autoCommissions]);
+          console.log('[Order] Auto-comissões geradas para pedido APROVADO:', autoCommissions.length);
+        } catch (commErr) {
+          console.error('[Order] Erro ao gerar comissões automáticas:', commErr);
+        }
+      }
+
       // Notificações de Pedido (Apenas se já estiver APROVADO - ex: Cartão ou Pix com confirmação anterior)
       if (orderWithAffiliate.status === OrderStatus.APPROVED) {
         // Envia notificação tanto para usuários logados quanto para visitantes (guests)
