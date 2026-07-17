@@ -426,7 +426,18 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [couponSearchTerm, setCouponSearchTerm] = useState('');
   const [couponsPage, setCouponsPage] = useState(1);
   const [couponForm, setCouponForm] = useState({
-    code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: '', minOrderValue: '', expiryDate: '', isFreeShipping: false
+    code: '',
+    type: 'PERCENT' as 'PERCENT' | 'FIXED',
+    value: '',
+    minOrderValue: '',
+    expiryDate: '',
+    isFreeShipping: false,
+    startDate: '',
+    endDate: '',
+    startTime: '',
+    endTime: '',
+    isSingleUse: false,
+    isActive: true
   });
 
   // Estados para Depoimentos
@@ -1712,7 +1723,13 @@ const AdminView: React.FC<AdminViewProps> = ({
       minOrderValue: parseFloat(couponForm.minOrderValue) || 0,
       usageCount: editingCoupon ? editingCoupon.usageCount : 0,
       expiryDate: couponForm.expiryDate || undefined,
-      isFreeShipping: couponForm.isFreeShipping
+      isFreeShipping: couponForm.isFreeShipping,
+      startDate: couponForm.startDate || undefined,
+      endDate: couponForm.endDate || undefined,
+      startTime: couponForm.startTime || undefined,
+      endTime: couponForm.endTime || undefined,
+      isSingleUse: couponForm.isSingleUse,
+      isActive: couponForm.isActive
     };
 
     if (editingCoupon) {
@@ -1721,7 +1738,20 @@ const AdminView: React.FC<AdminViewProps> = ({
       onUpdateCoupons([...coupons, data]);
     }
 
-    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '', expiryDate: '', isFreeShipping: false });
+    setCouponForm({
+      code: '',
+      type: 'PERCENT',
+      value: '',
+      minOrderValue: '',
+      expiryDate: '',
+      isFreeShipping: false,
+      startDate: '',
+      endDate: '',
+      startTime: '',
+      endTime: '',
+      isSingleUse: false,
+      isActive: true
+    });
     setShowCouponForm(false);
     setEditingCoupon(null);
   };
@@ -3169,13 +3199,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                               const affiliate = users.find(u => u.id === selectedOrderForView.affiliateId);
                               return (
                                 <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                                  <div className="bg-gradient-to-r from-slate-800 to-slate-700 px-4 py-2.5 flex items-center gap-2">
-                                    <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                      <Layers size={12} className="text-white" />
+                                  <div className="bg-[#2d3748] px-4 py-3 flex items-center gap-2">
+                                    <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center">
+                                      <Layers size={14} className="text-white" />
                                     </div>
-                                    <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Rede de Indicação</p>
+                                    <p className="text-xs font-black uppercase text-white tracking-wider">Rede de Indicação</p>
                                   </div>
-                                  <div className="p-4 space-y-3">
+                                  <div className="p-3.5 space-y-2">
                                     {!manager && !affiliate ? (
                                       <div className="flex flex-col items-center justify-center py-4 gap-2">
                                         <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
@@ -3184,27 +3214,27 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center">Venda Direta<br/>Sem Indicação</p>
                                       </div>
                                     ) : (
-                                      <div className="space-y-2.5">
+                                      <div className="space-y-2">
                                         {manager && (
-                                          <div className="flex items-center gap-3 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                                            <div className="w-8 h-8 rounded-full bg-[#002b5c] flex items-center justify-center flex-shrink-0">
-                                              <span className="text-[10px] font-black text-white">{manager.name?.charAt(0).toUpperCase()}</span>
+                                          <div className="flex items-center gap-3 p-3 bg-slate-50/60 rounded-2xl border border-slate-100/80">
+                                            <div className="w-10 h-10 rounded-full bg-[#001f3f] flex items-center justify-center flex-shrink-0 shadow-sm">
+                                              <span className="text-xs font-black text-white">{manager.name?.charAt(0).toUpperCase()}</span>
                                             </div>
-                                            <div className="min-w-0">
-                                              <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Líder Direto</p>
-                                              <p className="font-black text-[11px] text-slate-900 uppercase truncate">{manager.name}</p>
+                                            <div className="min-w-0 flex-1 leading-tight">
+                                              <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Líder Direto</p>
+                                              <p className="font-extrabold text-[11px] text-slate-800 uppercase truncate leading-none mb-0.5">{manager.name}</p>
                                               <p className="text-[8px] text-slate-400 font-medium truncate">{manager.email}</p>
                                             </div>
                                           </div>
                                         )}
                                         {affiliate && (
-                                          <div className="flex items-center gap-3 p-2.5 bg-blue-50 rounded-xl border border-blue-100">
-                                            <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center flex-shrink-0">
-                                              <span className="text-[10px] font-black text-white">{affiliate.name?.charAt(0).toUpperCase()}</span>
+                                          <div className="flex items-center gap-3 p-3 bg-[#f0f6ff]/70 rounded-2xl border border-blue-100/60">
+                                            <div className="w-10 h-10 rounded-full bg-[#2563eb] flex items-center justify-center flex-shrink-0 shadow-sm">
+                                              <span className="text-xs font-black text-white">{affiliate.name?.charAt(0).toUpperCase()}</span>
                                             </div>
-                                            <div className="min-w-0">
-                                              <p className="text-[8px] font-black text-blue-400 uppercase tracking-widest">Afiliado Responsável</p>
-                                              <p className="font-black text-[11px] text-slate-900 uppercase truncate">{affiliate.name}</p>
+                                            <div className="min-w-0 flex-1 leading-tight">
+                                              <p className="text-[8px] font-bold text-[#3b82f6] uppercase tracking-wider mb-0.5">Afiliado Responsável</p>
+                                              <p className="font-extrabold text-[11px] text-slate-800 uppercase truncate leading-none mb-0.5">{affiliate.name}</p>
                                               <p className="text-[8px] text-slate-400 font-medium truncate">{affiliate.email}</p>
                                             </div>
                                           </div>
@@ -3680,35 +3710,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </div>
                           </section>
 
-                          {/* Acesso (somente editando) */}
-                          {editingUser && (
-                            <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                              <div className="bg-gradient-to-r from-orange-600 to-orange-500 px-4 py-2.5 flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><Fingerprint size={11} className="text-white" /></div>
-                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Ações de Acesso</p>
-                              </div>
-                              <div className="p-4">
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    if (window.confirm('Deseja resetar a senha deste usuário para Onbio123 e forçar a troca no próximo login?')) {
-                                      try {
-                                        const { error } = await supabase.auth.admin.updateUserById(editingUser.auth_id!, { password: 'Onbio123', user_metadata: { must_reset_password: true } });
-                                        if (error) throw error;
-                                        await onUpdateUser(editingUser.id, { mustResetPassword: true });
-                                        setSuccessMessage('Senha resetada para: Onbio123.');
-                                        setTimeout(() => setSuccessMessage(null), 5000);
-                                      } catch (err: any) { alert('Erro ao resetar senha: ' + err.message); }
-                                    }
-                                  }}
-                                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-50 text-orange-600 border border-orange-100 rounded-xl font-black text-[9px] uppercase tracking-widest hover:bg-orange-600 hover:text-white transition-all group"
-                                >
-                                  <Fingerprint size={13} className="group-hover:scale-110 transition-transform" />
-                                  Forçar Reset de Senha (→ Onbio123)
-                                </button>
-                              </div>
-                            </section>
-                          )}
+
 
                           {/* Rede */}
                           {(userForm.role !== UserRole.CUSTOMER && userForm.role !== UserRole.ADMIN) && (
@@ -5081,7 +5083,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   onClick={() => {
                     setEditingCoupon(null);
-                    setCouponForm({ code: '', type: 'PERCENT', value: '', minOrderValue: '', expiryDate: '' });
+                    setCouponForm({
+                      code: '',
+                      type: 'PERCENT',
+                      value: '',
+                      minOrderValue: '',
+                      expiryDate: '',
+                      isFreeShipping: false,
+                      startDate: '',
+                      endDate: '',
+                      startTime: '',
+                      endTime: '',
+                      isSingleUse: false,
+                      isActive: true
+                    });
                     setShowCouponForm(true);
                   }}
                   className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"
@@ -5092,42 +5107,48 @@ const AdminView: React.FC<AdminViewProps> = ({
 
               {showCouponForm && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-                  <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col">
-                    <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                      <div>
-                        <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">{editingCoupon ? 'Editar Cupom' : 'Criar Novo Cupom'}</h3>
-                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Defina as regras de desconto</p>
+                  <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col">
+                    <div className="bg-[#2d3748] px-5 py-4 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center">
+                          <Ticket size={14} className="text-white" />
+                        </div>
+                        <h3 className="text-xs font-black uppercase text-white tracking-wider">{editingCoupon ? 'Editar Cupom' : 'Criar Novo Cupom'}</h3>
                       </div>
-                      <button onClick={() => setShowCouponForm(false)} className="p-3 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-2xl shadow-sm transition-all hover:rotate-90">
-                        <X size={20} />
+                      <button onClick={() => setShowCouponForm(false)} className="p-1.5 text-white/60 hover:text-white rounded-lg hover:bg-white/10 transition-all">
+                        <X size={16} />
                       </button>
                     </div>
 
-                    <form onSubmit={handleCouponSubmit} className="p-10 space-y-6">
+                    <form onSubmit={handleCouponSubmit} className="p-5 space-y-3">
+
+                      {/* Código */}
                       <div className="space-y-1">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1">CÓDIGO</label>
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Código</label>
                         <input
                           required
                           placeholder="EX: VERÃO20"
                           value={couponForm.code}
                           onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
-                          className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold uppercase outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                          className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold uppercase outline-none focus:border-[#2d3748] focus:bg-white transition-all"
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-4">
+
+                      {/* Tipo + Valor */}
+                      <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-slate-400 ml-1">TIPO</label>
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Tipo</label>
                           <select
                             value={couponForm.type}
                             onChange={e => setCouponForm({ ...couponForm, type: e.target.value as any })}
-                            className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold appearance-none cursor-pointer outline-none focus:border-[#002b5c] transition-all"
+                            className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold appearance-none cursor-pointer outline-none focus:border-[#2d3748] transition-all"
                           >
                             <option value="PERCENT">% Porcentagem</option>
                             <option value="FIXED">R$ Fixo</option>
                           </select>
                         </div>
                         <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-slate-400 ml-1">VALOR</label>
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Valor</label>
                           <input
                             required
                             type="number"
@@ -5135,63 +5156,130 @@ const AdminView: React.FC<AdminViewProps> = ({
                             placeholder="Valor"
                             value={couponForm.value}
                             onChange={e => setCouponForm({ ...couponForm, value: e.target.value })}
-                            className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                            className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold outline-none focus:border-[#2d3748] focus:bg-white transition-all"
                           />
                         </div>
                       </div>
+
+                      {/* Valor Mínimo */}
                       <div className="space-y-1">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1">VALOR MÍNIMO DO PEDIDO (OPCIONAL)</label>
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Valor Mínimo do Pedido <span className="normal-case text-slate-300">(opcional)</span></label>
                         <input
                           type="number"
                           step="0.01"
                           placeholder="R$ 0,00"
                           value={couponForm.minOrderValue}
                           onChange={e => setCouponForm({ ...couponForm, minOrderValue: e.target.value })}
-                          className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                          className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold outline-none focus:border-[#2d3748] focus:bg-white transition-all"
                         />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1">DATA LIMITE (OPCIONAL)</label>
-                        <input
-                          type="date"
-                          value={couponForm.expiryDate}
-                          onChange={e => setCouponForm({ ...couponForm, expiryDate: e.target.value })}
-                          className="w-full bg-slate-50 border border-slate-100 p-4 rounded-xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
-                        />
-                        <p className="text-[10px] text-slate-400 font-bold ml-1 mt-1">O cupom será desativado após esta data.</p>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="flex items-center gap-3 p-4 bg-slate-50 border border-slate-100 rounded-xl cursor-pointer hover:border-[#002b5c] transition-all">
-                          <input
-                            type="checkbox"
-                            checked={couponForm.isFreeShipping}
-                            onChange={e => setCouponForm({ ...couponForm, isFreeShipping: e.target.checked })}
-                            className="w-5 h-5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
-                          />
-                          <div className="flex flex-col">
-                            <span className="text-sm font-bold text-slate-800 uppercase tracking-wide">Frete Grátis e Sem Etiqueta (Retirada)</span>
-                            <span className="text-xs text-slate-500 font-medium">Não vai gerar etiqueta no SuperFrete e zera o valor do envio.</span>
+                      {/* Vigência */}
+                      <div className="rounded-lg border border-slate-200 overflow-hidden">
+                        <div className="bg-slate-50 px-3 py-1.5 border-b border-slate-200">
+                          <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Vigência <span className="normal-case text-slate-300">(opcional)</span></span>
+                        </div>
+                        <div className="p-3 grid grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Data início</label>
+                            <input
+                              type="date"
+                              value={couponForm.startDate}
+                              onChange={e => setCouponForm({ ...couponForm, startDate: e.target.value })}
+                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                            />
                           </div>
-                        </label>
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Hora início</label>
+                            <input
+                              type="time"
+                              value={couponForm.startTime}
+                              onChange={e => setCouponForm({ ...couponForm, startTime: e.target.value })}
+                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Data limite</label>
+                            <input
+                              type="date"
+                              value={couponForm.endDate || couponForm.expiryDate}
+                              onChange={e => setCouponForm({ ...couponForm, endDate: e.target.value, expiryDate: e.target.value })}
+                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Hora limite</label>
+                            <input
+                              type="time"
+                              value={couponForm.endTime}
+                              onChange={e => setCouponForm({ ...couponForm, endTime: e.target.value })}
+                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                            />
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="pt-4 flex gap-4">
+                      {/* Toggles */}
+                      <div className="space-y-2">
+                        {[
+                          {
+                            key: 'isSingleUse',
+                            label: 'Uso Único',
+                            desc: 'Inativado após o primeiro uso',
+                            checked: couponForm.isSingleUse,
+                            onChange: (v: boolean) => setCouponForm({ ...couponForm, isSingleUse: v }),
+                          },
+                          {
+                            key: 'isActive',
+                            label: 'Cupom Ativo',
+                            desc: 'Habilitar para uso imediato',
+                            checked: couponForm.isActive,
+                            onChange: (v: boolean) => setCouponForm({ ...couponForm, isActive: v }),
+                          },
+                          {
+                            key: 'isFreeShipping',
+                            label: 'Frete Grátis / Retirada',
+                            desc: 'Zera frete e sem etiqueta no SuperFrete',
+                            checked: couponForm.isFreeShipping,
+                            onChange: (v: boolean) => setCouponForm({ ...couponForm, isFreeShipping: v }),
+                          },
+                        ].map(item => (
+                          <label key={item.key} className="flex items-center justify-between gap-3 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer hover:border-slate-300 transition-all group">
+                            <div>
+                              <p className="text-xs font-bold text-slate-700">{item.label}</p>
+                              <p className="text-[10px] text-slate-400">{item.desc}</p>
+                            </div>
+                            <div
+                              onClick={() => item.onChange(!item.checked)}
+                              className={`relative w-10 h-5.5 rounded-full transition-colors flex-shrink-0 cursor-pointer ${item.checked ? 'bg-[#2d3748]' : 'bg-slate-200'}`}
+                              style={{ width: 40, height: 22 }}
+                            >
+                              <span
+                                className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] bg-white rounded-full shadow transition-transform ${item.checked ? 'translate-x-[18px]' : 'translate-x-0'}`}
+                              />
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+
+                      {/* Botões */}
+                      <div className="pt-2 flex gap-3">
                         <button
                           type="button"
                           onClick={() => setShowCouponForm(false)}
-                          className="flex-1 bg-slate-100 text-slate-600 py-4 rounded-xl font-black uppercase hover:bg-slate-200 transition-all"
+                          className="flex-1 bg-slate-100 text-slate-600 py-2.5 rounded-lg text-xs font-black uppercase hover:bg-slate-200 transition-all"
                         >
                           Cancelar
                         </button>
                         <button
                           type="submit"
-                          className="flex-1 bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all"
+                          className="flex-1 bg-[#2d3748] text-white py-2.5 rounded-lg text-xs font-black uppercase shadow hover:brightness-110 transition-all"
                         >
-                          {editingCoupon ? 'Salvar Alterações' : 'Criar Cupom'}
+                          {editingCoupon ? 'Salvar' : 'Criar Cupom'}
                         </button>
                       </div>
                     </form>
+
                   </div>
                 </div>
               )}
@@ -5219,7 +5307,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                           {paginated.map(c => (
                             <tr key={c.id} className="hover:bg-slate-50 group transition-colors">
                               <td className="px-8 py-5">
-                                <p className="font-black text-[#002b5c] italic">{c.code}</p>
+                                <div className="flex items-center gap-2">
+                                  <p className="font-black text-[#002b5c] italic">{c.code}</p>
+                                  {c.isSingleUse && (
+                                    <span className="bg-[#6366f1]/10 text-[#6366f1] text-[8px] font-bold px-1.5 py-0.5 rounded uppercase">Uso Único</span>
+                                  )}
+                                  {c.isActive === false && (
+                                    <span className="bg-red-50 text-red-600 text-[8px] font-bold px-1.5 py-0.5 rounded uppercase">Inativo</span>
+                                  )}
+                                </div>
                                 <p className="text-[9px] font-mono text-slate-400 uppercase tracking-tighter">ID: {c.id.split('_')[1]}</p>
                               </td>
                               <td className="px-8 py-5">
@@ -5252,7 +5348,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                                         value: c.type === 'PERCENT' ? (c.value * 100).toString() : c.value.toString(),
                                         minOrderValue: c.minOrderValue?.toString() || '',
                                         expiryDate: c.expiryDate || '',
-                                        isFreeShipping: c.isFreeShipping || false
+                                        isFreeShipping: c.isFreeShipping || false,
+                                        startDate: c.startDate || '',
+                                        endDate: c.endDate || '',
+                                        startTime: c.startTime || '',
+                                        endTime: c.endTime || '',
+                                        isSingleUse: c.isSingleUse || false,
+                                        isActive: c.isActive !== false
                                       });
                                       setShowCouponForm(true);
                                     }}

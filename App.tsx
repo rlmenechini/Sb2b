@@ -9,6 +9,7 @@ const DashboardView = lazy(() => import('./views/DashboardView'));
 const AdminView = lazy(() => import('./views/AdminView'));
 const CustomerDashboardView = lazy(() => import('./views/CustomerDashboardView'));
 const HomeComercialView = lazy(() => import('./views/HomeComercialView'));
+const ProductDetailView = lazy(() => import('./views/ProductDetailView'));
 import CheckoutView from './views/CheckoutView';
 
 import LoginView from './views/LoginView';
@@ -202,6 +203,7 @@ const App: React.FC = () => {
   const [inviteTokenError, setInviteTokenError] = useState<'USED' | 'INVALID' | null>(null);
   const [usedByEmail, setUsedByEmail] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [initialProductSize, setInitialProductSize] = useState<string | undefined>(undefined);
   const [mustAcceptContract, setMustAcceptContract] = useState(false);
   const [activeContract, setActiveContract] = useState<Contract | null>(null);
   const [activeAffiliate, setActiveAffiliate] = useState<User | null>(null);
@@ -398,6 +400,23 @@ const App: React.FC = () => {
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+    if (products.length > 0) {
+      const urlParams = new URLSearchParams(window.location.search);
+      const prodId = urlParams.get('p');
+      const sizeParam = urlParams.get('size');
+      if (prodId) {
+        const found = products.find(p => p.id === prodId);
+        if (found) {
+          setSelectedProduct(found);
+          setInitialProductSize(sizeParam || undefined);
+          setView('product-detail');
+          window.scrollTo(0, 0);
+        }
+      }
+    }
+  }, [products]);
   const [rules, setRules] = useState({
     TYPE: 'PERCENT' as 'PERCENT' | 'FIXED',
     AFFILIATE_FIXED_PERCENTAGE: 0.10,
@@ -2983,6 +3002,30 @@ const App: React.FC = () => {
         await supabase.from('commissions').update({ status: 'BLOCKED' }).eq('order_id', orderId);
       }
 
+      // Se o pedido foi cancelado e possuía um cupom associado, precisamos reativar o cupom
+      if (status === OrderStatus.CANCELLED && order.couponCode) {
+        const coupon = coupons.find(c => c.code === order.couponCode);
+        if (coupon) {
+          const newUsageCount = Math.max(0, coupon.usageCount - 1);
+          // O cupom deve ser reativado se for de uso único OU se estiver abaixo do limite máximo de usos
+          const shouldReactivate = coupon.isSingleUse || (coupon.maxUses != null && newUsageCount < coupon.maxUses);
+          
+          await supabase
+            .from('coupons')
+            .update({ 
+              usage_count: newUsageCount,
+              ...(shouldReactivate ? { is_active: true } : {})
+            })
+            .eq('code', order.couponCode);
+
+          setCoupons(prev => prev.map(c => c.code === order.couponCode ? { 
+            ...c, 
+            usageCount: newUsageCount,
+            ...(shouldReactivate ? { isActive: true } : {})
+          } : c));
+        }
+      }
+
       // 5. Atualizar Estados Locais UMA ÚNICA VEZ
       setOrders(prev => prev.map(o => o.id === orderId ? updatedOrder : o));
 
@@ -4199,7 +4242,36 @@ const App: React.FC = () => {
               selectedCategoryId={selectedStoreCategory}
               onSelectCategory={setSelectedStoreCategory}
               footerImageUrl={customization.footerImageUrl}
+              onProductClick={(p) => {
+                setSelectedProduct(p);
+                setInitialProductSize(undefined); // Reset size when clicking from store
+                setView('product-detail');
+                window.scrollTo(0, 0);
+              }}
             />
+          )}
+
+          {view === 'product-detail' && selectedProduct && (
+            <Suspense fallback={
+              <div className="flex-grow flex flex-col items-center justify-center py-20 bg-white">
+                <div className="w-12 h-12 border-4 border-slate-100 border-t-[#002b5c] rounded-full animate-spin"></div>
+                <p className="mt-4 text-xs font-black uppercase text-slate-400 tracking-widest">Carregando Detalhes...</p>
+              </div>
+            }>
+              <ProductDetailView
+                product={selectedProduct}
+                categoryName={categories.find(c => c.id === selectedProduct.categoryId)?.name}
+                onAddToCart={handleAddToCart}
+                onBack={() => {
+                  setView('store');
+                  window.scrollTo(0, 0);
+                }}
+                currentUser={currentUser}
+                testimonials={testimonials}
+                onAddTestimonial={(t) => setTestimonials(prev => [...prev, t])}
+                initialSize={initialProductSize}
+              />
+            </Suspense>
           )}
 
           {view === 'home-comercial' && (

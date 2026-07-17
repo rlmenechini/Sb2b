@@ -66,11 +66,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     return isDownlineOf(affiliate.managerId, memberId);
   };
 
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals' | 'invites'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals' | 'invites' | 'product-links'>('overview');
   const [invitationLinks, setInvitationLinks] = useState<any[]>([]);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedLinkCategory, setSelectedLinkCategory] = useState('Todos');
   const [salesStatusFilter, setSalesStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'AVAILABLE'>('ALL');
   const [salesMonthFilter, setSalesMonthFilter] = useState<number>(new Date().getMonth());
   const [salesYearFilter, setSalesYearFilter] = useState<number>(new Date().getFullYear());
@@ -1442,9 +1443,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="text-slate-400 text-xs font-medium">Gestão de resultados Onbio.</p>
         </div>
         <div className="flex gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm overflow-x-auto lg:overflow-x-visible scrollbar-hide">
-          {['overview', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
+          {['overview', 'product-links', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
             <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-400 hover:bg-slate-50'}`}>
               {tab === 'overview' && 'Início'}
+              {tab === 'product-links' && 'Links de Produtos'}
               {tab === 'direct-sales' && 'Vendas Diretas'}
               {tab === 'sales' && (isLeader ? 'Comissões' : 'Vendas')}
               {tab === 'withdrawals' && 'Meus Saques'}
@@ -1894,63 +1896,65 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
           </div>
-          <table className="w-full text-left">
-            <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
-              <tr>
-                <th className="px-4 py-3">Pedido / Cliente</th>
-                <th className="px-4 py-3">Valor Pedido</th>
-                <th className="px-4 py-3">Sua Comissão</th>
-                <th className="px-4 py-3">Data Liberação</th>
-                <th className="px-4 py-3 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(() => {
-                const startIndex = (salesPage - 1) * 10;
-                const paginatedSales = mySalesHistory.slice(startIndex, startIndex + 10);
-                return paginatedSales.map(item => {
-                  const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
-                  return (
-                    <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-4 py-3">
-                        <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
-                          {item.commission.type === 'INDIRECT' ? (
-                            <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100 shrink-0">Equipe</span>
-                              <span className="text-[10px] font-bold text-slate-500 italic max-w-[100px] truncate" title={item.affiliate?.name}>{item.affiliate?.name}</span>
-                            </div>
-                          ) : (
-                            <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold uppercase tracking-wider border border-slate-100">Própria</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
-                      <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Calendar size={14} className="text-blue-500" />
-                          <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
-                          isAvailable ? 'bg-emerald-50 text-emerald-700' :
-                            'bg-orange-50 text-orange-700'
-                          }`}>
-                          {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                });
-              })()}
-              {mySalesHistory.length === 0 && (
-                <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda registrada.</td></tr>
-              )}
-            </tbody>
-          </table>
+          <div className="w-full overflow-x-auto">
+            <table className="w-full text-left whitespace-nowrap lg:whitespace-normal">
+              <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
+                <tr>
+                  <th className="px-4 py-3">Pedido / Cliente</th>
+                  <th className="px-4 py-3">Valor Pedido</th>
+                  <th className="px-4 py-3">Sua Comissão</th>
+                  <th className="px-4 py-3">Data Liberação</th>
+                  <th className="px-4 py-3 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(() => {
+                  const startIndex = (salesPage - 1) * 10;
+                  const paginatedSales = mySalesHistory.slice(startIndex, startIndex + 10);
+                  return paginatedSales.map(item => {
+                    const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
+                    return (
+                      <tr key={item.commission.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-3">
+                          <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                            <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
+                            {item.commission.type === 'INDIRECT' ? (
+                              <div className="flex items-center gap-2">
+                                <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100 shrink-0">Equipe</span>
+                                <span className="text-[10px] font-bold text-slate-500 italic max-w-[100px] truncate" title={item.affiliate?.name}>{item.affiliate?.name}</span>
+                              </div>
+                            ) : (
+                              <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold uppercase tracking-wider border border-slate-100">Própria</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
+                        <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <Calendar size={14} className="text-blue-500" />
+                            <p className="text-xs font-black text-slate-700">{new Date(item.commission.releaseDate).toLocaleDateString('pt-BR')}</p>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
+                            isAvailable ? 'bg-emerald-50 text-emerald-700' :
+                              'bg-orange-50 text-orange-700'
+                            }`}>
+                            {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  });
+                })()}
+                {mySalesHistory.length === 0 && (
+                  <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda registrada.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
 
           {/* Controle de Paginação */}
           {mySalesHistory.length > 10 && (
@@ -2857,6 +2861,155 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Conteúdo de Links de Produtos */}
+      {activeSubTab === 'product-links' && (() => {
+        // Obter categorias únicas
+        const uniqueCategories = ['Todos', ...Array.from(new Set(products
+          .filter(p => p.is_enabled !== false && p.category)
+          .map(p => p.category as string)
+        ))];
+
+        // Filtrar produtos
+        const filteredProducts = products.filter(p => {
+          if (p.is_enabled === false) return false;
+          if (selectedLinkCategory === 'Todos') return true;
+          return p.category === selectedLinkCategory;
+        });
+
+        return (
+          <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 tracking-tight uppercase italic flex items-center gap-2 mb-2">
+                  <Link2 className="text-[#002b5c]" size={18} /> Links de Divulgação de Produtos
+                </h3>
+                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">
+                  Copie links de produtos específicos com seu código de afiliado para divulgar e receber comissão.
+                </p>
+              </div>
+
+              {/* Abas de Categorias */}
+              <div className="flex gap-1.5 border-b border-slate-100 pb-3 overflow-x-auto scrollbar-hide">
+                {uniqueCategories.map(cat => (
+                  <button
+                    key={cat}
+                    onClick={() => setSelectedLinkCategory(cat)}
+                    className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${
+                      selectedLinkCategory === cat
+                        ? 'bg-[#002b5c] text-white shadow-md'
+                        : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {/* Lista de Produtos */}
+              <div className="divide-y divide-slate-100">
+                {filteredProducts.length === 0 ? (
+                  <div className="py-12 text-center text-slate-400 text-xs font-bold uppercase tracking-widest">
+                    Nenhum produto encontrado nesta categoria
+                  </div>
+                ) : (
+                  filteredProducts.map((product) => {
+                    const hasSizes = product.sizes && product.sizes.length > 0;
+
+                    return (
+                      <div key={product.id} className="py-4 first:pt-0 last:pb-0 flex flex-col md:flex-row md:items-center justify-between gap-4 text-left">
+                        {/* Info Produto */}
+                        <div className="flex items-center gap-4 flex-1 min-w-0">
+                          {product.images && product.images[0] ? (
+                            <img src={product.images[0]} alt={product.name} className="w-14 h-14 object-contain bg-slate-50 rounded-xl border border-slate-100 p-1 flex-shrink-0" />
+                          ) : (
+                            <div className="w-14 h-14 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-center text-slate-300 flex-shrink-0">
+                              <ShoppingBag size={20} />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-black text-slate-800 uppercase tracking-tight truncate">{product.name}</h4>
+                            <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mt-0.5">
+                              {product.category || 'Geral'}
+                            </p>
+                            {!hasSizes && (
+                              <p className="text-xs font-black text-[#0fa87f] mt-1">
+                                R$ {product.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Ações / Tamanhos */}
+                        <div className="flex-shrink-0 md:max-w-md w-full md:w-auto">
+                          {hasSizes ? (
+                            <div className="flex flex-wrap gap-2">
+                              {product.sizes!.map((size, idx) => {
+                                const sizePrice = product.sizePrices?.[idx] || product.price;
+                                const sizeUrl = `${window.location.origin}/?p=${product.id}&size=${encodeURIComponent(size)}&ref=${user.affiliateCode}`;
+                                const isCopied = copyFeedback === `${product.id}-${size}`;
+
+                                return (
+                                  <div key={size} className="flex items-center justify-between gap-3 bg-slate-50 p-2 rounded-xl border border-slate-100/80 min-w-[140px]">
+                                    <div className="text-left leading-none">
+                                      <span className="text-[9px] font-black text-slate-700 uppercase">{size}</span>
+                                      <span className="text-[8px] font-bold text-slate-400 block mt-0.5">R$ {sizePrice.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                                    </div>
+                                    <button
+                                      onClick={() => {
+                                        navigator.clipboard.writeText(sizeUrl);
+                                        setCopyFeedback(`${product.id}-${size}`);
+                                        setTimeout(() => setCopyFeedback(null), 2000);
+                                      }}
+                                      className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-wider flex items-center gap-1 transition-all ${
+                                        isCopied 
+                                          ? 'bg-emerald-100 text-emerald-800' 
+                                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {isCopied ? <Check size={8} /> : <Copy size={8} />}
+                                      {isCopied ? 'Copiado' : 'Copiar'}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div>
+                              {(() => {
+                                const productUrl = `${window.location.origin}/?p=${product.id}&ref=${user.affiliateCode}`;
+                                const isCopied = copyFeedback === product.id;
+
+                                return (
+                                  <button
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(productUrl);
+                                      setCopyFeedback(product.id);
+                                      setTimeout(() => setCopyFeedback(null), 2000);
+                                    }}
+                                    className={`w-full md:w-auto px-5 py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${
+                                      isCopied 
+                                        ? 'bg-emerald-100 text-emerald-800' 
+                                        : 'bg-[#002b5c] text-white hover:brightness-110 shadow-md'
+                                    }`}
+                                  >
+                                    {isCopied ? <Check size={10} /> : <Copy size={10} />}
+                                    {isCopied ? 'Link Copiado!' : 'Copiar Link de Divulgação'}
+                                  </button>
+                                );
+                              })()}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal de Avaliação para Parceiros */}
       {reviewOrder && (

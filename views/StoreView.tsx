@@ -13,9 +13,10 @@ interface StoreViewProps {
   selectedCategoryId: string | null;
   onSelectCategory: (id: string | null) => void;
   footerImageUrl?: string;
+  onProductClick?: (product: Product) => void;
 }
 
-const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonials = [], onAddToCart, onCheckout, banners = [], selectedCategoryId, onSelectCategory, footerImageUrl }) => {
+const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonials = [], onAddToCart, onCheckout, banners = [], selectedCategoryId, onSelectCategory, footerImageUrl, onProductClick }) => {
   const [activeVideoEmbed, setActiveVideoEmbed] = useState<string | null>(null);
 
   const formatCurrency = (value: number) => {
@@ -169,7 +170,10 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
     return (
       <div 
-        onClick={() => trackEvent('product_click', product.id)}
+        onClick={() => {
+          trackEvent('product_click', product.id);
+          if (onProductClick) onProductClick(product);
+        }}
         className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-3 space-y-1 sm:space-y-2 ${cardStyle.bg} ${cardStyle.border}`}
       >
         <div className="text-center">

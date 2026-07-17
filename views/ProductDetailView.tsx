@@ -16,13 +16,19 @@ interface ProductDetailViewProps {
   currentUser: User | null;
   testimonials: Testimonial[];
   onAddTestimonial: (t: Testimonial) => void;
+  initialSize?: string;
 }
 
 const ProductDetailView: React.FC<ProductDetailViewProps> = ({
-  product, categoryName, onAddToCart, onBack, currentUser, testimonials, onAddTestimonial
+  product, categoryName, onAddToCart, onBack, currentUser, testimonials, onAddTestimonial, initialSize
 }) => {
   const [quantity, setQuantity] = useState(1);
-  const [selectedSize, setSelectedSize] = useState('');
+  const [selectedSize, setSelectedSize] = useState(() => {
+    if (initialSize && product.sizes?.includes(initialSize)) {
+      return initialSize;
+    }
+    return '';
+  });
   const [mainImage, setMainImage] = useState(product.images[0]);
   const [openSection, setOpenSection] = useState<'eval' | null>(null);
   const [sizeError, setSizeError] = useState(false);

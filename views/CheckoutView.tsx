@@ -527,6 +527,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return;
     }
 
+    if (coupon.isSingleUse && coupon.usageCount >= 1) {
+      setErrorMessage("Este cupom de uso único já foi utilizado.");
+      return;
+    }
+
     if (coupon.maxUses != null && coupon.usageCount >= coupon.maxUses) {
       setErrorMessage("Este cupom atingiu o limite máximo de utilizações.");
       return;
@@ -534,9 +539,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
     const now = new Date();
 
-    // Validação da Data/Hora de Início
+    // Validação da Data/Hora de Início (Fuso UTC-3)
     if (coupon.startDate) {
-      const startStr = `${coupon.startDate}T${coupon.startTime || '00:00:00'}`;
+      const startStr = `${coupon.startDate}T${coupon.startTime || '00:00:00'}-03:00`;
       const start = new Date(startStr);
       if (now < start) {
         setErrorMessage("Este cupom ainda não está ativo.");
@@ -544,16 +549,16 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
     }
 
-    // Validação da Data/Hora Limite
+    // Validação da Data/Hora Limite (Fuso UTC-3)
     if (coupon.endDate) {
-      const endStr = `${coupon.endDate}T${coupon.endTime || '23:59:59'}`;
+      const endStr = `${coupon.endDate}T${coupon.endTime || '23:59:59'}-03:00`;
       const end = new Date(endStr);
       if (now > end) {
         setErrorMessage("Este cupom está expirado.");
         return;
       }
     } else if (coupon.expiryDate) {
-      const expiry = new Date(coupon.expiryDate + 'T23:59:59');
+      const expiry = new Date(`${coupon.expiryDate}T23:59:59-03:00`);
       if (expiry < now) {
         setErrorMessage("Este cupom está expirado.");
         return;
