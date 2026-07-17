@@ -4419,6 +4419,7 @@ const App: React.FC = () => {
                 rules={rules}
                 onDeleteUser={handleDeleteUser}
                 products={productsWithDiscounts}
+                categories={categories}
                 onUpdateOrder={handleUpdateOrder}
                 logisticsConfig={logisticsConfig}
                 paymentConfig={paymentConfig}

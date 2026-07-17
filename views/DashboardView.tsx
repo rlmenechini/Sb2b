@@ -1,7 +1,7 @@
 
 import React, { useMemo, useState, useEffect } from 'react';
 import { supabase } from '../src/lib/supabase';
-import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod } from '../types';
+import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod, Category, Product } from '../types';
 // Added ArrowRight to imports to fix "Cannot find name" error on line 349
 import {
   TrendingUp, DollarSign, ExternalLink, ArrowUpRight, BarChart3,
@@ -42,7 +42,8 @@ interface DashboardViewProps {
   tiers?: CommissionTier[];
   rules?: any;
   onDeleteUser?: (userId: string) => void;
-  products?: any[]; // productsWithDiscounts
+  products?: Product[]; // productsWithDiscounts
+  categories?: Category[];
   onUpdateOrder: (id: string, updates: Partial<Order>) => void;
   logisticsConfig?: LogisticsConfig;
   paymentConfig?: PaymentConfig;
@@ -53,7 +54,7 @@ interface DashboardViewProps {
 const DashboardView: React.FC<DashboardViewProps> = ({
   user, orders, commissions, allUsers, onUpdateProfile, onRequestAffiliate,
   onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser,
-  products = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
+  products = [], categories = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
 }) => {
   const isLeader = [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(user.role as UserRole);
   
@@ -2865,17 +2866,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Conteúdo de Links de Produtos */}
       {activeSubTab === 'product-links' && (() => {
         // Obter categorias únicas
-        const uniqueCategories = ['Todos', ...Array.from(new Set(products
-          .filter(p => p.is_enabled !== false && p.category)
-          .map(p => p.category as string)
-        ))];
+        const availableProducts = products.filter(product => product.is_enabled !== false && product.id !== 'p_kit_adesao');
+        const linkCategories = categories.filter(category =>
+          category.is_enabled !== false && availableProducts.some(product => product.categoryId === category.id)
+        );
 
         // Filtrar produtos
-        const filteredProducts = products.filter(p => {
-          if (p.is_enabled === false) return false;
-          if (selectedLinkCategory === 'Todos') return true;
-          return p.category === selectedLinkCategory;
-        });
+        const filteredProducts = selectedLinkCategory === 'Todos'
+          ? availableProducts
+          : availableProducts.filter(product => product.categoryId === selectedLinkCategory);
 
         return (
           <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
@@ -2891,19 +2890,25 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
               {/* Abas de Categorias */}
               <div className="flex gap-1.5 border-b border-slate-100 pb-3 overflow-x-auto scrollbar-hide">
-                {uniqueCategories.map(cat => (
+                {['Todos', ...linkCategories.map(category => category.id)].map(categoryId => {
+                  const categoryName = categoryId === 'Todos'
+                    ? 'Todos'
+                    : linkCategories.find(category => category.id === categoryId)?.name || 'Geral';
+
+                  return (
                   <button
-                    key={cat}
-                    onClick={() => setSelectedLinkCategory(cat)}
+                    key={categoryId}
+                    onClick={() => setSelectedLinkCategory(categoryId)}
                     className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${
-                      selectedLinkCategory === cat
+                      selectedLinkCategory === categoryId
                         ? 'bg-[#002b5c] text-white shadow-md'
                         : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
                     }`}
                   >
-                    {cat}
+                    {categoryName}
                   </button>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Lista de Produtos */}
@@ -2930,7 +2935,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           <div className="min-w-0">
                             <h4 className="text-sm font-black text-slate-800 uppercase tracking-tight truncate">{product.name}</h4>
                             <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mt-0.5">
-                              {product.category || 'Geral'}
+                              {categories.find(category => category.id === product.categoryId)?.name || 'Geral'}
                             </p>
                             {!hasSizes && (
                               <p className="text-xs font-black text-[#0fa87f] mt-1">
