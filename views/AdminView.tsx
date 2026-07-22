@@ -193,6 +193,14 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   // Estados para Usuários
   const [showUserForm, setShowUserForm] = useState(false);
+  const [showOrderFilters, setShowOrderFilters] = useState(false);
+  const [showUserFilters, setShowUserFilters] = useState(false);
+  const [showProductFilters, setShowProductFilters] = useState(false);
+  const [showCommissionFilters, setShowCommissionFilters] = useState(false);
+  const [showCouponFilters, setShowCouponFilters] = useState(false);
+  const [showWithdrawalFilters, setShowWithdrawalFilters] = useState(false);
+  const [withdrawalRequesterFilter, setWithdrawalRequesterFilter] = useState('');
+  const [withdrawalStatusFilter, setWithdrawalStatusFilter] = useState('ALL');
 
   // Estados para Home Comercial CMS
   const [homeVersions, setHomeVersions] = useState<any[]>([]);
@@ -2307,7 +2315,7 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </aside>
 
-      <main className="flex-1 w-full px-4 sm:px-8 py-8 sm:py-12 space-y-8 sm:space-y-10 relative">
+      <main className="flex-1 w-full px-4 sm:px-8 pt-1 pb-6 sm:pt-1.5 sm:pb-10 space-y-2 sm:space-y-3 relative">
         {(successMessage || errorMessage) && (
           <div className="fixed top-8 right-8 z-[200] w-full max-w-sm pointer-events-none">
             <div className="pointer-events-auto">
@@ -2325,7 +2333,7 @@ const AdminView: React.FC<AdminViewProps> = ({
               <Menu size={24} />
             </button>
             <div>
-              <h1 className="text-2xl sm:text-4xl font-black text-[#002b5c] italic tracking-tighter uppercase">GCV - Gestão Central de Vendas</h1>
+              <h1 className="text-xl sm:text-2xl font-black text-[#002b5c] italic tracking-tight uppercase">GCV - Gestão Central de Vendas</h1>
             </div>
           </div>
           <div className="flex items-center gap-4">
@@ -2339,9 +2347,9 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'affiliations' && (
             <div className="space-y-6">
-              <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
-                <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight mb-2">Afiliações</h3>
-                <p className="text-sm text-slate-500 font-medium">Analise os perfis enviados pelos gestores de rede antes de liberar o acesso.</p>
+              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+                <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Afiliações</h3>
+                <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-0.5">Analise os perfis enviados pelos gestores de rede antes de liberar o acesso</p>
               </div>
 
               {/* Cards de KPI Filtráveis */}
@@ -2479,59 +2487,24 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'orders' && (
             <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
-              {/* Cards de KPI Filtrados */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-slate-200/80 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
-                  <div className="w-9 h-9 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                    <TrendingUp size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total Bruto</p>
-                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-slate-900 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalSales)}</p>
-                  </div>
+              {/* Cabeçalho do Módulo */}
+              <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Pedidos</h3>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Acompanhamento e logística de vendas</p>
                 </div>
-
-                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-indigo-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
-                  <div className="w-9 h-9 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                    <Zap size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Liquido s/Frete</p>
-                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-indigo-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalNet)}</p>
-                  </div>
-                </div>
-
-                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-slate-200/80 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
-                  <div className="w-9 h-9 bg-slate-50 text-slate-500 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                    <Truck size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total do frete</p>
-                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-slate-500 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalShipping)}</p>
-                  </div>
-                </div>
-
-                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-green-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
-                  <div className="w-9 h-9 bg-green-50 text-green-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                    <DollarSign size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Comissões</p>
-                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-green-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalCommissions)}</p>
-                  </div>
-                </div>
-
-                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-amber-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
-                  <div className="w-9 h-9 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                    <Zap size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Plataforma</p>
-                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-amber-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalPlatform)}</p>
-                  </div>
-                </div>
+                <button
+                  onClick={() => setShowOrderFilters(!showOrderFilters)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showOrderFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
+                >
+                  <Filter size={14} />
+                  Filtrar
+                </button>
               </div>
-              <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm space-y-3">
+
+              {/* Filtros */}
+              {showOrderFilters && (
+                <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm space-y-3 animate-in slide-in-from-top-2 duration-200">
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                   <div className="space-y-1.5">
                     <div className="flex justify-between items-center ml-1">
@@ -2613,6 +2586,70 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <X size={18} className="group-hover:rotate-90 transition-transform" />
                     </button>
                   )}
+                </div>
+              </div>
+              )}
+
+              {/* Cards de KPI Filtrados */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-teal-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
+                  <div className="w-9 h-9 bg-teal-50 text-teal-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <Hash size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Qtde de Pedidos</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-teal-600 tracking-tighter leading-none truncate">{filteredOrders.length}</p>
+                  </div>
+                </div>
+
+                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-slate-200/80 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
+                  <div className="w-9 h-9 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <TrendingUp size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total Bruto</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-slate-900 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalSales)}</p>
+                  </div>
+                </div>
+
+                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-indigo-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
+                  <div className="w-9 h-9 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <Zap size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Liquido s/Frete</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-indigo-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalNet)}</p>
+                  </div>
+                </div>
+
+                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-slate-200/80 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
+                  <div className="w-9 h-9 bg-slate-50 text-slate-500 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <Truck size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Total do frete</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-slate-500 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalShipping)}</p>
+                  </div>
+                </div>
+
+                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-green-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
+                  <div className="w-9 h-9 bg-green-50 text-green-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <DollarSign size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Comissões</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-green-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalCommissions)}</p>
+                  </div>
+                </div>
+
+                <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-amber-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
+                  <div className="w-9 h-9 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
+                    <Zap size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Plataforma</p>
+                    <p className="text-lg xl:text-base 2xl:text-xl font-black text-amber-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalPlatform)}</p>
+                  </div>
                 </div>
               </div>
 
@@ -3474,9 +3511,32 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'users' && (
             <div className="space-y-4">
-              {/* User Role Stats Cards */}
-              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+              {/* Cabeçalho do Módulo */}
+              <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Usuários</h3>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de acessos, funções e informações da rede</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
+                    className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-md hover:brightness-110 transition-all active:scale-95"
+                  >
+                    <PlusCircle size={16} /> Novo Usuário
+                  </button>
+                  <button
+                    onClick={() => setShowUserFilters(!showUserFilters)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showUserFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
+                  >
+                    <Filter size={14} /> Filtrar
+                  </button>
+                </div>
+              </div>
+
+              {/* Filtros */}
+              {showUserFilters && (
+                <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm space-y-3 animate-in slide-in-from-top-2 duration-200">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                   <div className="space-y-2 lg:col-span-2">
                     <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Buscar por nome, email ou CPF/CNPJ</label>
                     <div className="relative">
@@ -3548,27 +3608,25 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-col md:flex-row justify-between items-center pt-3 border-t border-slate-50 gap-3">
-                  <div className="flex gap-3">
-                    {(searchTerm || userRoleFilter !== 'ALL' || userManagerFilter !== 'ALL' || userCityFilter || userStateFilter || showDeletionRequests) && (
-                      <button
-                        onClick={() => {
-                          setSearchTerm('');
-                          setUserRoleFilter('ALL');
-                          setUserManagerFilter('ALL');
-                          setUserCityFilter('');
-                          setUserStateFilter('');
-                          setShowDeletionRequests(false);
-                        }}
-                        className="flex items-center gap-2 px-4 py-2.5 bg-red-50 text-red-600 rounded-xl font-black text-[10px] uppercase hover:bg-red-600 hover:text-white transition-all shadow-sm"
-                      >
-                        <X size={14} /> Limpar Filtros
-                      </button>
-                    )}
+                {(searchTerm || userRoleFilter !== 'ALL' || userManagerFilter !== 'ALL' || userCityFilter || userStateFilter || showDeletionRequests) && (
+                  <div className="flex justify-start items-center pt-3 border-t border-slate-50">
+                    <button
+                      onClick={() => {
+                        setSearchTerm('');
+                        setUserRoleFilter('ALL');
+                        setUserManagerFilter('ALL');
+                        setUserCityFilter('');
+                        setUserStateFilter('');
+                        setShowDeletionRequests(false);
+                      }}
+                      className="flex items-center gap-2 px-4 py-2.5 bg-red-50 text-red-600 rounded-xl font-black text-[10px] uppercase hover:bg-red-600 hover:text-white transition-all shadow-sm"
+                    >
+                      <X size={14} /> Limpar Filtros
+                    </button>
                   </div>
-                  <button onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }} className="w-full md:w-auto bg-[#002b5c] text-white px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg hover:brightness-110 transition-all active:scale-95"><PlusCircle size={16} /> Novo Usuário</button>
-                </div>
+                )}
               </div>
+              )}
 
               {!showUserForm && (
                 <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
@@ -3943,7 +4001,101 @@ const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {activeTab === 'payments' && (
-            <div className="space-y-6">
+            <div className="space-y-4">
+              {/* Cabeçalho do Módulo */}
+              <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Comissões</h3>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Acompanhamento de saldo, repasses e faturamento de afiliados</p>
+                </div>
+                <button
+                  onClick={() => setShowCommissionFilters(!showCommissionFilters)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showCommissionFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
+                >
+                  <Filter size={14} /> Filtrar
+                </button>
+              </div>
+
+              {/* Filtros */}
+              {showCommissionFilters && (
+                <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm space-y-3 animate-in slide-in-from-top-2 duration-200">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="space-y-3">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Buscar Afiliado</label>
+                      <div className="relative">
+                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                        <input
+                          type="text"
+                          placeholder="Nome do afiliado..."
+                          value={commissionAffiliateSearch}
+                          onChange={e => setCommissionAffiliateSearch(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Gestor</label>
+                      <div className="relative">
+                        <select
+                          value={commissionManagerFilter}
+                          onChange={e => setCommissionManagerFilter(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                        >
+                          <option value="ALL">Todos os Gestores</option>
+                          {users.filter(u => u.role === UserRole.MANAGER).map(m => (
+                            <option key={m.id} value={m.id}>{m.name}</option>
+                          ))}
+                        </select>
+                        <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Mês de Liberação</label>
+                      <div className="relative">
+                        <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
+                        <input
+                          type="month"
+                          value={commissionMonthFilter}
+                          onChange={e => setCommissionMonthFilter(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col md:flex-row gap-6 items-end pt-4 border-t border-slate-50">
+                    <div className="flex-1 space-y-3">
+                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Liberação De / Até</label>
+                      <div className="flex items-center gap-3">
+                        <input type="date" value={dateFilterStart} onChange={e => setDateFilterStart(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                        <span className="text-slate-300 font-black h-px w-4 bg-slate-200"></span>
+                        <input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 mb-0.5">
+                      {(dateFilterStart || dateFilterEnd || commissionAffiliateSearch || commissionManagerFilter !== 'ALL' || commissionMonthFilter) && (
+                        <button
+                          onClick={() => {
+                            setDateFilterStart('');
+                            setDateFilterEnd('');
+                            setCommissionAffiliateSearch('');
+                            setCommissionManagerFilter('ALL');
+                            setCommissionMonthFilter('');
+                          }}
+                          className="p-3 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all border border-transparent hover:border-red-100 group"
+                          title="Limpar Filtros"
+                        >
+                          <X size={20} className="group-hover:rotate-90 transition-transform" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Cards de Resumo de Comissões */}
               <div className="flex flex-wrap items-center gap-4">
                 <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-blue-100 transition-all flex-1 min-w-[240px]">
@@ -3974,88 +4126,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
               </div>
-
-              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Buscar Afiliado</label>
-                    <div className="relative">
-                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                      <input
-                        type="text"
-                        placeholder="Nome do afiliado..."
-                        value={commissionAffiliateSearch}
-                        onChange={e => setCommissionAffiliateSearch(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Gestor</label>
-                    <div className="relative">
-                      <select
-                        value={commissionManagerFilter}
-                        onChange={e => setCommissionManagerFilter(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
-                      >
-                        <option value="ALL">Todos os Gestores</option>
-                        {users.filter(u => u.role === UserRole.MANAGER).map(m => (
-                          <option key={m.id} value={m.id}>{m.name}</option>
-                        ))}
-                      </select>
-                      <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Mês de Liberação</label>
-                    <div className="relative">
-                      <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" size={18} />
-                      <input
-                        type="month"
-                        value={commissionMonthFilter}
-                        onChange={e => setCommissionMonthFilter(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-col md:flex-row gap-6 items-end pt-4 border-t border-slate-50">
-                  <div className="flex-1 space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Liberação De / Até</label>
-                    <div className="flex items-center gap-3">
-                      <input type="date" value={dateFilterStart} onChange={e => setDateFilterStart(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
-                      <span className="text-slate-300 font-black h-px w-4 bg-slate-200"></span>
-                      <input type="date" value={dateFilterEnd} onChange={e => setDateFilterEnd(e.target.value)} className="w-full md:w-auto bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 mb-0.5">
-                    {(dateFilterStart || dateFilterEnd || commissionAffiliateSearch || commissionManagerFilter !== 'ALL' || commissionMonthFilter) && (
-                      <button
-                        onClick={() => {
-                          setDateFilterStart('');
-                          setDateFilterEnd('');
-                          setCommissionAffiliateSearch('');
-                          setCommissionManagerFilter('ALL');
-                          setCommissionMonthFilter('');
-                        }}
-                        className="p-3 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all border border-transparent hover:border-red-100 group"
-                        title="Limpar Filtros"
-                      >
-                        <X size={20} className="group-hover:rotate-90 transition-transform" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
               <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-sm">
                 <table className="w-full text-left">
-                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                    <tr><th className="px-4 py-2.5">Afiliado / Gestor</th><th className="px-4 py-2.5">Total de Vendas</th><th className="px-4 py-2.5">Comissões Pendentes</th><th className="px-4 py-2.5">Disponível p/ Saque</th><th className="px-4 py-2.5">Próxima Liberação</th></tr>
+                  <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
+                    <tr><th className="px-4 py-1.5">Afiliado / Gestor</th><th className="px-4 py-1.5">Total de Vendas</th><th className="px-4 py-1.5">Comissões Pendentes</th><th className="px-4 py-1.5">Disponível p/ Saque</th><th className="px-4 py-1.5">Próxima Liberação</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
@@ -4124,9 +4198,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           )}
                           {paginated.map(data => (
                             <tr key={data.id} className="hover:bg-slate-50 transition-colors group">
-                              <td className="px-4 py-2.5">
-                                <div className="flex items-center gap-3">
-                                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs border ${
+                              <td className="px-4 py-1.5">
+                                <div className="flex items-center gap-2">
+                                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-[10px] border ${
                                     data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'bg-rose-50 text-rose-600 border-rose-100' :
                                     data.usr?.role === UserRole.EMBAIXADORA ? 'bg-amber-50 text-amber-600 border-amber-100' :
                                     data.usr?.role === UserRole.SUPERVISORA ? 'bg-teal-50 text-teal-600 border-teal-100' :
@@ -4138,8 +4212,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                      data.usr?.role === UserRole.MANAGER ? 'G' : 'A'}
                                   </div>
                                   <div>
-                                    <p className="font-black text-slate-900 leading-none mb-1 group-hover:text-[#002b5c] transition-colors">{data.usr?.name || 'Parceiro'}</p>
-                                    <p className="text-[10px] font-bold text-slate-400 tracking-tighter uppercase">
+                                    <p className="font-black text-slate-900 leading-none mb-0.5 group-hover:text-[#002b5c] transition-colors text-xs">{data.usr?.name || 'Parceiro'}</p>
+                                    <p className="text-[8px] font-bold text-slate-400 tracking-widest uppercase">
                                       {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Executivo' :
                                        data.usr?.role === UserRole.EMBAIXADORA ? 'Embaixador' :
                                        data.usr?.role === UserRole.SUPERVISORA ? 'Supervisor' :
@@ -4148,21 +4222,21 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   </div>
                                 </div>
                               </td>
-                              <td className="px-4 py-2.5"><p className="text-lg font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(data.totalSales)}</p></td>
-                              <td className="px-4 py-2.5">
-                                <p className="text-lg font-black text-orange-500 tracking-tighter italic">R$ {formatCurrency(data.actualPending)}</p>
+                              <td className="px-4 py-1.5"><p className="text-xs font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(data.totalSales)}</p></td>
+                              <td className="px-4 py-1.5">
+                                <p className="text-xs font-black text-orange-500 tracking-tighter italic">R$ {formatCurrency(data.actualPending)}</p>
                               </td>
-                              <td className="px-4 py-2.5">
-                                <p className="text-lg font-black text-emerald-600 tracking-tighter italic">R$ {formatCurrency(data.availableBalance)}</p>
+                              <td className="px-4 py-1.5">
+                                <p className="text-xs font-black text-emerald-600 tracking-tighter italic">R$ {formatCurrency(data.availableBalance)}</p>
                               </td>
-                              <td className="px-4 py-2.5">
+                              <td className="px-4 py-1.5">
                                 {data.nextReleaseDate ? (
-                                  <div className="flex items-center gap-2">
-                                    <Calendar size={14} className="text-slate-300" />
-                                    <p className="text-xs font-black tracking-tight text-slate-500">{data.nextReleaseDate.toLocaleDateString('pt-BR')}</p>
+                                  <div className="flex items-center gap-1.5">
+                                    <Calendar size={12} className="text-slate-300" />
+                                    <p className="text-[10px] font-black tracking-tight text-slate-500">{data.nextReleaseDate.toLocaleDateString('pt-BR')}</p>
                                   </div>
                                 ) : (
-                                  <p className="text-[10px] font-bold uppercase text-slate-400 tracking-widest">Sem lançamentos</p>
+                                  <p className="text-[8px] font-bold uppercase text-slate-400 tracking-widest">Sem lançamentos</p>
                                 )}
                               </td>
                             </tr>
@@ -4191,20 +4265,53 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {activeTab === 'products' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-                <div className="relative w-full max-w-md"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} /><input type="text" placeholder="Pesquisar produtos..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-medium outline-none focus:border-[#002b5c] transition-all" /></div>
-                <button onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true }); setProductFormTab('info'); setShowAddProduct(true); }} className="bg-[#002b5c] text-white px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"><PlusCircle size={18} /> Novo Produto</button>
+              {/* Cabeçalho do Módulo */}
+              <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Produtos</h3>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de catálogo, estoque, preços e variações</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true }); setProductFormTab('info'); setShowAddProduct(true); }}
+                    className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-md active:scale-95"
+                  >
+                    <PlusCircle size={16} /> Novo Produto
+                  </button>
+                  <button
+                    onClick={() => setShowProductFilters(!showProductFilters)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showProductFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
+                  >
+                    <Filter size={14} /> Filtrar
+                  </button>
+                </div>
               </div>
+
+              {/* Filtros */}
+              {showProductFilters && (
+                <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm animate-in slide-in-from-top-2 duration-200">
+                  <div className="relative w-full max-w-md">
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                    <input
+                      type="text"
+                      placeholder="Pesquisar produtos..."
+                      value={searchTerm}
+                      onChange={e => setSearchTerm(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-medium outline-none focus:border-[#002b5c] transition-all"
+                    />
+                  </div>
+                </div>
+              )}
               {showAddProduct && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-                  <div className="bg-white w-full max-w-4xl rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
-                    <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50/50"><div><h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">{editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}</h3><p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Preencha as informações detalhadas do item</p></div><button onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="p-3 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-2xl shadow-sm transition-all hover:rotate-90"><X size={20} /></button></div>
-                    <div className="px-8 py-4 bg-white border-b border-slate-50 flex gap-4 overflow-x-auto scrollbar-hide">
+                  <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[92vh]">
+                    <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-white"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-xl bg-[#002b5c] text-white flex items-center justify-center"><Package size={18} /></div><div><h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">{editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}</h3><p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest">Informações e configurações do produto</p></div></div><button onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="p-2 bg-slate-50 border border-slate-200 text-slate-400 hover:text-red-500 rounded-lg transition-all"><X size={18} /></button></div>
+                    <div className="px-5 py-2 bg-white border-b border-slate-200 flex gap-2 overflow-x-auto scrollbar-hide">
                       {[{ id: 'info', label: 'Informações', icon: <ClipboardList size={16} /> }, { id: 'tech', label: 'Técnicas & Fiscais', icon: <Ruler size={16} /> }, { id: 'sizes', label: 'Variações', icon: <Layers size={16} /> }].map(tab => (
-                        <button key={tab.id} onClick={() => setProductFormTab(tab.id as any)} className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${productFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100' : 'text-slate-400 hover:bg-slate-50'}`}>{tab.icon} {tab.label}</button>
+                        <button key={tab.id} onClick={() => setProductFormTab(tab.id as any)} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${productFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100 shadow-sm' : 'text-slate-400 hover:bg-slate-50'}`}>{tab.icon} {tab.label}</button>
                       ))}
                     </div>
-                    <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto p-10 space-y-8">
+                    <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto bg-slate-50/70 p-5 md:p-6 space-y-4">
                       {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories ? [...selectedCat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : []; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2 flex items-center pt-6"><label className="flex items-center gap-3 cursor-pointer group"><div className="relative"><input type="checkbox" className="sr-only peer" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} /><div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div></div><div className="flex flex-col"><span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Produto Ativo</span><span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Disponível para venda na loja</span></div></label></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div></div>                  <div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div>
 
                         {/* UPLOAD DO ÍCONE DA FRAGRÂNCIA */}
@@ -4521,69 +4628,76 @@ const AdminView: React.FC<AdminViewProps> = ({
           )}
 
           {activeTab === 'categories' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
-                <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-2">
-                  <LayoutList /> {editingCategory ? 'Editar Categoria' : 'Nova Categoria'}
+            <div className="space-y-4">
+              {/* Cabeçalho do Módulo */}
+              <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Categorias</h3>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de divisões, linhas e ordenação do catálogo</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm space-y-3">
+                <h3 className="text-base font-black text-[#002b5c] italic flex items-center gap-2">
+                  <LayoutList size={16} /> {editingCategory ? 'Editar Categoria' : 'Nova Categoria'}
                 </h3>
-                <form onSubmit={handleAddCategory} className="space-y-4">
+                <form onSubmit={handleAddCategory} className="space-y-3">
                   <div>
-                    <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Nome</label>
-                    <input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none" />
+                    <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Nome</label>
+                    <input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                   </div>
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-3 gap-3">
                     <div className="col-span-1">
-                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Desconto (%)</label>
+                      <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Desconto (%)</label>
                       <input
                         type="text"
                         value={newCategoryDiscount}
                         onChange={e => setNewCategoryDiscount(e.target.value)}
                         placeholder="0"
-                        className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none"
+                        className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
                       />
                     </div>
                     <div className="col-span-1">
-                      <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Ordem Home</label>
+                      <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Ordem Home</label>
                       <input
                         type="number"
                         value={newCategoryOrder}
                         onChange={e => setNewCategoryOrder(e.target.value)}
                         placeholder="0"
-                        className="w-full bg-slate-50 p-4 rounded-xl border border-slate-100 font-bold outline-none"
+                        className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
                       />
                     </div>
-                    <div className="col-span-1 flex items-center pt-6">
-                      <label className="flex items-center gap-3 cursor-pointer group">
-                        <div className="relative">
+                    <div className="col-span-1 flex flex-col gap-2 pt-2">
+                      <label className="flex items-center gap-2 cursor-pointer group">
+                        <div className="relative shrink-0">
                           <input
                             type="checkbox"
                             className="sr-only peer"
                             checked={newCategoryIsEnabled}
                             onChange={e => setNewCategoryIsEnabled(e.target.checked)}
                           />
-                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                          <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
                         </div>
-                        <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Categoria Ativa</span>
+                        <span className="text-[8px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-none">Categoria Ativa</span>
                       </label>
-                    </div>
-                    <div className="col-span-1 flex items-center pt-6">
-                      <label className="flex items-center gap-3 cursor-pointer group">
-                        <div className="relative">
+                      <label className="flex items-center gap-2 cursor-pointer group">
+                        <div className="relative shrink-0">
                           <input
                             type="checkbox"
                             className="sr-only peer"
                             checked={newCategoryIsFeatured}
                             onChange={e => setNewCategoryIsFeatured(e.target.checked)}
                           />
-                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                          <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
                         </div>
-                        <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Destaque Home</span>
+                        <span className="text-[8px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-none">Destaque Home</span>
                       </label>
                     </div>
                   </div>
                   <div>
-                    <label className="text-[10px] font-black uppercase text-slate-400 block mb-2">Descrição</label>
-                    <textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 p-4 rounded-xl resize-none h-24" />
+                    <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Descrição</label>
+                    <textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs resize-none h-16 outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                   </div>
 
                   {/* BANNER DA CATEGORIA */}
@@ -5065,45 +5179,65 @@ const AdminView: React.FC<AdminViewProps> = ({
                 ))}
               </div>
             </div>
+            </div>
           )}
 
           {activeTab === 'coupons' && (
-            <div className="space-y-6">
-              <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
-                <div className="relative w-full max-w-md">
-                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                  <input
-                    type="text"
-                    placeholder="Pesquisar cupons..."
-                    value={couponSearchTerm}
-                    onChange={e => setCouponSearchTerm(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-100 px-12 py-3.5 rounded-2xl font-medium outline-none focus:border-[#002b5c] transition-all"
-                  />
+            <div className="space-y-4">
+              {/* Cabeçalho do Módulo */}
+              <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
+                <div>
+                  <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Cupons</h3>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de códigos promocionais, descontos e frete grátis</p>
                 </div>
-                <button
-                  onClick={() => {
-                    setEditingCoupon(null);
-                    setCouponForm({
-                      code: '',
-                      type: 'PERCENT',
-                      value: '',
-                      minOrderValue: '',
-                      expiryDate: '',
-                      isFreeShipping: false,
-                      startDate: '',
-                      endDate: '',
-                      startTime: '',
-                      endTime: '',
-                      isSingleUse: false,
-                      isActive: true
-                    });
-                    setShowCouponForm(true);
-                  }}
-                  className="bg-[#002b5c] text-white px-8 py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-lg"
-                >
-                  <Ticket size={20} /> Novo Cupom
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => {
+                      setEditingCoupon(null);
+                      setCouponForm({
+                        code: '',
+                        type: 'PERCENT',
+                        value: '',
+                        minOrderValue: '',
+                        expiryDate: '',
+                        isFreeShipping: false,
+                        startDate: '',
+                        endDate: '',
+                        startTime: '',
+                        endTime: '',
+                        isSingleUse: false,
+                        isActive: true
+                      });
+                      setShowCouponForm(true);
+                    }}
+                    className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-md active:scale-95 whitespace-nowrap"
+                  >
+                    <Ticket size={15} /> Novo Cupom
+                  </button>
+                  <button
+                    onClick={() => setShowCouponFilters(!showCouponFilters)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showCouponFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
+                  >
+                    <Filter size={14} /> Filtrar
+                  </button>
+                </div>
               </div>
+
+              {/* Filtros */}
+              {showCouponFilters && (
+                <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm animate-in slide-in-from-top-2 duration-200">
+                  <div className="relative w-full max-w-md">
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                    <input
+                      type="text"
+                      placeholder="Pesquisar cupons..."
+                      value={couponSearchTerm}
+                      onChange={e => setCouponSearchTerm(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-100 px-10 py-2.5 rounded-xl font-medium text-sm outline-none focus:border-[#002b5c] transition-all"
+                    />
+                  </div>
+                </div>
+              )}
 
               {showCouponForm && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -5284,16 +5418,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               )}
 
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 overflow-x-auto shadow-sm">
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
                 <table className="w-full text-left">
-                  <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                  <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                     <tr>
-                      <th className="px-8 py-5">Cupom</th>
-                      <th className="px-8 py-5">Desconto</th>
-                      <th className="px-8 py-5">Min. Pedido</th>
-                      <th className="px-8 py-5">Vencimento</th>
-                      <th className="px-8 py-5">Usos</th>
-                      <th className="px-8 py-5 text-right">Ação</th>
+                      <th className="px-4 py-3">Cupom</th>
+                      <th className="px-4 py-3">Desconto</th>
+                      <th className="px-4 py-3">Min. Pedido</th>
+                      <th className="px-4 py-3">Vencimento</th>
+                      <th className="px-4 py-3">Usos</th>
+                      <th className="px-4 py-3 text-right">Ação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -5306,9 +5440,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <>
                           {paginated.map(c => (
                             <tr key={c.id} className="hover:bg-slate-50 group transition-colors">
-                              <td className="px-8 py-5">
-                                <div className="flex items-center gap-2">
-                                  <p className="font-black text-[#002b5c] italic">{c.code}</p>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="font-black text-[#002b5c] italic text-sm">{c.code}</p>
                                   {c.isSingleUse && (
                                     <span className="bg-[#6366f1]/10 text-[#6366f1] text-[8px] font-bold px-1.5 py-0.5 rounded uppercase">Uso Único</span>
                                   )}
@@ -5318,26 +5452,26 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 </div>
                                 <p className="text-[9px] font-mono text-slate-400 uppercase tracking-tighter">ID: {c.id.split('_')[1]}</p>
                               </td>
-                              <td className="px-8 py-5">
-                                <span className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase ${c.type === 'PERCENT' ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                              <td className="px-4 py-3">
+                                <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase ${c.type === 'PERCENT' ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
                                   {c.type === 'PERCENT' ? `${(c.value * 100).toFixed(0)}% OFF` : `R$ ${formatCurrency(c.value)} OFF`}
                                 </span>
                               </td>
-                              <td className="px-8 py-5 font-bold text-slate-600">
+                              <td className="px-4 py-3 text-sm font-bold text-slate-600">
                                 {c.minOrderValue && c.minOrderValue > 0 ? `R$ ${formatCurrency(c.minOrderValue)}` : 'Sem mínimo'}
                               </td>
-                              <td className="px-8 py-5">
-                                <div className="flex items-center gap-2">
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-1.5">
                                   <Calendar size={14} className={c.expiryDate && new Date(c.expiryDate + 'T23:59:59') < new Date() ? 'text-red-400' : 'text-slate-300'} />
                                   <p className={`text-[10px] font-bold uppercase ${c.expiryDate && new Date(c.expiryDate + 'T23:59:59') < new Date() ? 'text-red-500' : 'text-slate-500'}`}>
                                     {c.expiryDate ? new Date(c.expiryDate + 'T23:59:59').toLocaleDateString('pt-BR') : 'Sem expiração'}
                                   </p>
                                 </div>
                               </td>
-                              <td className="px-8 py-5 text-center">
-                                <p className="font-black text-slate-900">{c.usageCount}</p>
+                              <td className="px-4 py-3 text-center">
+                                <p className="font-black text-slate-900 text-sm">{c.usageCount}</p>
                               </td>
-                              <td className="px-8 py-5 text-right">
+                              <td className="px-4 py-3 text-right">
                                 <div className="flex justify-end gap-2">
                                   <button
                                     onClick={() => {
@@ -5358,15 +5492,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       });
                                       setShowCouponForm(true);
                                     }}
-                                    className="p-2.5 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-xl transition-all"
+                                    className="p-1.5 text-slate-400 hover:text-[#002b5c] hover:bg-slate-100 rounded-lg transition-all"
                                   >
-                                    <Edit size={18} />
+                                    <Edit size={15} />
                                   </button>
                                   <button
                                     onClick={() => onUpdateCoupons(coupons.filter(cp => cp.id !== c.id))}
-                                    className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                                    className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
                                   >
-                                    <Trash2 size={18} />
+                                    <Trash2 size={15} />
                                   </button>
                                 </div>
                               </td>
@@ -5374,7 +5508,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           ))}
                           {totalPages > 1 && (
                             <tr>
-                              <td colSpan={6} className="px-8 py-4 bg-slate-50 border-t border-slate-100">
+                              <td colSpan={6} className="px-4 py-3 bg-slate-50 border-t border-slate-100">
                                 <div className="flex items-center justify-between">
                                   <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Página {couponsPage} de {totalPages}</p>
                                   <div className="flex gap-2">
@@ -5397,7 +5531,7 @@ const AdminView: React.FC<AdminViewProps> = ({
           {
             activeTab === 'testimonials' && (
               <div className="space-y-8">
-                <div className="flex justify-between items-center"><div><h3 className="text-2xl font-black text-[#002b5c] italic">Depoimentos</h3><p className="text-xs text-slate-500">Gestão de prova social da loja.</p></div><button onClick={() => { setEditingTestimonial(null); setTestimonialForm({ name: '', role: '', content: '', rating: 5, avatar: '' }); setShowTestimonialForm(true); }} className="bg-[#002b5c] text-white px-8 py-3 rounded-xl font-black text-xs uppercase shadow-lg">Novo Depoimento</button></div>
+                <div className="flex justify-between items-center"><div><h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Depoimentos</h3><p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de prova social da loja</p></div><button onClick={() => { setEditingTestimonial(null); setTestimonialForm({ name: '', role: '', content: '', rating: 5, avatar: '' }); setShowTestimonialForm(true); }} className="bg-[#002b5c] text-white px-8 py-3 rounded-xl font-black text-xs uppercase shadow-lg">Novo Depoimento</button></div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {testimonials.map(t => {
                     const product = products.find(p => p.id === t.productId);
@@ -5489,10 +5623,10 @@ const AdminView: React.FC<AdminViewProps> = ({
           {
             activeTab === 'finance' && (
               <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+                <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
                   <div>
-                    <h3 className="text-3xl font-black text-[#002b5c] italic tracking-tight">Saque Plataforma</h3>
-                    <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-1">Gestão financeira e solicitações de saque da plataforma</p>
+                    <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Saque Plataforma</h3>
+                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão financeira e solicitações de saque da plataforma</p>
                   </div>
                   <button
                     onClick={() => setShowPlatformWithdrawModal(true)}
@@ -5719,32 +5853,92 @@ const AdminView: React.FC<AdminViewProps> = ({
           {
             activeTab === 'withdrawals' && (
               <div className="space-y-4">
-                <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+                <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
                   <div>
-                    <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Solicitações de Saque</h3>
-                    <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">Gestão de pagamentos aos parceiros</p>
+                    <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Solicitações de Saque</h3>
+                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de pagamentos aos parceiros</p>
                   </div>
-                  <div className="flex bg-emerald-50 p-2 rounded-2xl gap-2">
+                  <div className="flex items-center gap-3">
+                    <div className="flex bg-emerald-50 p-1.5 rounded-xl gap-1">
+                      <button
+                        onClick={() => setWithdrawalCycleFilter('ALL')}
+                        className={`px-3 py-1.5 rounded-lg font-black text-[9px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === 'ALL' ? 'bg-[#002b5c] text-white shadow-sm' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                      >
+                        Todos
+                      </button>
+                      <button
+                        onClick={() => setWithdrawalCycleFilter('30')}
+                        className={`px-3 py-1.5 rounded-lg font-black text-[9px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '30' ? 'bg-[#002b5c] text-white shadow-sm' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                      >
+                        Pgt. Dia 30
+                      </button>
+                      <button
+                        onClick={() => setWithdrawalCycleFilter('15')}
+                        className={`px-3 py-1.5 rounded-lg font-black text-[9px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '15' ? 'bg-[#002b5c] text-white shadow-sm' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                      >
+                        Pgt. Dia 15
+                      </button>
+                    </div>
                     <button
-                      onClick={() => setWithdrawalCycleFilter('ALL')}
-                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === 'ALL' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
+                      onClick={() => setShowWithdrawalFilters(!showWithdrawalFilters)}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showWithdrawalFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
                     >
-                      Todos
-                    </button>
-                    <button
-                      onClick={() => setWithdrawalCycleFilter('30')}
-                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '30' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
-                    >
-                      Pgt. Dia 30
-                    </button>
-                    <button
-                      onClick={() => setWithdrawalCycleFilter('15')}
-                      className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${withdrawalCycleFilter === '15' ? 'bg-[#002b5c] text-white shadow-md' : 'text-emerald-600 hover:bg-emerald-100'}`}
-                    >
-                      Pgt. Dia 15
+                      <Filter size={14} /> Filtrar
                     </button>
                   </div>
                 </div>
+
+                {/* Filtros */}
+                {showWithdrawalFilters && (
+                  <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm space-y-3 animate-in slide-in-from-top-2 duration-200">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Buscar Solicitante</label>
+                        <div className="relative">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
+                          <input
+                            type="text"
+                            placeholder="Buscar por nome ou e-mail..."
+                            value={withdrawalRequesterFilter}
+                            onChange={e => setWithdrawalRequesterFilter(e.target.value)}
+                            className="w-full bg-slate-50 border border-slate-100 pl-10 pr-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Status da Solicitação</label>
+                        <div className="relative">
+                          <select
+                            value={withdrawalStatusFilter}
+                            onChange={e => setWithdrawalStatusFilter(e.target.value)}
+                            className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                          >
+                            <option value="ALL">Todos os Status</option>
+                            <option value="PENDING">⏳ Pendente</option>
+                            <option value="APPROVED">✅ Pago / Aprovado</option>
+                            <option value="REJECTED">❌ Rejeitado</option>
+                          </select>
+                          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                        </div>
+                      </div>
+                    </div>
+
+                    {(withdrawalRequesterFilter || withdrawalStatusFilter !== 'ALL') && (
+                      <div className="flex justify-start items-center pt-3 border-t border-slate-50">
+                        <button
+                          onClick={() => {
+                            setWithdrawalRequesterFilter('');
+                            setWithdrawalStatusFilter('ALL');
+                          }}
+                          className="flex items-center gap-2 px-4 py-2 bg-red-50 text-red-600 rounded-xl font-black text-[10px] uppercase hover:bg-red-600 hover:text-white transition-all shadow-sm"
+                        >
+                          <X size={14} /> Limpar Filtros
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {/* Card Ciclo 15 */}
@@ -5825,25 +6019,54 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {withdrawalRequests.filter(req => {
-                        if (withdrawalCycleFilter === 'ALL') return true;
-                        const date = new Date(req.createdAt);
-                        const day = date.getDate();
+                      {(() => {
+                        const filtered = withdrawalRequests.filter(req => {
+                          // Cycle filter
+                          if (withdrawalCycleFilter !== 'ALL') {
+                            const date = new Date(req.createdAt);
+                            const day = date.getDate();
 
-                        if (withdrawalCycleFilter === '30') {
-                          const start = rules.CYCLE_1_START || 1;
-                          const end = rules.CYCLE_1_END || 15;
-                          if (start > end) return (day >= start || day <= end);
-                          return (day >= start && day <= end);
+                            if (withdrawalCycleFilter === '30') {
+                              const start = rules.CYCLE_1_START || 1;
+                              const end = rules.CYCLE_1_END || 15;
+                              const inCycle = start > end ? (day >= start || day <= end) : (day >= start && day <= end);
+                              if (!inCycle) return false;
+                            }
+                            if (withdrawalCycleFilter === '15') {
+                              const start = rules.CYCLE_2_START || 16;
+                              const end = rules.CYCLE_2_END || 31;
+                              const inCycle = start > end ? (day >= start || day <= end) : (day >= start && day <= end);
+                              if (!inCycle) return false;
+                            }
+                          }
+
+                          // Requester filter
+                          if (withdrawalRequesterFilter) {
+                            const user = users.find(u => u.id === req.userId);
+                            const term = withdrawalRequesterFilter.toLowerCase();
+                            const matches = (user?.name || '').toLowerCase().includes(term) || (user?.email || '').toLowerCase().includes(term);
+                            if (!matches) return false;
+                          }
+
+                          // Status filter
+                          if (withdrawalStatusFilter !== 'ALL') {
+                            if (req.status !== withdrawalStatusFilter) return false;
+                          }
+
+                          return true;
+                        });
+
+                        if (filtered.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={7} className="px-8 py-10 text-center text-slate-400 italic">
+                                Nenhuma solicitação de saque encontrada para os filtros aplicados.
+                              </td>
+                            </tr>
+                          );
                         }
-                        if (withdrawalCycleFilter === '15') {
-                          const start = rules.CYCLE_2_START || 16;
-                          const end = rules.CYCLE_2_END || 31;
-                          if (start > end) return (day >= start || day <= end);
-                          return (day >= start && day <= end);
-                        }
-                        return true;
-                      }).map(req => {
+
+                        return filtered.map(req => {
                         const user = users.find(u => u.id === req.userId);
                         return (
                           <tr key={req.id} className="hover:bg-slate-50 transition-colors">
@@ -5914,12 +6137,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </td>
                           </tr>
                         );
-                      })}
-                      {withdrawalRequests.length === 0 && (
-                        <tr>
-                          <td colSpan={6} className="px-8 py-10 text-center text-slate-400 italic">Nenhuma solicitação de saque.</td>
-                        </tr>
-                      )}
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -5930,14 +6149,14 @@ const AdminView: React.FC<AdminViewProps> = ({
 
           {
             activeTab === 'config' && (
-              <div className="space-y-8">
-                <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-8">
+              <div className="space-y-4">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
                   <div>
-                    <h3 className="text-xl font-black text-[#002b5c] italic flex items-center gap-3 mb-2"><Calculator size={24} /> Regras Globais</h3>
-                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Configurações de comissões, limites e prazos do sistema.</p>
+                    <h3 className="text-sm font-black text-[#002b5c] italic flex items-center gap-2 mb-0.5"><Calculator size={16} /> Regras Globais</h3>
+                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Comissões, limites e prazos do sistema.</p>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="space-y-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Afiliado (%)</label>
                       <input
@@ -5951,7 +6170,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, AFFILIATE_FIXED_PERCENTAGE: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual fixo ao afiliado</p>
                     </div>
@@ -5969,7 +6188,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, MANAGER_BASE_PERCENTAGE: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Valor base de bônus</p>
                     </div>
@@ -5987,7 +6206,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, SUPERVISOR_PERCENTAGE: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do Supervisor</p>
                     </div>
@@ -6005,7 +6224,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, AMBASSADOR_PERCENTAGE: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do Embaixador</p>
                     </div>
@@ -6023,7 +6242,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, EXECUTIVE_DIRECTOR_PERCENTAGE: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do Diretor Executivo</p>
                     </div>
@@ -6041,7 +6260,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, PLATFORM_COMMISSION_PERCENTAGE: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Comissão sobre venda líquida</p>
                     </div>
@@ -6059,7 +6278,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, MIN_WITHDRAWAL_AMOUNT: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Valor mínimo para saque</p>
                     </div>
@@ -6077,7 +6296,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, WITHDRAWAL_LIMIT: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Limite mensal para CPF s/ NF</p>
                     </div>
@@ -6094,32 +6313,32 @@ const AdminView: React.FC<AdminViewProps> = ({
                             setTempRules({ ...tempRules, RELEASE_DAYS: parsed });
                           }
                         }}
-                        className="w-full bg-slate-50 px-5 py-4 rounded-2xl font-black text-slate-700 focus:bg-white outline-none border border-slate-100 focus:border-[#002b5c] transition-all text-sm"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Carência para saque (Dias)</p>
                     </div>
                   </div>
 
                   {/* Novos campos de Ciclo de Pagamento */}
-                  <div className="border-t border-slate-100 pt-8 space-y-6">
+                  <div className="border-t border-slate-100 pt-4 space-y-3">
                     <div>
-                      <h4 className="text-sm font-black uppercase text-[#002b5c] italic tracking-widest flex items-center gap-2 mb-1">
-                        <Calendar size={18} /> Ciclos e Datas de Pagamento
+                      <h4 className="text-xs font-black uppercase text-[#002b5c] italic tracking-widest flex items-center gap-2 mb-0.5">
+                        <Calendar size={14} /> Ciclos e Datas de Pagamento
                       </h4>
-                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Configuração das janelas de apuração e repasse</p>
+                      <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Janelas de apuração e repasse</p>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="bg-blue-50/50 p-6 rounded-3xl border border-blue-100 space-y-6">
-                        <p className="text-[10px] font-black uppercase text-blue-600 tracking-widest flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-500"></span> Ciclo 01 (Dia 01 ao 15 / Pgt Dia 30)</p>
-                        <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100 space-y-3">
+                        <p className="text-[9px] font-black uppercase text-blue-600 tracking-widest flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-500"></span> Ciclo 01 (Dia 01 ao 15 / Pgt Dia 30)</p>
+                        <div className="grid grid-cols-2 gap-2">
                           <div className="space-y-1">
                             <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Inicia Dia</label>
                             <input
                               type="number"
                               value={tempRules.CYCLE_1_START}
                               onChange={e => setTempRules({ ...tempRules, CYCLE_1_START: parseInt(e.target.value) })}
-                              className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-blue-100 focus:border-blue-500 outline-none transition-all text-sm shadow-sm"
+                              className="w-full bg-white px-3 py-2 rounded-lg font-bold text-slate-700 border border-blue-100 focus:border-blue-500 outline-none transition-all text-sm"
                             />
                           </div>
                           <div className="space-y-1">
@@ -6138,21 +6357,21 @@ const AdminView: React.FC<AdminViewProps> = ({
                             type="number"
                             value={tempRules.PAYMENT_DAY_1}
                             onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_1: parseInt(e.target.value) })}
-                            className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-blue-100 focus:border-blue-500 outline-none transition-all text-sm shadow-sm"
+                            className="w-full bg-white px-3 py-2 rounded-lg font-bold text-slate-700 border border-blue-100 focus:border-blue-500 outline-none transition-all text-sm"
                           />
                         </div>
                       </div>
 
-                      <div className="bg-emerald-50/50 p-6 rounded-3xl border border-emerald-100 space-y-6">
-                        <p className="text-[10px] font-black uppercase text-emerald-600 tracking-widest flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Ciclo 02 (Dia 16 ao Fim / Pgt Dia 15)</p>
-                        <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-emerald-50/50 p-4 rounded-xl border border-emerald-100 space-y-3">
+                        <p className="text-[9px] font-black uppercase text-emerald-600 tracking-widest flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-500"></span> Ciclo 02 (Dia 16 ao Fim / Pgt Dia 15)</p>
+                        <div className="grid grid-cols-2 gap-2">
                           <div className="space-y-1">
                             <label className="text-[9px] font-black uppercase text-slate-500 block ml-1">Inicia Dia</label>
                             <input
                               type="number"
                               value={tempRules.CYCLE_2_START}
                               onChange={e => setTempRules({ ...tempRules, CYCLE_2_START: parseInt(e.target.value) })}
-                              className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-emerald-100 focus:border-emerald-500 outline-none transition-all text-sm shadow-sm"
+                              className="w-full bg-white px-3 py-2 rounded-lg font-bold text-slate-700 border border-emerald-100 focus:border-emerald-500 outline-none transition-all text-sm"
                             />
                           </div>
                           <div className="space-y-1">
@@ -6171,33 +6390,33 @@ const AdminView: React.FC<AdminViewProps> = ({
                             type="number"
                             value={tempRules.PAYMENT_DAY_2}
                             onChange={e => setTempRules({ ...tempRules, PAYMENT_DAY_2: parseInt(e.target.value) })}
-                            className="w-full bg-white px-4 py-3 rounded-xl font-black text-slate-700 border border-emerald-100 focus:border-emerald-500 outline-none transition-all text-sm shadow-sm"
+                            className="w-full bg-white px-3 py-2 rounded-lg font-bold text-slate-700 border border-emerald-100 focus:border-emerald-500 outline-none transition-all text-sm"
                           />
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  <div className="pt-4 flex justify-end border-t border-slate-100">
+                  <div className="pt-3 flex justify-end border-t border-slate-100">
                     <button
                       onClick={() => onUpdateRules(tempRules)}
-                      className="bg-[#002b5c] text-white px-10 py-4 rounded-2xl font-black uppercase shadow-xl hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-3 text-xs"
+                      className="bg-[#2d3748] text-white px-6 py-2.5 rounded-lg font-black uppercase shadow hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 text-xs"
                     >
-                      <Save size={18} /> Salvar Regras
+                      <Save size={14} /> Salvar Regras
                     </button>
                   </div>
                 </div>
 
                 {/* SEÇÃO SUPER FRETE */}
-                <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 bg-indigo-50 text-[#5c56e9] rounded-xl flex items-center justify-center shadow-inner">
-                        <Globe size={24} />
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-indigo-50 text-[#5c56e9] rounded-xl flex items-center justify-center">
+                        <Globe size={18} />
                       </div>
                       <div>
-                        <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">Logística (Super Frete)</h3>
-                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Integração oficial de Fretes.</p>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">Logística (Super Frete)</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Integração oficial de Fretes.</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -6207,8 +6426,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4">
-                    <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                    <div className="space-y-3">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">API TOKEN</label>
@@ -6242,7 +6461,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 bg-indigo-50/50 p-4 rounded-2xl border border-indigo-100/50 group select-none cursor-pointer" onClick={() => setTempLogistics({ ...tempLogistics, isSandbox: !tempLogistics.isSandbox })}>
+                      <div className="flex items-center gap-3 bg-indigo-50/50 p-3 rounded-xl border border-indigo-100/50 group select-none cursor-pointer" onClick={() => setTempLogistics({ ...tempLogistics, isSandbox: !tempLogistics.isSandbox })}>
                         <div className={`w-10 h-6 rounded-full relative transition-all duration-300 ${tempLogistics.isSandbox ? 'bg-amber-500' : 'bg-slate-300'}`}>
                           <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all duration-300 ${tempLogistics.isSandbox ? 'left-5 shadow-sm' : 'left-1'}`} />
                         </div>
@@ -6290,7 +6509,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="bg-slate-50/50 rounded-2xl p-6 border border-slate-100 space-y-4">
+                    <div className="bg-slate-50/50 rounded-xl p-4 border border-slate-100 space-y-3">
                       <h4 className="font-black text-slate-900 text-xs uppercase tracking-tight flex items-center gap-2">
                         <Info size={16} className="text-indigo-500" /> Onde achar o token?
                       </h4>
@@ -6309,16 +6528,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 {/* SEÇÃO MERCADO PAGO */}
-                {/* SEÇÃO MERCADO PAGO */}
-                <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6 mt-6">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 bg-blue-50 text-[#009ee3] rounded-xl flex items-center justify-center shadow-inner">
-                        <CreditCard size={24} />
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-blue-50 text-[#009ee3] rounded-xl flex items-center justify-center">
+                        <CreditCard size={18} />
                       </div>
                       <div>
-                        <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">Pagamento (Mercado Pago)</h3>
-                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">Configuração do Checkout Pro.</p>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">Pagamento (Mercado Pago)</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Configuração do Checkout Pro.</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
@@ -6328,8 +6546,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4">
-                    <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                    <div className="space-y-3">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1 leading-none">Access Token (Prod)</label>
@@ -6437,7 +6655,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="bg-slate-50/50 rounded-2xl p-6 border border-slate-100 space-y-4">
+                    <div className="bg-slate-50/50 rounded-xl p-4 border border-slate-100 space-y-3">
                       <h4 className="font-black text-slate-900 text-xs uppercase tracking-tight flex items-center gap-2">
                         <Info size={16} className="text-[#009ee3]" /> Credenciais
                       </h4>
@@ -6457,25 +6675,25 @@ const AdminView: React.FC<AdminViewProps> = ({
 
 
           {activeTab === 'bling' && (
-            <div className="space-y-6">
-              <div className="flex justify-between items-center bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm">
+            <div className="space-y-2">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-sm">
                 <div>
-                  <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight flex items-center gap-3">
+                  <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight flex items-center gap-2">
                     <Database className="text-indigo-600" /> Integração Bling V3
                   </h3>
-                  <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-1">Sincronização de pedidos e gestão de estoque</p>
+                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Sincronização de pedidos e gestão de estoque</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <div className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 ${blingConfig.enabled && blingConfig.accessToken ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                  <div className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 ${blingConfig.enabled && blingConfig.accessToken ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                     <div className={`w-2 h-2 rounded-full ${blingConfig.enabled && blingConfig.accessToken ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
                     {blingConfig.enabled && blingConfig.accessToken ? 'Conectado' : 'Desconectado'}
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+              <div className="grid grid-cols-1 lg:grid-cols-3 items-start gap-3">
                 {/* Configuração */}
-                <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
+                <div className="self-start bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2.5">
                   <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
                     <Settings size={16} /> Configurações
                   </h4>
@@ -6489,7 +6707,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         value={tempBling.clientId}
                         onChange={(e) => setTempBling({ ...tempBling, clientId: e.target.value })}
                         placeholder="Insira o Client ID"
-                        className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                        className="w-full bg-slate-50 border-none rounded-lg px-3 py-2.5 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
                       />
                     </div>
                     <div>
@@ -6510,16 +6728,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                         value={tempBling.clientSecret}
                         onChange={(e) => setTempBling({ ...tempBling, clientSecret: e.target.value })}
                         placeholder="Insira o Client Secret"
-                        className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                        className="w-full bg-slate-50 border-none rounded-lg px-3 py-2.5 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
                       />
                     </div>
-                    <div className="p-3 bg-amber-50 rounded-xl border border-amber-100 flex flex-col gap-2">
+                    <div className="p-2.5 bg-amber-50 rounded-lg border border-amber-100 flex flex-col gap-1.5">
                       <span className="text-[9px] font-black text-amber-700 uppercase tracking-widest">URI de Redirecionamento</span>
                       <code className="bg-white px-2 py-1.5 rounded border border-amber-200 text-[10px] font-mono font-bold text-amber-900 select-all block break-all">
                         {window.location.origin}
                       </code>
                     </div>
-                    <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl">
+                    <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg">
                       <span className="text-[10px] font-bold text-slate-700 uppercase">Ativar Integração</span>
                       <button
                         onClick={() => setTempBling({ ...tempBling, enabled: !tempBling.enabled })}
@@ -6529,12 +6747,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </button>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-100 space-y-4">
-                      <div className="flex items-center gap-2 mb-2">
+                    <div className="pt-3 border-t border-slate-100 space-y-3">
+                      <div className="flex items-center gap-2 mb-1">
                         <CreditCard size={14} className="text-[#002b5c]" />
                         <h5 className="text-[10px] font-black text-[#002b5c] uppercase tracking-widest">IDs Formas de Pagamento Bling</h5>
                       </div>
-                      <div className="grid grid-cols-1 gap-3">
+                      <div className="grid grid-cols-1 gap-2">
                         <div>
                           <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 block">ID do Pix no Bling</label>
                           <input
@@ -6545,7 +6763,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               paymentMapping: { ...tempBling.paymentMapping, pixId: parseInt(e.target.value) || undefined }
                             })}
                             placeholder="Ex: 123456"
-                            className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                            className="w-full bg-slate-50 border-none rounded-lg px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
                           />
                         </div>
                         <div>
@@ -6558,7 +6776,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               paymentMapping: { ...tempBling.paymentMapping, cardId: parseInt(e.target.value) || undefined }
                             })}
                             placeholder="Ex: 123457"
-                            className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                            className="w-full bg-slate-50 border-none rounded-lg px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
                           />
                         </div>
                         <div>
@@ -6571,7 +6789,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               paymentMapping: { ...tempBling.paymentMapping, boletoId: parseInt(e.target.value) || undefined }
                             })}
                             placeholder="Ex: 123458"
-                            className="w-full bg-slate-50 border-none rounded-xl px-4 py-3 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
+                            className="w-full bg-slate-50 border-none rounded-lg px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-indigo-500 transition-all"
                           />
                         </div>
                         <p className="text-[9px] text-slate-500 font-medium leading-tight">
@@ -6586,7 +6804,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         setSuccessMessage('Configurações do Bling salvas!');
                         setTimeout(() => setSuccessMessage(null), 5000);
                       }}
-                      className="w-full bg-slate-900 text-white py-3 rounded-xl font-black uppercase text-[10px] hover:bg-black transition-all active:scale-95"
+                      className="w-full bg-slate-900 text-white py-2.5 rounded-lg font-black uppercase text-[10px] hover:bg-black transition-all active:scale-95"
                     >
                       Salvar Credenciais
                     </button>
@@ -6600,13 +6818,13 @@ const AdminView: React.FC<AdminViewProps> = ({
                           window.location.href = authUrl;
                         }}
                         disabled={!tempBling.clientId || !tempBling.clientSecret}
-                        className="w-full bg-indigo-600 text-white py-3 rounded-xl font-black uppercase text-[10px] shadow-md hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale"
+                        className="w-full bg-indigo-600 text-white py-2.5 rounded-lg font-black uppercase text-[10px] shadow-md hover:bg-indigo-700 transition-all active:scale-95 disabled:opacity-50 disabled:grayscale"
                       >
                         Autorizar no Bling
                       </button>
                     ) : (
                       <div className="space-y-2">
-                        <div className="p-4 bg-green-50 border border-green-100 rounded-xl">
+                        <div className="p-3 bg-green-50 border border-green-100 rounded-lg">
                           <p className="text-[10px] font-black text-green-700 uppercase leading-none mb-1">Token Válido</p>
                           <p className="text-[9px] text-green-600 font-bold">Atualizado em: {blingConfig.tokenUpdatedAt ? new Date(blingConfig.tokenUpdatedAt).toLocaleString() : '---'}</p>
                         </div>
@@ -6622,83 +6840,83 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 {/* Fila de Pedidos */}
-                <div className="lg:col-span-2 bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-                  <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-                    <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
-                      <ClipboardList size={16} /> Fila de Sincronização
+                <div className="lg:col-span-2 self-start bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                  <div className="px-3 py-2 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-1.5">
+                    <h4 className="text-xs font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-1.5">
+                      <ClipboardList size={14} /> Fila de Sincronização
                     </h4>
                     <div className="flex items-center gap-2">
                       <button
                         onClick={onForceSyncBling}
-                        className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-indigo-700 transition-all active:scale-95 shadow-lg shadow-indigo-100"
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-600 text-white text-[8px] font-black uppercase tracking-widest rounded-md hover:bg-indigo-700 transition-all active:scale-95 shadow-sm shadow-indigo-100"
                         title="Forçar Sincronização Agora"
                       >
-                        <RefreshCw size={14} /> Sincronizar Agora
+                        <RefreshCw size={12} /> Sincronizar Agora
                       </button>
                       <button
                         onClick={onRefreshBlingQueue}
-                        className="p-2.5 bg-slate-50 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 rounded-xl transition-all"
+                        className="p-1.5 bg-slate-50 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 rounded-md transition-all"
                         title="Atualizar Fila"
                       >
-                        <Clock size={18} />
+                        <Clock size={15} />
                       </button>
                     </div>
                   </div>
-                  <div className="flex-1 overflow-auto max-h-[500px]">
+                  <div className="flex-1 overflow-auto max-h-[260px]">
                     <table className="w-full text-left">
                       <thead className="sticky top-0 bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                         <tr>
-                          <th className="px-8 py-4">Pedido #</th>
-                          <th className="px-8 py-4">Status</th>
-                          <th className="px-8 py-4">Tentativas</th>
-                          <th className="px-8 py-4">Última Atualização</th>
-                          <th className="px-8 py-4 text-right">Ação</th>
+                          <th className="px-3 py-1">Pedido #</th>
+                          <th className="px-3 py-1">Status</th>
+                          <th className="px-3 py-1">Tentativas</th>
+                          <th className="px-3 py-1">Última Atualização</th>
+                          <th className="px-3 py-1 text-right">Ação</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {blingQueue.map(item => (
                           <tr key={item.id} className="hover:bg-slate-50 transition-colors">
-                            <td className="px-8 py-4">
-                              <p className="font-black text-slate-900">#{item.orderId.slice(0, 8)}</p>
+                            <td className="px-3 py-1">
+                              <p className="text-sm leading-none font-black text-slate-900">#{item.orderId.slice(0, 8)}</p>
                             </td>
-                            <td className="px-8 py-4">
-                              <span className={`px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest ${item.status === 'success' ? 'bg-green-100 text-green-700' :
+                            <td className="px-3 py-1">
+                              <span className={`px-1.5 py-0.5 rounded text-[7px] font-black uppercase tracking-widest ${item.status === 'success' ? 'bg-green-100 text-green-700' :
                                 item.status === 'error' ? 'bg-red-100 text-red-700' :
                                   'bg-amber-100 text-amber-700'
                                 }`}>
                                 {item.status === 'success' ? 'Sincronizado' : item.status === 'error' ? 'Erro' : 'Pendente'}
                               </span>
                               {item.lastError && item.status === 'error' && (
-                                <p className="text-[8px] text-red-400 font-bold mt-1 truncate max-w-[150px]" title={item.lastError}>
+                                <p className="text-[8px] text-red-400 font-bold mt-0.5 truncate max-w-[150px]" title={item.lastError}>
                                   {item.lastError}
                                 </p>
                               )}
                             </td>
-                            <td className="px-8 py-4">
-                              <div className="flex items-center gap-1.5">
-                                <span className={`text-[10px] font-bold ${item.attempts >= 5 ? 'text-red-500' : 'text-slate-500'}`}>
+                            <td className="px-3 py-1">
+                              <div className="flex items-center gap-1">
+                                <span className={`text-[9px] font-bold ${item.attempts >= 5 ? 'text-red-500' : 'text-slate-500'}`}>
                                   {item.attempts}/5
                                 </span>
                                 {item.attempts > 0 && (
-                                  <div className="w-12 h-1 bg-slate-100 rounded-full overflow-hidden">
+                                  <div className="w-9 h-1 bg-slate-100 rounded-full overflow-hidden">
                                     <div className="h-full bg-indigo-500" style={{ width: `${(item.attempts / 5) * 100}%` }}></div>
                                   </div>
                                 )}
                               </div>
                             </td>
-                            <td className="px-8 py-4">
-                              <p className="text-[10px] font-bold text-slate-400 uppercase italic">
+                            <td className="px-3 py-1">
+                              <p className="text-[9px] leading-none font-bold text-slate-400 uppercase italic">
                                 {item.updatedAt ? new Date(item.updatedAt).toLocaleString() : '---'}
                               </p>
                             </td>
-                            <td className="px-8 py-4 text-right">
+                            <td className="px-3 py-1 text-right">
                               {item.status !== 'success' && (
                                 <button
                                   onClick={() => onReprocessBlingOrder(item.id)}
-                                  className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                                  className="p-1 text-indigo-600 hover:bg-indigo-50 rounded-md transition-all"
                                   title="Re-processar"
                                 >
-                                  <ArrowRight size={16} />
+                                  <ArrowRight size={14} />
                                 </button>
                               )}
                             </td>

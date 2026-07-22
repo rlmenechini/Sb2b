@@ -4113,7 +4113,7 @@ const App: React.FC = () => {
           <div className="w-12 h-12 border-4 border-slate-100 border-t-[#002b5c] rounded-full animate-spin"></div>
         </div>
       ) : (
-        <main className={`${(view === 'store' || view === 'admin' || view === 'home-comercial') ? 'w-full' : 'container mx-auto px-4'} pt-8 ${(view === 'store' || view === 'home-comercial') ? 'pb-0' : 'pb-8'} transition-all duration-300 flex-grow relative`}>
+        <main className={`${(view === 'store' || view === 'admin' || view === 'home-comercial') ? 'w-full' : 'container mx-auto px-4'} ${view === 'admin' ? 'pt-1' : 'pt-8'} ${(view === 'store' || view === 'home-comercial') ? 'pb-0' : 'pb-8'} transition-all duration-300 flex-grow relative`}>
           {/* Só mostramos o spinner de bloqueio total se NÃO tivermos um usuário carregado ou se for o primeiro carregamento */}
           {isCheckingContract && !currentUser ? (
             <div className="flex flex-col items-center justify-center min-h-[60vh]">

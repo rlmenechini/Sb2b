@@ -1897,9 +1897,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
           </div>
-          <div className="w-full overflow-x-auto">
-            <table className="w-full text-left whitespace-nowrap lg:whitespace-normal">
-              <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
+          <div
+            className="w-full max-h-[60vh] overflow-auto overscroll-contain"
+            aria-label="Tabela de histórico de comissões. Deslize para visualizar todos os dados."
+          >
+            <table className="min-w-[760px] w-full text-left whitespace-nowrap">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                 <tr>
                   <th className="px-4 py-3">Pedido / Cliente</th>
                   <th className="px-4 py-3">Valor Pedido</th>
