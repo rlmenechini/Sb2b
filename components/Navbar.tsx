@@ -139,12 +139,6 @@ const Navbar: React.FC<NavbarProps> = ({
                     className="absolute left-0 mt-1 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl py-3 z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
                     onMouseLeave={() => setShowCategoriesMenu(false)}
                   >
-                    <button
-                      onClick={() => handleCategorySelect(null)}
-                      className="w-full text-left px-5 py-3 text-sm text-[#1e1b4b] hover:bg-slate-50 font-bold border-b border-slate-50 transition-colors"
-                    >
-                      Todos os Produtos
-                    </button>
                     {categories.filter(cat => cat.is_enabled !== false).map((cat) => (
                       <button
                         key={cat.id}

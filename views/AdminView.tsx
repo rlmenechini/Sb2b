@@ -201,6 +201,8 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [showWithdrawalFilters, setShowWithdrawalFilters] = useState(false);
   const [withdrawalRequesterFilter, setWithdrawalRequesterFilter] = useState('');
   const [withdrawalStatusFilter, setWithdrawalStatusFilter] = useState('ALL');
+  const [orderAffiliateFilter, setOrderAffiliateFilter] = useState('ALL');
+  const [orderManagerFilter, setOrderManagerFilter] = useState('ALL');
 
   // Estados para Home Comercial CMS
   const [homeVersions, setHomeVersions] = useState<any[]>([]);
@@ -412,6 +414,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [newCategorySubCategories, setNewCategorySubCategories] = useState<SubCategory[]>([]);
   const [newCategoryVideos, setNewCategoryVideos] = useState<any[]>([]);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [showCategoryForm, setShowCategoryForm] = useState(false);
 
   // Estados para Produtos
   const [showAddProduct, setShowAddProduct] = useState(false);
@@ -1521,6 +1524,7 @@ const AdminView: React.FC<AdminViewProps> = ({
     setNewCategorySubCategories([]);
     setNewCategoryVideos([]);
     setEditingCategory(null);
+    setShowCategoryForm(false);
     alert(editingCategory ? 'Categoria atualizada!' : 'Categoria adicionada com sucesso!');
   };
 
@@ -1899,9 +1903,12 @@ const AdminView: React.FC<AdminViewProps> = ({
         matchesMonth = orderMonthStr === orderMonthFilter;
       }
 
-      return matchesSearch && matchesStatus && matchesStart && matchesEnd && matchesMonth;
+      const matchesAffiliate = orderAffiliateFilter === 'ALL' || o.affiliateId === orderAffiliateFilter;
+      const matchesManager = orderManagerFilter === 'ALL' || o.managerId === orderManagerFilter;
+
+      return matchesSearch && matchesStatus && matchesStart && matchesEnd && matchesMonth && matchesAffiliate && matchesManager;
     }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [orders, users, orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd, orderMonthFilter]);
+  }, [orders, users, orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd, orderMonthFilter, orderAffiliateFilter, orderManagerFilter]);
 
   const handleBulkPayment = () => {
     const ids = Array.from(selectedCommissionIds);
@@ -2560,7 +2567,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
 
                 <div className="flex flex-col md:flex-row gap-3 items-end pt-3 border-t border-slate-50">
-                  <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                     <div className="space-y-1.5">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Início</label>
                       <input type="date" value={orderDateStart} onChange={e => setOrderDateStart(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
@@ -2569,9 +2576,47 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Fim</label>
                       <input type="date" value={orderDateEnd} onChange={e => setOrderDateEnd(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                     </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Afiliado</label>
+                      <div className="relative">
+                        <select
+                          value={orderAffiliateFilter}
+                          onChange={e => setOrderAffiliateFilter(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                        >
+                          <option value="ALL">Todos os Afiliados / Parceiros</option>
+                          {users.filter(u => 
+                            [UserRole.AFFILIATE, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role) ||
+                            orders.some(o => o.affiliateId === u.id)
+                          ).sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(a => (
+                            <option key={a.id} value={a.id}>{a.name}</option>
+                          ))}
+                        </select>
+                        <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Filtrar por Gestor</label>
+                      <div className="relative">
+                        <select
+                          value={orderManagerFilter}
+                          onChange={e => setOrderManagerFilter(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                        >
+                          <option value="ALL">Todos os Gestores</option>
+                          {users.filter(u => 
+                            [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role) ||
+                            orders.some(o => o.managerId === u.id)
+                          ).sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(m => (
+                            <option key={m.id} value={m.id}>{m.name}</option>
+                          ))}
+                        </select>
+                        <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                      </div>
+                    </div>
                   </div>
 
-                  {(orderSearchTerm || orderStatusFilter !== 'ALL' || orderDateStart || orderDateEnd || orderMonthFilter) && (
+                  {(orderSearchTerm || orderStatusFilter !== 'ALL' || orderDateStart || orderDateEnd || orderMonthFilter || orderAffiliateFilter !== 'ALL' || orderManagerFilter !== 'ALL') && (
                     <button
                       onClick={() => {
                         setOrderSearchTerm('');
@@ -2579,6 +2624,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                         setOrderDateStart('');
                         setOrderDateEnd('');
                         setOrderMonthFilter('');
+                        setOrderAffiliateFilter('ALL');
+                        setOrderManagerFilter('ALL');
                       }}
                       className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all border border-transparent hover:border-red-100 group mb-0.5"
                       title="Limpar Filtros"
@@ -3021,12 +3068,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                       {orderViewTab === 'logistics' && (
                         <div className="space-y-4">
                           <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="bg-gradient-to-r from-teal-700 to-teal-600 px-4 py-2.5 flex items-center justify-between">
+                            <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between">
                               <div className="flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                  <Truck size={12} className="text-white" />
+                                <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                  <Truck size={12} className="text-[#002b5c]" />
                                 </div>
-                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Logística & Envio — Super Frete</p>
+                                <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Logística & Envio — Super Frete</p>
                               </div>
                               {(selectedOrderForView.shippingLabelUrl || selectedOrderForView.labelId) && (
                                 <div className="flex items-center gap-2">
@@ -3038,7 +3085,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       href={selectedOrderForView.shippingLabelUrl}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
+                                      className="flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-slate-500 border border-slate-200 text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
                                     >
                                       <Printer size={9} /> Imprimir
                                     </a>
@@ -3046,7 +3093,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     <button
                                       onClick={() => handleSyncTracking(selectedOrderForView)}
                                       disabled={isSyncingTracking}
-                                      className="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
+                                      className="flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-slate-500 border border-slate-200 text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
                                     >
                                       {isSyncingTracking ? <RefreshCw size={9} className="animate-spin" /> : <RefreshCw size={9} />}
                                       Recuperar
@@ -3148,11 +3195,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                           {/* Itens */}
                           <div className="lg:col-span-8">
                             <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                              <div className="bg-gradient-to-r from-slate-700 to-slate-600 px-4 py-2.5 flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                  <BoxIcon size={12} className="text-white" />
+                              <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                  <BoxIcon size={12} className="text-[#002b5c]" />
                                 </div>
-                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Itens Comprados</p>
+                                <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Itens Comprados</p>
                               </div>
                               <div className="p-4 space-y-2.5">
                                 {selectedOrderForView.items.map((item, idx) => {
@@ -3178,11 +3225,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                           {/* Resumo */}
                           <div className="lg:col-span-4">
                             <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                              <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-4 py-2.5 flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                  <Wallet size={12} className="text-white" />
+                              <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                  <Wallet size={12} className="text-[#002b5c]" />
                                 </div>
-                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Resumo de Valores</p>
+                                <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Resumo de Valores</p>
                               </div>
                               <div className="p-4 space-y-2">
                                 <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex justify-between items-center">
@@ -3236,11 +3283,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                               const affiliate = users.find(u => u.id === selectedOrderForView.affiliateId);
                               return (
                                 <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                                  <div className="bg-[#2d3748] px-4 py-3 flex items-center gap-2">
-                                    <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center">
-                                      <Layers size={14} className="text-white" />
+                                  <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                                    <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                      <Layers size={14} className="text-[#002b5c]" />
                                     </div>
-                                    <p className="text-xs font-black uppercase text-white tracking-wider">Rede de Indicação</p>
+                                    <p className="text-xs font-black uppercase text-slate-800 tracking-wider">Rede de Indicação</p>
                                   </div>
                                   <div className="p-3.5 space-y-2">
                                     {!manager && !affiliate ? (
@@ -3308,11 +3355,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                               const initials = customerName.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase();
                               return (
                                 <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                                  <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-4 py-2.5 flex items-center gap-2">
-                                    <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                      <UserIcon size={12} className="text-white" />
+                                  <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                                    <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                      <UserIcon size={12} className="text-[#002b5c]" />
                                     </div>
-                                    <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados do Comprador</p>
+                                    <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Dados do Comprador</p>
                                   </div>
                                   <div className="p-4">
                                     {/* Avatar + name */}
@@ -3351,12 +3398,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                             const addr = selectedOrderForView.shippingAddress;
                             return (
                               <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                                <div className="bg-gradient-to-r from-indigo-600 to-indigo-500 px-4 py-2.5 flex items-center justify-between">
+                                <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between">
                                   <div className="flex items-center gap-2">
-                                    <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                      <MapPin size={12} className="text-white" />
+                                    <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                      <MapPin size={12} className="text-[#002b5c]" />
                                     </div>
-                                    <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Endereço de Entrega</p>
+                                    <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Endereço de Entrega</p>
                                   </div>
                                   <button
                                     onClick={() => {
@@ -3365,7 +3412,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                       setSuccessMessage('Endereço copiado!');
                                       setTimeout(() => setSuccessMessage(null), 3000);
                                     }}
-                                    className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
+                                    className="flex items-center gap-1.5 bg-slate-50 hover:bg-slate-100 text-slate-500 border border-slate-200 text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg transition-all"
                                   >
                                     <Copy size={9} /> Copiar
                                   </button>
@@ -3399,11 +3446,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                       {orderViewTab === 'payment' && selectedOrderForView.paymentId && (
                         <div className="max-w-lg mx-auto">
                           <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-4 py-2.5 flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                <CreditCard size={12} className="text-white" />
+                            <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                <CreditCard size={12} className="text-[#002b5c]" />
                               </div>
-                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados do Pagamento</p>
+                              <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Dados do Pagamento</p>
                             </div>
                             <div className="p-4 space-y-2">
                               <div className="bg-[#002b5c] rounded-xl px-3 py-3">
@@ -3428,11 +3475,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                       {orderViewTab === 'actions' && (
                         <div className="max-w-lg mx-auto">
                           <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="bg-gradient-to-r from-slate-800 to-slate-700 px-4 py-2.5 flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center">
-                                <Settings size={12} className="text-white" />
+                            <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                <Settings size={12} className="text-[#002b5c]" />
                               </div>
-                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Ações Administrativas</p>
+                              <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Ações Administrativas</p>
                             </div>
                             <div className="p-4">
                             <div className="grid grid-cols-1 gap-2">
@@ -3688,18 +3735,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <div className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
 
                     {/* Header */}
-                    <div className="bg-gradient-to-r from-[#002b5c] to-blue-700 px-5 py-3 flex items-center justify-between">
+                    <div className="bg-white border-b border-slate-100 px-5 py-4 flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 rounded-xl bg-white/10 flex items-center justify-center">
-                          <UserIcon size={13} className="text-white" />
+                        <div className="w-7 h-7 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center">
+                          <UserIcon size={13} className="text-[#002b5c]" />
                         </div>
                         <div>
-                          <h3 className="text-sm font-black text-white italic tracking-tight">{editingUser ? 'Editar Perfil' : 'Cadastrar Usuário'}</h3>
-                          <p className="text-[8px] text-blue-200 font-bold uppercase tracking-widest">Gerenciamento de acesso e dados do sistema</p>
+                          <h3 className="text-sm font-black text-slate-800 italic tracking-tight">{editingUser ? 'Editar Perfil' : 'Cadastrar Usuário'}</h3>
+                          <p className="text-[8px] text-slate-400 font-bold uppercase tracking-widest">Gerenciamento de acesso e dados do sistema</p>
                         </div>
                       </div>
-                      <button onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="p-2 bg-white/10 hover:bg-white/20 rounded-xl hover:rotate-90 transition-all">
-                        <X size={15} className="text-white" />
+                      <button onClick={() => { setShowUserForm(false); setShowCPF(false); }} className="p-2 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-xl hover:bg-slate-50 hover:shadow-sm hover:rotate-90 transition-all">
+                        <X size={15} />
                       </button>
                     </div>
 
@@ -3727,9 +3774,9 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                           {/* Dados Pessoais */}
                           <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="bg-gradient-to-r from-slate-700 to-slate-600 px-4 py-2.5 flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><UserIcon size={11} className="text-white" /></div>
-                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados Pessoais</p>
+                            <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center"><UserIcon size={11} className="text-[#002b5c]" /></div>
+                              <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Dados Pessoais</p>
                             </div>
                             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                               <div className="space-y-1">
@@ -3773,9 +3820,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                           {/* Rede */}
                           {(userForm.role !== UserRole.CUSTOMER && userForm.role !== UserRole.ADMIN) && (
                             <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                              <div className="bg-gradient-to-r from-blue-600 to-blue-500 px-4 py-2.5 flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><Layers size={11} className="text-white" /></div>
-                                <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Configuração de Rede</p>
+                              <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center"><Layers size={11} className="text-[#002b5c]" /></div>
+                                <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Configuração de Rede</p>
                               </div>
                               <div className="p-4 space-y-3">
                                 <div className="space-y-1">
@@ -3811,9 +3858,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                       {userFormTab === 'address' && (
                         <div className="space-y-3 animate-in slide-in-from-bottom-2 duration-300">
                           <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="bg-gradient-to-r from-indigo-600 to-indigo-500 px-4 py-2.5 flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><MapPin size={11} className="text-white" /></div>
-                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Endereço de Entrega</p>
+                            <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center"><MapPin size={11} className="text-[#002b5c]" /></div>
+                              <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Endereço de Entrega</p>
                             </div>
                             <div className="p-4 space-y-3">
                               <div className="space-y-1">
@@ -3856,9 +3903,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                       {userFormTab === 'bank' && (
                         <div className="space-y-3 animate-in slide-in-from-bottom-2 duration-300">
                           <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="bg-gradient-to-r from-emerald-700 to-emerald-600 px-4 py-2.5 flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center"><Landmark size={11} className="text-white" /></div>
-                              <p className="text-[9px] font-black uppercase text-white/80 tracking-widest">Dados de Repasse</p>
+                            <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center"><Landmark size={11} className="text-[#002b5c]" /></div>
+                              <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Dados de Repasse</p>
                             </div>
                             <div className="p-4 space-y-3">
                               <div className="flex items-center gap-3 bg-emerald-50 rounded-xl border border-emerald-100 px-3 py-2.5">
@@ -4305,14 +4352,51 @@ const AdminView: React.FC<AdminViewProps> = ({
               {showAddProduct && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
                   <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col max-h-[92vh]">
-                    <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-white"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-xl bg-[#002b5c] text-white flex items-center justify-center"><Package size={18} /></div><div><h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">{editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}</h3><p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest">Informações e configurações do produto</p></div></div><button onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="p-2 bg-slate-50 border border-slate-200 text-slate-400 hover:text-red-500 rounded-lg transition-all"><X size={18} /></button></div>
-                    <div className="px-5 py-2 bg-white border-b border-slate-200 flex gap-2 overflow-x-auto scrollbar-hide">
-                      {[{ id: 'info', label: 'Informações', icon: <ClipboardList size={16} /> }, { id: 'tech', label: 'Técnicas & Fiscais', icon: <Ruler size={16} /> }, { id: 'sizes', label: 'Variações', icon: <Layers size={16} /> }].map(tab => (
-                        <button key={tab.id} onClick={() => setProductFormTab(tab.id as any)} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${productFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100 shadow-sm' : 'text-slate-400 hover:bg-slate-50'}`}>{tab.icon} {tab.label}</button>
+                    <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-white">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#002b5c] text-white flex items-center justify-center shadow-md shadow-[#002b5c]/10">
+                          <Package size={18} />
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">{editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}</h3>
+                          <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Informações e configurações do produto</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${productForm.is_enabled ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-50 text-slate-400'}`}>
+                          {productForm.is_enabled ? 'Produto Ativo' : 'Produto Inativo'}
+                        </span>
+                        <button
+                          onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }}
+                          className="p-2 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-xl hover:bg-slate-50 hover:shadow-sm transition-all"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="px-6 py-3 bg-white border-b border-slate-100 flex gap-4 overflow-x-auto scrollbar-hide">
+                      {[
+                        { id: 'info', label: 'Informações', icon: <ClipboardList size={14} /> },
+                        { id: 'tech', label: 'Técnicas & Fiscais', icon: <Ruler size={14} /> },
+                        { id: 'sizes', label: 'Variações', icon: <Layers size={14} /> }
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setProductFormTab(tab.id as any)}
+                          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${
+                            productFormTab === tab.id
+                              ? 'bg-[#ebf3fe] text-[#002b5c] shadow-sm shadow-blue-500/5'
+                              : 'text-slate-400 hover:text-[#002b5c] hover:bg-slate-50'
+                          }`}
+                        >
+                          {tab.icon}
+                          {tab.label}
+                        </button>
                       ))}
                     </div>
-                    <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto bg-slate-50/70 p-5 md:p-6 space-y-4">
-                      {productFormTab === 'info' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none uppercase" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold appearance-none"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories ? [...selectedCat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : []; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-2 md:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-3 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-6 py-3 rounded-2xl font-black text-xs uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-amber-500 text-white border-amber-500 shadow-lg' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" /></div><div className="space-y-2 flex items-center pt-6"><label className="flex items-center gap-3 cursor-pointer group"><div className="relative"><input type="checkbox" className="sr-only peer" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} /><div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#002b5c]"></div></div><div className="flex flex-col"><span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Produto Ativo</span><span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Disponível para venda na loja</span></div></label></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-6"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={4} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl resize-none" /></div></div>                  <div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div>
+                    <form onSubmit={handleProductSubmit} className="flex-1 overflow-y-auto bg-slate-50/70 p-4 md:p-5 space-y-3">
+                      {productFormTab === 'info' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none uppercase focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><div className="relative"><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs appearance-none cursor-pointer outline-none focus:bg-white focus:border-[#002b5c] transition-all"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} /></div></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories ? [...selectedCat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : []; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-1.5 md:col-span-2"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-2 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-[#002b5c] text-white border-[#002b5c] shadow-md' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5 flex items-center pt-5"><label className="flex items-center gap-2 cursor-pointer group"><div className="relative"><input type="checkbox" className="sr-only peer" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} /><div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div></div><div className="flex flex-col"><span className="text-[9px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Produto Ativo</span><span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Disponível para venda na loja</span></div></label></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div></div>                  <div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 4)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 4 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div>
 
                         {/* UPLOAD DO ÍCONE DA FRAGRÂNCIA */}
                         <div className="space-y-3 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
@@ -4365,7 +4449,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         </div>
 
                       </div>}
-                      {productFormTab === 'tech' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-8"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-8 pt-8 border-t border-slate-50"><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div><div className="space-y-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl" /></div></div></div>}
+                      {productFormTab === 'tech' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div></div></div>}
                       {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300">
                         <div className="space-y-6">
                           {productForm.sizes.map((s, idx) => (
@@ -4550,7 +4634,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         </div>
                       </div>}
                     </form>
-                    <div className="p-8 border-t border-slate-100 bg-slate-50/50 flex gap-4 justify-between"><button type="button" onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="px-10 py-4 text-slate-400 font-black uppercase text-[10px]">Descartar</button><div className="flex gap-4">{productFormTab !== 'info' && <button type="button" onClick={() => setProductFormTab(productFormTab === 'tech' ? 'info' : 'tech')} className="px-10 py-4 bg-white border border-slate-200 rounded-2xl font-black uppercase text-[10px]">Voltar</button>}{productFormTab !== 'sizes' ? <button type="button" onClick={() => setProductFormTab(productFormTab === 'info' ? 'tech' : 'sizes')} className="px-10 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px]">Próximo</button> : <button type="button" onClick={handleProductSubmit} className="px-12 py-4 bg-[#002b5c] text-white rounded-2xl font-black uppercase text-[10px] tracking-widest">{editingProduct ? 'Salvar' : 'Concluir'}</button>}</div></div>
+                    <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex gap-3 justify-between items-center"><button type="button" onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="px-5 py-2.5 text-slate-400 font-black uppercase text-[10px] hover:text-red-500 transition-colors">Descartar</button><div className="flex gap-3">{productFormTab !== 'info' && <button type="button" onClick={() => setProductFormTab(productFormTab === 'tech' ? 'info' : 'sizes' ? 'tech' : 'info')} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl font-black uppercase text-[10px] hover:bg-slate-50 transition-all">Voltar</button>}{productFormTab !== 'sizes' ? <button type="button" onClick={() => setProductFormTab(productFormTab === 'info' ? 'tech' : 'sizes')} className="px-5 py-2.5 bg-[#002b5c] text-white rounded-xl font-black uppercase text-[10px] shadow hover:brightness-110 transition-all">Próximo</button> : <button type="submit" className="px-6 py-2.5 bg-emerald-600 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow hover:brightness-110 transition-all active:scale-95">{editingProduct ? 'Salvar' : 'Concluir'}</button>}</div></div>
                   </div>
                 </div>
               )}
@@ -4574,8 +4658,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                   <div className="w-11 h-11 bg-slate-50 rounded-xl border border-slate-100 p-1 flex items-center justify-center shrink-0">
                                     <img src={p.images[0]} className="w-full h-full object-contain" />
                                   </div>
-                                  <div className="max-w-xs">
-                                    <p className="font-black text-slate-900 italic truncate">{p.name}</p>
+                                  <div className="max-w-md">
+                                    <p className="font-black text-slate-900 italic">{p.name}</p>
                                     <p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p>
                                   </div>
                                 </div>
@@ -4635,550 +4719,629 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Categorias</h3>
                   <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de divisões, linhas e ordenação do catálogo</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCategory(null);
+                    setNewCategoryName('');
+                    setNewCategoryDesc('');
+                    setNewCategoryDiscount('0');
+                    setNewCategoryOrder('0');
+                    setNewCategoryIsFeatured(false);
+                    setNewCategoryIsEnabled(true);
+                    setNewCategoryBannerUrl('');
+                    setNewCategoryBannerUrlMobile('');
+                    setNewCategoryInfoImageUrl('');
+                    setNewCategoryInfoImageUrlMobile('');
+                    setNewCategorySubCategories([]);
+                    setNewCategoryVideos([]);
+                    setShowCategoryForm(true);
+                  }}
+                  className="px-4 py-2 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 hover:brightness-110 transition-all shadow-md"
+                >
+                  <Plus size={14} /> Nova Categoria
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm space-y-3">
-                <h3 className="text-base font-black text-[#002b5c] italic flex items-center gap-2">
-                  <LayoutList size={16} /> {editingCategory ? 'Editar Categoria' : 'Nova Categoria'}
-                </h3>
-                <form onSubmit={handleAddCategory} className="space-y-3">
-                  <div>
-                    <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Nome</label>
-                    <input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
-                  </div>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="col-span-1">
-                      <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Desconto (%)</label>
-                      <input
-                        type="text"
-                        value={newCategoryDiscount}
-                        onChange={e => setNewCategoryDiscount(e.target.value)}
-                        placeholder="0"
-                        className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                      />
-                    </div>
-                    <div className="col-span-1">
-                      <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Ordem Home</label>
-                      <input
-                        type="number"
-                        value={newCategoryOrder}
-                        onChange={e => setNewCategoryOrder(e.target.value)}
-                        placeholder="0"
-                        className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
-                      />
-                    </div>
-                    <div className="col-span-1 flex flex-col gap-2 pt-2">
-                      <label className="flex items-center gap-2 cursor-pointer group">
-                        <div className="relative shrink-0">
-                          <input
-                            type="checkbox"
-                            className="sr-only peer"
-                            checked={newCategoryIsEnabled}
-                            onChange={e => setNewCategoryIsEnabled(e.target.checked)}
-                          />
-                          <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
-                        </div>
-                        <span className="text-[8px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-none">Categoria Ativa</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer group">
-                        <div className="relative shrink-0">
-                          <input
-                            type="checkbox"
-                            className="sr-only peer"
-                            checked={newCategoryIsFeatured}
-                            onChange={e => setNewCategoryIsFeatured(e.target.checked)}
-                          />
-                          <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
-                        </div>
-                        <span className="text-[8px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-none">Destaque Home</span>
-                      </label>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Descrição</label>
-                    <textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs resize-none h-16 outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
-                  </div>
-
-                  {/* BANNER DA CATEGORIA */}
-                  <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                    <label className="text-[10px] font-black uppercase text-slate-400 block">🖼️ Banner da Categoria</label>
-                    <p className="text-[9px] text-slate-400 font-medium">Formato recomendado: JPG/WebP · Proporção 16:4 · Mín. 1200×300px</p>
-
-                    {newCategoryBannerUrl && (
-                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
-                        <img
-                          src={newCategoryBannerUrl}
-                          alt="Preview do banner"
-                          className="w-full h-24 object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setNewCategoryBannerUrl('')}
-                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newCategoryBannerUrl}
-                        onChange={e => setNewCategoryBannerUrl(e.target.value)}
-                        placeholder="Cole a URL da imagem do banner..."
-                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
-                      />
-                      <div className="relative">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            try {
-                              const sanitized = file.name
-                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-                                .replace(/[^a-zA-Z0-9._-]/g, '_');
-                              const path = `categories/banner_${Date.now()}_${sanitized}`;
-                              const { data, error } = await supabase.storage
-                                .from('onbio-images')
-                                .upload(path, file, { contentType: file.type, upsert: true });
-                              if (error) throw error;
-                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
-                              setNewCategoryBannerUrl(urlData.publicUrl);
-                            } catch (err) {
-                              console.error('Error uploading banner:', err);
-                              alert('Erro ao fazer upload del banner.');
-                            }
-                          }}
-                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                        />
-                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
-                          <Upload size={14} /> Upload Desktop
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* BANNER MOBILE */}
-                    <label className="text-[10px] font-black uppercase text-slate-400 block pt-3">📱 Banner Mobile da Categoria (Opcional)</label>
-                    {newCategoryBannerUrlMobile && (
-                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
-                        <img
-                          src={newCategoryBannerUrlMobile}
-                          alt="Preview do banner mobile"
-                          className="w-full h-24 object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setNewCategoryBannerUrlMobile('')}
-                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newCategoryBannerUrlMobile}
-                        onChange={e => setNewCategoryBannerUrlMobile(e.target.value)}
-                        placeholder="Cole a URL da imagem do banner mobile..."
-                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
-                      />
-                      <div className="relative">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            try {
-                              const sanitized = file.name
-                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-                                .replace(/[^a-zA-Z0-9._-]/g, '_');
-                              const path = `categories/banner_mobile_${Date.now()}_${sanitized}`;
-                              const { data, error } = await supabase.storage
-                                .from('onbio-images')
-                                .upload(path, file, { contentType: file.type, upsert: true });
-                              if (error) throw error;
-                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
-                              setNewCategoryBannerUrlMobile(urlData.publicUrl);
-                            } catch (err) {
-                              console.error('Error uploading mobile banner:', err);
-                              alert('Erro ao fazer upload do banner mobile.');
-                            }
-                          }}
-                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                        />
-                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
-                          <Upload size={14} /> Upload Mobile
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* IMAGEM INFORMATIVA DA CATEGORIA */}
-                  <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-                    <label className="text-[10px] font-black uppercase text-slate-400 block">📋 Imagem Informativa da Categoria</label>
-                    <p className="text-[9px] text-slate-400 font-medium">Exibida abaixo dos produtos. Ex: modo de uso, benefícios, composição. Proporção livre · Sem compressão</p>
-
-                    {newCategoryInfoImageUrl && (
-                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
-                        <img
-                          src={newCategoryInfoImageUrl}
-                          alt="Preview da imagem informativa"
-                          className="w-full h-24 object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setNewCategoryInfoImageUrl('')}
-                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newCategoryInfoImageUrl}
-                        onChange={e => setNewCategoryInfoImageUrl(e.target.value)}
-                        placeholder="Cole a URL da imagem informativa..."
-                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
-                      />
-                      <div className="relative">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            try {
-                              const sanitized = file.name
-                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-                                .replace(/[^a-zA-Z0-9._-]/g, '_');
-                              const path = `categories/info_${Date.now()}_${sanitized}`;
-                              const { data, error } = await supabase.storage
-                                .from('onbio-images')
-                                .upload(path, file, { contentType: file.type, upsert: true });
-                              if (error) throw error;
-                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
-                              setNewCategoryInfoImageUrl(urlData.publicUrl);
-                            } catch (err) {
-                              console.error('Error uploading info image:', err);
-                              alert('Erro ao fazer upload da imagem informativa.');
-                            }
-                          }}
-                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                        />
-                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
-                          <Upload size={14} /> Upload Desktop
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* IMAGEM INFORMATIVA MOBILE */}
-                    <label className="text-[10px] font-black uppercase text-slate-400 block pt-3">📱 Imagem Informativa Mobile (Opcional)</label>
-                    {newCategoryInfoImageUrlMobile && (
-                      <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
-                        <img
-                          src={newCategoryInfoImageUrlMobile}
-                          alt="Preview da imagem informativa mobile"
-                          className="w-full h-24 object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setNewCategoryInfoImageUrlMobile('')}
-                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newCategoryInfoImageUrlMobile}
-                        onChange={e => setNewCategoryInfoImageUrlMobile(e.target.value)}
-                        placeholder="Cole a URL da imagem informativa mobile..."
-                        className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
-                      />
-                      <div className="relative">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            try {
-                              const sanitized = file.name
-                                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-                                .replace(/[^a-zA-Z0-9._-]/g, '_');
-                              const path = `categories/info_mobile_${Date.now()}_${sanitized}`;
-                              const { data, error } = await supabase.storage
-                                .from('onbio-images')
-                                .upload(path, file, { contentType: file.type, upsert: true });
-                              if (error) throw error;
-                              const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
-                              setNewCategoryInfoImageUrlMobile(urlData.publicUrl);
-                            } catch (err) {
-                              console.error('Error uploading mobile info image:', err);
-                              alert('Erro ao fazer upload da imagem informativa mobile.');
-                            }
-                          }}
-                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                        />
-                        <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
-                          <Upload size={14} /> Upload Mobile
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="space-y-4 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
-                    <div className="flex justify-between items-center">
-                      <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🏷️ Subcategorias desta Categoria</label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const name = prompt('Digite o nome da subcategoria:');
-                          if (!name) return;
-                          const ordStr = prompt('Ordem de exposição (ex: 1, 2, 3):', '0');
-                          const order = parseInt(ordStr || '0') || 0;
-                          const discStr = prompt('Porcentagem de desconto para Afiliados/Gestores (ex: 10 para 10%):', '0');
-                          const discount = (parseFloat(discStr || '0') || 0) / 100;
-                          const newSub: SubCategory = {
-                            id: `sub_${Date.now()}`,
-                            name,
-                            order,
-                            affiliateDiscountPercentage: discount
-                          };
-                          setNewCategorySubCategories(prev => [...prev, newSub].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
-                        }}
-                        className="text-[9px] font-black uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg hover:bg-blue-600 hover:text-white transition-all"
-                      >
-                        + Adicionar Subcategoria
-                      </button>
-                    </div>
-
-                    {newCategorySubCategories.length > 0 ? (
-                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                        {newCategorySubCategories.map((sub, idx) => (
-                          <div key={sub.id} className="flex gap-2 items-center bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm justify-between">
-                            <div className="flex gap-2 items-center">
-                              <span className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-[9px] font-black text-slate-500">
-                                {sub.order ?? 0}
-                              </span>
+              <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                      <tr>
+                        <th className="px-4 py-2.5">Categoria</th>
+                        <th className="px-4 py-2.5">Desconto</th>
+                        <th className="px-4 py-2.5">Destaque</th>
+                        <th className="px-4 py-2.5">Subcategorias</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5 text-right">Ação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {categories.map(cat => (
+                        <tr key={cat.id} className="hover:bg-slate-50 group">
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center shrink-0">
+                                <Droplets size={20} />
+                              </div>
                               <div>
-                                <span className="text-xs font-bold text-slate-800">{sub.name}</span>
-                                {sub.affiliateDiscountPercentage !== undefined && sub.affiliateDiscountPercentage > 0 && (
-                                  <p className="text-[8px] font-black text-emerald-600 uppercase tracking-wider">
-                                    {(sub.affiliateDiscountPercentage * 100).toFixed(0)}% Desconto
-                                  </p>
-                                )}
+                                <p className="font-black text-slate-900 italic">{cat.name}</p>
+                                <p className="text-[9px] text-slate-400 font-mono">#{cat.id.toUpperCase()}</p>
                               </div>
                             </div>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const name = prompt('Editar nome da subcategoria:', sub.name);
-                                  if (!name) return;
-                                  const ordStr = prompt('Editar ordem:', (sub.order ?? 0).toString());
-                                  const order = parseInt(ordStr || '0') || 0;
-                                  const discStr = prompt('Editar porcentagem de desconto (ex: 10 para 10%):', ((sub.affiliateDiscountPercentage || 0) * 100).toString());
-                                  const discount = (parseFloat(discStr || '0') || 0) / 100;
-                                  setNewCategorySubCategories(prev =>
-                                    prev.map((s, i) => i === idx ? { ...s, name, order, affiliateDiscountPercentage: discount } : s).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-                                  );
-                                }}
-                                className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                              >
-                                <Edit size={12} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setNewCategorySubCategories(prev => prev.filter((_, i) => i !== idx))}
-                                className="p-1 text-red-500 hover:bg-red-50 rounded"
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-[10px] text-slate-400 text-center py-2 font-medium">Nenhuma subcategoria cadastrada</p>
-                    )}
-                  </div>
-
-                  {/* GERENCIAMENTO DE VÍDEOS */}
-                  <div className="space-y-4 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
-                    <div className="flex justify-between items-center">
-                      <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🎬 Vídeos de Uso da Categoria</label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = prompt('Digite a URL do vídeo do YouTube (Ex: https://www.youtube.com/watch?v=XXXXXX):');
-                          if (!url) return;
-                          const title = prompt('Título do vídeo:');
-                          if (!title) return;
-                          const description = prompt('Descrição curta (opcional):') || '';
-                          const newVid = {
-                            id: `vid_${Date.now()}`,
-                            url,
-                            title,
-                            description
-                          };
-                          setNewCategoryVideos(prev => [...prev, newVid]);
-                        }}
-                        className="text-[9px] font-black uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg hover:bg-blue-600 hover:text-white transition-all"
-                      >
-                        + Adicionar Vídeo
-                      </button>
-                    </div>
-
-                    {newCategoryVideos.length > 0 ? (
-                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                        {newCategoryVideos.map((vid, idx) => (
-                          <div key={vid.id} className="flex gap-2 items-center bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm justify-between">
-                            <div className="flex-1 min-w-0 pr-4">
-                              <span className="text-xs font-bold text-slate-800 block truncate">{vid.title}</span>
-                              <span className="text-[9px] text-slate-400 font-mono block truncate">{vid.url}</span>
-                            </div>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const url = prompt('Editar URL:', vid.url);
-                                  if (!url) return;
-                                  const title = prompt('Editar Título:', vid.title);
-                                  if (!title) return;
-                                  const description = prompt('Editar Descrição:', vid.description || '');
-                                  setNewCategoryVideos(prev =>
-                                    prev.map((v, i) => i === idx ? { ...v, url, title, description } : v)
-                                  );
-                                }}
-                                className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                              >
-                                <Edit size={12} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setNewCategoryVideos(prev => prev.filter((_, i) => i !== idx))}
-                                className="p-1 text-red-500 hover:bg-red-50 rounded"
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-[10px] text-slate-400 text-center py-2 font-medium">Nenhum vídeo cadastrado</p>
-                    )}
-                  </div>
-
-                  <div className="flex gap-2">
-                    {editingCategory && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCategory(null);
-                          setNewCategoryName('');
-                          setNewCategoryDesc('');
-                          setNewCategoryDiscount('0');
-                          setNewCategoryOrder('0');
-                          setNewCategoryIsFeatured(false);
-                          setNewCategoryIsEnabled(true);
-                          setNewCategoryBannerUrl('');
-                          setNewCategoryBannerUrlMobile('');
-                          setNewCategoryInfoImageUrl('');
-                          setNewCategoryInfoImageUrlMobile('');
-                          setNewCategorySubCategories([]);
-                        }}
-                        className="flex-1 bg-slate-100 text-slate-400 py-4 rounded-xl font-black uppercase"
-                      >
-                        Cancelar
-                      </button>
-                    )}
-                    <button type="submit" className="flex-[2] bg-[#002b5c] text-white py-4 rounded-xl font-black uppercase shadow-xl hover:brightness-110 transition-all">
-                      {editingCategory ? 'Salvar Alterações' : 'Criar Categoria'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-              <div className="space-y-2 overflow-y-auto max-h-[600px] pr-2">
-                {categories.map(cat => (
-                  <div key={cat.id} className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between group">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center">
-                        <Droplets size={24} />
-                      </div>
-                      <div>
-                        <p className="font-black text-slate-900 italic">{cat.name}</p>
-                        {cat.affiliateDiscountPercentage !== undefined && cat.affiliateDiscountPercentage > 0 && (
-                          <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest">
-                            {(cat.affiliateDiscountPercentage * 100).toFixed(0)}% de desconto afiliado
-                          </p>
-                        )}
-                        {cat.isFeatured && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-600 text-[8px] font-black uppercase tracking-widest mt-1 border border-amber-100">
-                            <Star size={8} fill="currentColor" /> Destaque #{cat.featuredOrder || 0}
-                          </span>
-                        )}
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest mt-1 border ${cat.is_enabled !== false ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-slate-50 text-slate-400 border-slate-100'}`}>
-                          {cat.is_enabled !== false ? 'Visível' : 'Oculto'}
-                        </span>
-                        {cat.subCategories && cat.subCategories.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-2">
-                            {cat.subCategories.map(sc => (
-                              <span key={sc.id} className="px-2 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-700 text-[8px] font-bold rounded-full flex items-center gap-1">
-                                <span>{sc.name} ({sc.order ?? 0})</span>
-                                {sc.affiliateDiscountPercentage !== undefined && sc.affiliateDiscountPercentage > 0 && (
-                                  <span className="text-[7px] bg-emerald-100 text-emerald-800 font-extrabold px-1 rounded-full">
-                                    {(sc.affiliateDiscountPercentage * 100).toFixed(0)}% desc
-                                  </span>
-                                )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {cat.affiliateDiscountPercentage !== undefined && cat.affiliateDiscountPercentage > 0 ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 text-[9px] font-black uppercase">
+                                {(cat.affiliateDiscountPercentage * 100).toFixed(0)}%
                               </span>
-                            ))}
-                          </div>
-                        )}
+                            ) : (
+                              <span className="text-[10px] text-slate-400 font-bold">---</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {cat.isFeatured ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-600 text-[8px] font-black uppercase tracking-widest border border-amber-100">
+                                <Star size={8} fill="currentColor" /> Ordem #{cat.featuredOrder || 0}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 font-bold">Não</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {cat.subCategories && cat.subCategories.length > 0 ? (
+                              <div className="flex flex-wrap gap-1 max-w-[200px]">
+                                {cat.subCategories.map(sc => (
+                                  <span key={sc.id} className="px-1.5 py-0.5 bg-slate-100 text-slate-600 text-[8px] font-bold rounded-full">
+                                    {sc.name}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 font-medium">Nenhuma</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest border ${cat.is_enabled !== false ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-slate-50 text-slate-400 border-slate-100'}`}>
+                              {cat.is_enabled !== false ? 'Ativo' : 'Inativo'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <div className="flex gap-2 justify-end">
+                              <button
+                                onClick={() => {
+                                  setEditingCategory(cat);
+                                  setNewCategoryName(cat.name);
+                                  setNewCategoryDesc(cat.description || '');
+                                  setNewCategoryDiscount(((cat.affiliateDiscountPercentage || 0) * 100).toString());
+                                  setNewCategoryOrder((cat.featuredOrder || 0).toString());
+                                  setNewCategoryIsFeatured(cat.isFeatured || false);
+                                  setNewCategoryIsEnabled(cat.is_enabled !== false);
+                                  setNewCategoryBannerUrl(cat.bannerUrl || '');
+                                  setNewCategoryBannerUrlMobile(cat.bannerUrlMobile || '');
+                                  setNewCategoryInfoImageUrl(cat.infoImageUrl || '');
+                                  setNewCategoryInfoImageUrlMobile(cat.infoImageUrlMobile || '');
+                                  setNewCategorySubCategories(cat.subCategories || []);
+                                  setNewCategoryVideos(cat.videos || []);
+                                  setShowCategoryForm(true);
+                                }}
+                                className="p-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
+                              >
+                                <Edit size={12} />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteCategory(cat.id)}
+                                className="p-1.5 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 transition-colors"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Form Modal for Creating/Editing Category */}
+              {showCategoryForm && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                  <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
+                    <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-white">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#002b5c] text-white flex items-center justify-center shadow-md shadow-[#002b5c]/10">
+                          <LayoutList size={18} />
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">
+                            {editingCategory ? 'Editar Categoria' : 'Cadastrar Nova Categoria'}
+                          </h3>
+                          <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
+                            Divisões, linhas e ordenação do catálogo
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${newCategoryIsEnabled ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-50 text-slate-400'}`}>
+                          {newCategoryIsEnabled ? 'Categoria Ativa' : 'Categoria Inativa'}
+                        </span>
+                        <button
+                          onClick={() => {
+                            setShowCategoryForm(false);
+                            setEditingCategory(null);
+                          }}
+                          className="p-2 bg-white border border-slate-200 text-slate-400 hover:text-red-500 rounded-xl hover:bg-slate-50 hover:shadow-sm transition-all"
+                        >
+                          <X size={18} />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-all">
-                      <button
-                        onClick={() => {
-                          setEditingCategory(cat);
-                          setNewCategoryName(cat.name);
-                          setNewCategoryDesc(cat.description || '');
-                          setNewCategoryDiscount(((cat.affiliateDiscountPercentage || 0) * 100).toString());
-                          setNewCategoryOrder((cat.featuredOrder || 0).toString());
-                          setNewCategoryIsFeatured(cat.isFeatured || false);
-                          setNewCategoryIsEnabled(cat.is_enabled !== false);
-                          setNewCategoryBannerUrl(cat.bannerUrl || '');
-                          setNewCategoryBannerUrlMobile(cat.bannerUrlMobile || '');
-                          setNewCategoryInfoImageUrl(cat.infoImageUrl || '');
-                          setNewCategoryInfoImageUrlMobile(cat.infoImageUrlMobile || '');
-                          setNewCategorySubCategories(cat.subCategories || []);
-                          setNewCategoryVideos(cat.videos || []);
-                        }}
-                        className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all"
-                      >
-                        <Edit size={16} />
-                      </button>
-                      <button onClick={() => handleDeleteCategory(cat.id)} className="p-2.5 bg-red-50 text-red-400 hover:bg-red-500 hover:text-white rounded-xl transition-all">
-                        <Trash2 size={16} />
-                      </button>
+
+                    <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-hide">
+                      <form onSubmit={handleAddCategory} className="space-y-4">
+                        <div>
+                          <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Nome</label>
+                          <input required value={newCategoryName} onChange={e => setNewCategoryName(e.target.value)} className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div className="col-span-1">
+                            <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Desconto (%)</label>
+                            <input
+                              type="text"
+                              value={newCategoryDiscount}
+                              onChange={e => setNewCategoryDiscount(e.target.value)}
+                              placeholder="0"
+                              className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                            />
+                          </div>
+                          <div className="col-span-1">
+                            <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Ordem Home</label>
+                            <input
+                              type="number"
+                              value={newCategoryOrder}
+                              onChange={e => setNewCategoryOrder(e.target.value)}
+                              placeholder="0"
+                              className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                            />
+                          </div>
+                          <div className="col-span-1 flex flex-col gap-2 pt-2">
+                            <label className="flex items-center gap-2 cursor-pointer group">
+                              <div className="relative shrink-0">
+                                <input
+                                  type="checkbox"
+                                  className="sr-only peer"
+                                  checked={newCategoryIsEnabled}
+                                  onChange={e => setNewCategoryIsEnabled(e.target.checked)}
+                                />
+                                <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                              </div>
+                              <span className="text-[8px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-none">Categoria Ativa</span>
+                            </label>
+                            <label className="flex items-center gap-2 cursor-pointer group">
+                              <div className="relative shrink-0">
+                                <input
+                                  type="checkbox"
+                                  className="sr-only peer"
+                                  checked={newCategoryIsFeatured}
+                                  onChange={e => setNewCategoryIsFeatured(e.target.checked)}
+                                />
+                                <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                              </div>
+                              <span className="text-[8px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-none">Destaque Home</span>
+                            </label>
+                          </div>
+                        </div>
+                        <div>
+                          <label className="text-[9px] font-black uppercase text-slate-400 block mb-1.5 ml-1">Descrição</label>
+                          <textarea value={newCategoryDesc} onChange={e => setNewCategoryDesc(e.target.value)} className="w-full bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 font-bold text-xs resize-none h-16 outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                        </div>
+
+                        {/* BANNER DA CATEGORIA */}
+                        <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                          <label className="text-[10px] font-black uppercase text-slate-400 block">🖼️ Banner da Categoria</label>
+                          <p className="text-[9px] text-slate-400 font-medium">Formato recomendado: JPG/WebP · Proporção 16:4 · Mín. 1200×300px</p>
+
+                          {newCategoryBannerUrl && (
+                            <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                              <img
+                                src={newCategoryBannerUrl}
+                                alt="Preview do banner"
+                                className="w-full h-24 object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setNewCategoryBannerUrl('')}
+                                className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newCategoryBannerUrl}
+                              onChange={e => setNewCategoryBannerUrl(e.target.value)}
+                              placeholder="Cole a URL da imagem do banner..."
+                              className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const sanitized = file.name
+                                      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                      .replace(/[^a-zA-Z0-9._-]/g, '_');
+                                    const path = `categories/banner_${Date.now()}_${sanitized}`;
+                                    const { data, error } = await supabase.storage
+                                      .from('onbio-images')
+                                      .upload(path, file, { contentType: file.type, upsert: true });
+                                    if (error) throw error;
+                                    const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                                    setNewCategoryBannerUrl(urlData.publicUrl);
+                                  } catch (err) {
+                                    console.error('Error uploading banner:', err);
+                                    alert('Erro ao fazer upload de banner.');
+                                  }
+                                }}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* BANNER MOBILE */}
+                          <label className="text-[10px] font-black uppercase text-slate-400 block pt-3">📱 Banner Mobile da Categoria (Opcional)</label>
+                          {newCategoryBannerUrlMobile && (
+                            <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                              <img
+                                src={newCategoryBannerUrlMobile}
+                                alt="Preview do banner mobile"
+                                className="w-full h-24 object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setNewCategoryBannerUrlMobile('')}
+                                className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newCategoryBannerUrlMobile}
+                              onChange={e => setNewCategoryBannerUrlMobile(e.target.value)}
+                              placeholder="Cole a URL da imagem do banner mobile..."
+                              className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const sanitized = file.name
+                                      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                      .replace(/[^a-zA-Z0-9._-]/g, '_');
+                                    const path = `categories/banner_mobile_${Date.now()}_${sanitized}`;
+                                    const { data, error } = await supabase.storage
+                                      .from('onbio-images')
+                                      .upload(path, file, { contentType: file.type, upsert: true });
+                                    if (error) throw error;
+                                    const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                                    setNewCategoryBannerUrlMobile(urlData.publicUrl);
+                                  } catch (err) {
+                                    console.error('Error uploading mobile banner:', err);
+                                    alert('Erro ao fazer upload do banner mobile.');
+                                  }
+                                }}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* IMAGEM INFORMATIVA DA CATEGORIA */}
+                        <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                          <label className="text-[10px] font-black uppercase text-slate-400 block">📋 Imagem Informativa da Categoria</label>
+                          <p className="text-[9px] text-slate-400 font-medium">Exibida abaixo dos produtos. Ex: modo de uso, benefícios, composição.</p>
+
+                          {newCategoryInfoImageUrl && (
+                            <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                              <img
+                                src={newCategoryInfoImageUrl}
+                                alt="Preview da imagem informativa"
+                                className="w-full h-24 object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setNewCategoryInfoImageUrl('')}
+                                className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newCategoryInfoImageUrl}
+                              onChange={e => setNewCategoryInfoImageUrl(e.target.value)}
+                              placeholder="Cole a URL da imagem informativa..."
+                              className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const sanitized = file.name
+                                      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                      .replace(/[^a-zA-Z0-9._-]/g, '_');
+                                    const path = `categories/info_${Date.now()}_${sanitized}`;
+                                    const { data, error } = await supabase.storage
+                                      .from('onbio-images')
+                                      .upload(path, file, { contentType: file.type, upsert: true });
+                                    if (error) throw error;
+                                    const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                                    setNewCategoryInfoImageUrl(urlData.publicUrl);
+                                  } catch (err) {
+                                    console.error('Error uploading info image:', err);
+                                    alert('Erro ao fazer upload da imagem informativa.');
+                                  }
+                                }}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* IMAGEM INFORMATIVA MOBILE */}
+                          <label className="text-[10px] font-black uppercase text-slate-400 block pt-3">📱 Imagem Informativa Mobile (Opcional)</label>
+                          {newCategoryInfoImageUrlMobile && (
+                            <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
+                              <img
+                                src={newCategoryInfoImageUrlMobile}
+                                alt="Preview da imagem informativa mobile"
+                                className="w-full h-24 object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setNewCategoryInfoImageUrlMobile('')}
+                                className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newCategoryInfoImageUrlMobile}
+                              onChange={e => setNewCategoryInfoImageUrlMobile(e.target.value)}
+                              placeholder="Cole a URL da imagem informativa mobile..."
+                              className="flex-1 bg-white border border-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-[#002b5c]"
+                            />
+                            <div className="relative">
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const sanitized = file.name
+                                      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                                      .replace(/[^a-zA-Z0-9._-]/g, '_');
+                                    const path = `categories/info_mobile_${Date.now()}_${sanitized}`;
+                                    const { data, error } = await supabase.storage
+                                      .from('onbio-images')
+                                      .upload(path, file, { contentType: file.type, upsert: true });
+                                    if (error) throw error;
+                                    const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                                    setNewCategoryInfoImageUrlMobile(urlData.publicUrl);
+                                  } catch (err) {
+                                    console.error('Error uploading mobile info image:', err);
+                                    alert('Erro ao fazer upload da imagem informativa mobile.');
+                                  }
+                                }}
+                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                              />
+                              <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
+                                <Upload size={14} /> Upload
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* SUBCATEGORIAS */}
+                        <div className="space-y-4 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
+                          <div className="flex justify-between items-center">
+                            <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🏷️ Subcategorias</label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const name = prompt('Digite o nome da subcategoria:');
+                                if (!name) return;
+                                const ordStr = prompt('Ordem de exposição (ex: 1, 2, 3):', '0');
+                                const order = parseInt(ordStr) || 0;
+                                const discStr = prompt('Porcentagem de desconto para Afiliados/Gestores (ex: 10 para 10%):', '0');
+                                const discount = (parseFloat(discStr) || 0) / 100;
+                                const newSub = {
+                                  id: `sub_${Date.now()}`,
+                                  name,
+                                  order,
+                                  affiliateDiscountPercentage: discount
+                                };
+                                setNewCategorySubCategories(prev => [...prev, newSub].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
+                              }}
+                              className="text-[9px] font-black uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg hover:bg-blue-600 hover:text-white transition-all"
+                            >
+                              + Adicionar
+                            </button>
+                          </div>
+
+                          {newCategorySubCategories.length > 0 ? (
+                            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                              {newCategorySubCategories.map((sub, idx) => (
+                                <div key={sub.id} className="flex gap-2 items-center bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm justify-between">
+                                  <div className="flex gap-2 items-center">
+                                    <span className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-[9px] font-black text-slate-500">
+                                      {sub.order ?? 0}
+                                    </span>
+                                    <div>
+                                      <span className="text-xs font-bold text-slate-800">{sub.name}</span>
+                                      {sub.affiliateDiscountPercentage !== undefined && sub.affiliateDiscountPercentage > 0 && (
+                                        <p className="text-[8px] font-black text-emerald-600 uppercase tracking-wider">
+                                          {(sub.affiliateDiscountPercentage * 100).toFixed(0)}% Desconto
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const name = prompt('Editar nome da subcategoria:', sub.name);
+                                        if (!name) return;
+                                        const ordStr = prompt('Editar ordem:', (sub.order ?? 0).toString());
+                                        const order = parseInt(ordStr) || 0;
+                                        const discStr = prompt('Editar porcentagem de desconto (ex: 10 para 10%):', ((sub.affiliateDiscountPercentage || 0) * 100).toString());
+                                        const discount = (parseFloat(discStr) || 0) / 100;
+                                        setNewCategorySubCategories(prev =>
+                                          prev.map((s, i) => i === idx ? { ...s, name, order, affiliateDiscountPercentage: discount } : s).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+                                        );
+                                      }}
+                                      className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                                    >
+                                      <Edit size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setNewCategorySubCategories(prev => prev.filter((_, i) => i !== idx))}
+                                      className="p-1 text-red-500 hover:bg-red-50 rounded"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-slate-400 text-center py-2 font-medium">Nenhuma subcategoria cadastrada</p>
+                          )}
+                        </div>
+
+                        {/* VÍDEOS DE USO */}
+                        <div className="space-y-4 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
+                          <div className="flex justify-between items-center">
+                            <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🎬 Vídeos de Uso</label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const url = prompt('Digite a URL do vídeo do YouTube:');
+                                if (!url) return;
+                                const title = prompt('Título do vídeo:');
+                                if (!title) return;
+                                const description = prompt('Descrição (opcional):') || '';
+                                const newVid = {
+                                  id: `vid_${Date.now()}`,
+                                  url,
+                                  title,
+                                  description
+                                };
+                                setNewCategoryVideos(prev => [...prev, newVid]);
+                              }}
+                              className="text-[9px] font-black uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg hover:bg-blue-600 hover:text-white transition-all"
+                            >
+                              + Adicionar
+                            </button>
+                          </div>
+
+                          {newCategoryVideos.length > 0 ? (
+                            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                              {newCategoryVideos.map((vid, idx) => (
+                                <div key={vid.id} className="flex gap-2 items-center bg-white p-3 rounded-xl border border-slate-200/80 shadow-sm justify-between">
+                                  <div className="flex-1 min-w-0 pr-4">
+                                    <span className="text-xs font-bold text-slate-800 block truncate">{vid.title}</span>
+                                    <span className="text-[9px] text-slate-400 font-mono block truncate">{vid.url}</span>
+                                  </div>
+                                  <div className="flex gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const url = prompt('Editar URL:', vid.url);
+                                        if (!url) return;
+                                        const title = prompt('Editar Título:', vid.title);
+                                        if (!title) return;
+                                        const description = prompt('Editar Descrição:', vid.description || '');
+                                        setNewCategoryVideos(prev =>
+                                          prev.map((v, i) => i === idx ? { ...v, url, title, description } : v)
+                                        );
+                                      }}
+                                      className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                                    >
+                                      <Edit size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setNewCategoryVideos(prev => prev.filter((_, i) => i !== idx))}
+                                      className="p-1 text-red-500 hover:bg-red-50 rounded"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-slate-400 text-center py-2 font-medium">Nenhum vídeo cadastrado</p>
+                          )}
+                        </div>
+
+                        <div className="flex gap-3 pt-4 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowCategoryForm(false);
+                              setEditingCategory(null);
+                            }}
+                            className="flex-1 h-10 border border-slate-200 hover:bg-slate-50 text-slate-500 rounded-xl font-black uppercase text-xs tracking-wider"
+                          >
+                            Cancelar
+                          </button>
+                          <button type="submit" className="flex-[2] h-10 bg-[#002b5c] text-white rounded-xl font-black uppercase text-xs tracking-wider hover:brightness-110 transition-all shadow-md">
+                            {editingCategory ? 'Salvar Alterações' : 'Criar Categoria'}
+                          </button>
+                        </div>
+                      </form>
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -5254,142 +5417,145 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </button>
                     </div>
 
-                    <form onSubmit={handleCouponSubmit} className="p-5 space-y-3">
+                    <form onSubmit={handleCouponSubmit} className="p-4 space-y-2.5">
 
-                      {/* Código */}
-                      <div className="space-y-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Código</label>
-                        <input
-                          required
-                          placeholder="EX: VERÃO20"
-                          value={couponForm.code}
-                          onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
-                          className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold uppercase outline-none focus:border-[#2d3748] focus:bg-white transition-all"
-                        />
+                      {/* Código + Valor Mínimo */}
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Código</label>
+                          <input
+                            required
+                            placeholder="EX: VERÃO20"
+                            value={couponForm.code}
+                            onChange={e => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
+                            className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold uppercase outline-none focus:border-[#2d3748] focus:bg-white transition-all"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Mínimo do Pedido <span className="normal-case text-slate-300">(opc)</span></label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="R$ 0,00"
+                            value={couponForm.minOrderValue}
+                            onChange={e => setCouponForm({ ...couponForm, minOrderValue: e.target.value })}
+                            className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:border-[#2d3748] focus:bg-white transition-all"
+                          />
+                        </div>
                       </div>
 
                       {/* Tipo + Valor */}
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-2.5">
                         <div className="space-y-1">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Tipo</label>
-                          <select
-                            value={couponForm.type}
-                            onChange={e => setCouponForm({ ...couponForm, type: e.target.value as any })}
-                            className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold appearance-none cursor-pointer outline-none focus:border-[#2d3748] transition-all"
-                          >
-                            <option value="PERCENT">% Porcentagem</option>
-                            <option value="FIXED">R$ Fixo</option>
-                          </select>
+                          <div className="relative">
+                            <select
+                              value={couponForm.type}
+                              onChange={e => setCouponForm({ ...couponForm, type: e.target.value as any })}
+                              className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold appearance-none cursor-pointer outline-none focus:border-[#2d3748] transition-all"
+                            >
+                              <option value="PERCENT">% Porcentagem</option>
+                              <option value="FIXED">R$ Fixo</option>
+                            </select>
+                            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={12} />
+                          </div>
                         </div>
                         <div className="space-y-1">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Valor</label>
                           <input
                             required
                             type="number"
-                            step="0.01"
+                            step="0.01;0.1"
                             placeholder="Valor"
                             value={couponForm.value}
                             onChange={e => setCouponForm({ ...couponForm, value: e.target.value })}
-                            className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold outline-none focus:border-[#2d3748] focus:bg-white transition-all"
+                            className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:border-[#2d3748] focus:bg-white transition-all"
                           />
                         </div>
                       </div>
 
-                      {/* Valor Mínimo */}
-                      <div className="space-y-1">
-                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Valor Mínimo do Pedido <span className="normal-case text-slate-300">(opcional)</span></label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          placeholder="R$ 0,00"
-                          value={couponForm.minOrderValue}
-                          onChange={e => setCouponForm({ ...couponForm, minOrderValue: e.target.value })}
-                          className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-lg text-sm font-bold outline-none focus:border-[#2d3748] focus:bg-white transition-all"
-                        />
-                      </div>
-
                       {/* Vigência */}
-                      <div className="rounded-lg border border-slate-200 overflow-hidden">
-                        <div className="bg-slate-50 px-3 py-1.5 border-b border-slate-200">
+                      <div className="rounded-xl border border-slate-100 overflow-hidden">
+                        <div className="bg-slate-50 px-3 py-1 border-b border-slate-100">
                           <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Vigência <span className="normal-case text-slate-300">(opcional)</span></span>
                         </div>
-                        <div className="p-3 grid grid-cols-2 gap-3">
+                        <div className="p-2.5 grid grid-cols-2 gap-2.5">
                           <div className="space-y-1">
-                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Data início</label>
+                            <label className="text-[8px] font-black uppercase text-slate-400 ml-0.5">Data início</label>
                             <input
                               type="date"
                               value={couponForm.startDate}
                               onChange={e => setCouponForm({ ...couponForm, startDate: e.target.value })}
-                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                              className="w-full bg-white border border-slate-100 px-2 py-1.5 rounded-lg text-xs font-bold outline-none focus:border-[#2d3748] transition-all"
                             />
                           </div>
                           <div className="space-y-1">
-                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Hora início</label>
+                            <label className="text-[8px] font-black uppercase text-slate-400 ml-0.5">Hora início</label>
                             <input
                               type="time"
                               value={couponForm.startTime}
                               onChange={e => setCouponForm({ ...couponForm, startTime: e.target.value })}
-                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                              className="w-full bg-white border border-slate-100 px-2 py-1.5 rounded-lg text-xs font-bold outline-none focus:border-[#2d3748] transition-all"
                             />
                           </div>
                           <div className="space-y-1">
-                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Data limite</label>
+                            <label className="text-[8px] font-black uppercase text-slate-400 ml-0.5">Data limite</label>
                             <input
                               type="date"
                               value={couponForm.endDate || couponForm.expiryDate}
                               onChange={e => setCouponForm({ ...couponForm, endDate: e.target.value, expiryDate: e.target.value })}
-                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                              className="w-full bg-white border border-slate-100 px-2 py-1.5 rounded-lg text-xs font-bold outline-none focus:border-[#2d3748] transition-all"
                             />
                           </div>
                           <div className="space-y-1">
-                            <label className="text-[9px] font-semibold text-slate-400 ml-0.5">Hora limite</label>
+                            <label className="text-[8px] font-black uppercase text-slate-400 ml-0.5">Hora limite</label>
                             <input
                               type="time"
                               value={couponForm.endTime}
                               onChange={e => setCouponForm({ ...couponForm, endTime: e.target.value })}
-                              className="w-full bg-white border border-slate-200 px-2.5 py-2 rounded-lg text-xs font-medium outline-none focus:border-[#2d3748] transition-all"
+                              className="w-full bg-white border border-slate-100 px-2 py-1.5 rounded-lg text-xs font-bold outline-none focus:border-[#2d3748] transition-all"
                             />
                           </div>
                         </div>
                       </div>
 
                       {/* Toggles */}
-                      <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {[
                           {
                             key: 'isSingleUse',
                             label: 'Uso Único',
-                            desc: 'Inativado após o primeiro uso',
+                            desc: 'Inativado após o 1º uso',
                             checked: couponForm.isSingleUse,
                             onChange: (v: boolean) => setCouponForm({ ...couponForm, isSingleUse: v }),
                           },
                           {
                             key: 'isActive',
                             label: 'Cupom Ativo',
-                            desc: 'Habilitar para uso imediato',
+                            desc: 'Uso imediato',
                             checked: couponForm.isActive,
                             onChange: (v: boolean) => setCouponForm({ ...couponForm, isActive: v }),
                           },
                           {
                             key: 'isFreeShipping',
-                            label: 'Frete Grátis / Retirada',
-                            desc: 'Zera frete e sem etiqueta no SuperFrete',
+                            label: 'Frete Grátis',
+                            desc: 'Zera frete do pedido',
                             checked: couponForm.isFreeShipping,
                             onChange: (v: boolean) => setCouponForm({ ...couponForm, isFreeShipping: v }),
                           },
                         ].map(item => (
-                          <label key={item.key} className="flex items-center justify-between gap-3 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer hover:border-slate-300 transition-all group">
-                            <div>
-                              <p className="text-xs font-bold text-slate-700">{item.label}</p>
-                              <p className="text-[10px] text-slate-400">{item.desc}</p>
+                          <label key={item.key} className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-100 rounded-xl cursor-pointer hover:border-slate-200 transition-all group">
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-black text-slate-700 leading-tight">{item.label}</p>
+                              <p className="text-[8px] text-slate-400 truncate">{item.desc}</p>
                             </div>
                             <div
                               onClick={() => item.onChange(!item.checked)}
-                              className={`relative w-10 h-5.5 rounded-full transition-colors flex-shrink-0 cursor-pointer ${item.checked ? 'bg-[#2d3748]' : 'bg-slate-200'}`}
-                              style={{ width: 40, height: 22 }}
+                              className={`relative w-8 h-4.5 rounded-full transition-colors flex-shrink-0 cursor-pointer ${item.checked ? 'bg-[#2d3748]' : 'bg-slate-200'}`}
+                              style={{ width: 32, height: 18 }}
                             >
                               <span
-                                className={`absolute top-0.5 left-0.5 w-[18px] h-[18px] bg-white rounded-full shadow transition-transform ${item.checked ? 'translate-x-[18px]' : 'translate-x-0'}`}
+                                className={`absolute top-0.5 left-0.5 w-[14px] h-[14px] bg-white rounded-full shadow transition-transform ${item.checked ? 'translate-x-[14px]' : 'translate-x-0'}`}
                               />
                             </div>
                           </label>
@@ -5562,7 +5728,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             </div>
                             <div className="min-w-0">
                               <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Produto Avaliado</p>
-                              <p className="text-[10px] font-bold text-slate-700 truncate">{product.name}</p>
+                              <p className="text-[10px] font-bold text-slate-700">{product.name}</p>
                             </div>
                           </div>
                         )}
@@ -7107,6 +7273,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <button
                             onClick={() => {
                               const newBanners = [...(homeConfig?.hero?.banners || [])];
+                              if (newBanners.length >= 3) {
+                                alert('Você pode cadastrar no máximo 3 banners.');
+                                return;
+                              }
                               newBanners.push({
                                 id: String(Date.now()),
                                 title: 'Título Novo Banner',
@@ -7122,9 +7292,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 hero: { ...homeConfig.hero, banners: newBanners }
                               });
                             }}
-                            className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-100 flex items-center gap-1.5"
+                            disabled={(homeConfig?.hero?.banners || []).length >= 3}
+                            className="px-4 py-2 bg-indigo-50 text-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-100 flex items-center gap-1.5"
                           >
-                            <Plus size={14} /> Adicionar Banner
+                            <Plus size={14} /> Adicionar Banner (Máx. 3)
                           </button>
                         </div>
 

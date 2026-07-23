@@ -177,7 +177,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-3 space-y-1 sm:space-y-2 ${cardStyle.bg} ${cardStyle.border}`}
       >
         <div className="text-center">
-          <h4 className={`text-sm sm:text-lg font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
+          <h4 className={`text-xs sm:text-sm font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
         </div>
 
         {product.fragranceIcon ? (
@@ -230,7 +230,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                   trackEvent('product_click', product.id);
                   setSelectedSize(size);
                 }}
-                className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${selectedSize === size
+                className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[8px] sm:text-[9px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${selectedSize === size
                     ? 'bg-white border-indigo-600 text-indigo-900 shadow-sm'
                     : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
                   }`}
@@ -261,7 +261,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
             }
             return (
               <>
-                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Valor</p>
+                <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Valor</p>
                 <p className="text-lg font-black text-[#002b5c] tracking-tight">R$ {formatCurrency(displayPrice)}</p>
               </>
             );
@@ -271,7 +271,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         <button
           type="button"
           onClick={handleBuyClick}
-          className={`w-full py-2.5 sm:py-4 rounded-xl sm:rounded-2xl text-white font-black text-[10px] sm:text-xs uppercase tracking-widest transition-all ${getBuyButtonColor()} active:scale-98 shadow-md`}
+          className={`w-full py-2.5 sm:py-4 rounded-xl sm:rounded-2xl text-white font-black text-[9px] sm:text-[10px] uppercase tracking-widest transition-all ${getBuyButtonColor()} active:scale-98 shadow-md`}
         >
           COMPRAR
         </button>
@@ -338,12 +338,12 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
           <div className="animate-in fade-in duration-500 space-y-8">
             {(() => {
               const cat = categories.find(c => c.id === selectedCategoryId);
-              const titleText = cat ? `ESCOLHA OS PRODUTOS DE ${cat.name}` : '';
+              const titleText = cat ? `Escolha os produtos de ${cat.name.toLowerCase()}` : '';
               const subtitleText = cat ? `Soluções eficientes para limpeza de superfícies` : '';
 
               return (
                 <section className="text-center px-4 max-w-4xl mx-auto my-5 sm:my-8 space-y-1.5">
-                  <h3 className="text-slate-900 font-bold text-base sm:text-2xl tracking-tight uppercase rounded-sm">
+                  <h3 className="text-slate-900 font-bold text-base sm:text-2xl tracking-tight rounded-sm">
                     {titleText}
                   </h3>
                   <p className="text-slate-400 font-medium text-xs sm:text-sm">
@@ -379,7 +379,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                       return (
                         <section key={sub.id} className="px-4 md:px-8 lg:px-16">
                           <div className="text-center mb-6">
-                            <h4 className="text-lg sm:text-2xl font-bold text-slate-800 uppercase tracking-wide relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[2px] after:bg-slate-300 after:rounded-full">
+                            <h4 className="text-lg sm:text-2xl font-bold text-slate-800 tracking-wide relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[2px] after:bg-slate-300 after:rounded-full">
                               {sub.name}
                             </h4>
                           </div>
@@ -396,7 +396,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                       return (
                         <section className="px-4 md:px-8 lg:px-16">
                           <div className="text-center mb-6">
-                            <h4 className="text-lg sm:text-2xl font-bold text-slate-400 uppercase tracking-wide relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[2px] after:bg-slate-200 after:rounded-full">
+                            <h4 className="text-lg sm:text-2xl font-bold text-slate-400 tracking-wide relative inline-block after:content-[''] after:absolute after:-bottom-2 after:left-1/4 after:right-1/4 after:h-[2px] after:bg-slate-200 after:rounded-full">
                               Outros Produtos
                             </h4>
                           </div>
@@ -424,9 +424,9 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               };
 
               return (
-                <section className="py-10 sm:py-16 px-4 md:px-8 lg:px-16 border-t border-slate-100 mt-10 sm:mt-16 bg-slate-50/50 rounded-[2rem] sm:rounded-[3rem]">
+                <section className="py-6 sm:py-8 px-4 md:px-8 lg:px-16 border-t border-slate-100 mt-4 sm:mt-6 bg-slate-50/50 rounded-[2rem] sm:rounded-[3rem]">
                   <div className="text-center mb-6 sm:mb-10">
-                    <h2 className="text-lg sm:text-2xl font-bold text-slate-800 tracking-wide uppercase">Como usar Onbio</h2>
+                    <h2 className="text-lg sm:text-2xl font-bold text-slate-800 tracking-wide">Como usar Onbio</h2>
                     <p className="text-slate-400 font-medium text-xs sm:text-sm mt-1.5">Assista aos vídeos e descubra como um único produto pode transformar toda a sua rotina.</p>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-6">

@@ -1091,7 +1091,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="flex bg-white/10 p-2.5 rounded-xl backdrop-blur-md relative z-10 border border-white/5">
             <div className="text-center px-3 border-r border-white/10">
-              <p className="text-[8px] font-black uppercase tracking-widest text-blue-200">Próximo Ciclo</p>
+              <p className="text-[8px] font-black tracking-widest text-blue-200">Próximo Ciclo</p>
               <p className="text-sm font-black italic">
                 {(() => {
                   const day = new Date().getDate();
@@ -1104,7 +1104,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </div>
             <div className="text-center px-3">
-              <p className="text-[8px] font-black uppercase tracking-widest text-blue-200">Status</p>
+              <p className="text-[8px] font-black tracking-widest text-blue-200">Status</p>
               <p className="text-sm font-black italic text-emerald-300">Liberado</p>
             </div>
           </div>
@@ -1121,36 +1121,35 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       )}
-      {/* Modal de Saque */}
-      {showWithdrawalModal && (
+      {/* Modal de Saque */}      {showWithdrawalModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-50 p-8 pb-6">
-              <h3 className="text-xl font-black text-[#002b5c] italic">Solicitar Saque</h3>
+            <div className="flex items-center justify-between border-b border-slate-100 p-5 pb-4">
+              <h3 className="text-base font-black text-[#002b5c]">Solicitar Saque</h3>
               <button 
                 onClick={() => {
                   setShowWithdrawalModal(false);
                   setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
                 }} 
-                className="text-slate-400 hover:text-red-500 p-2"
+                className="text-slate-400 hover:text-red-500 p-1"
               >
-                <X size={24} />
+                <X size={18} />
               </button>
             </div>
 
             {/* Modal Body - Scrollable */}
-            <div className="flex-1 overflow-y-auto p-10 space-y-8 scrollbar-hide">
+            <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-hide">
               <div className="text-center">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Saldo Disponível para Saque</p>
-                <h4 className="text-5xl font-black text-[#002b5c] tracking-tighter italic">R$ {formatCurrency(stats.availableBalance)}</h4>
+                <p className="text-[9px] font-black text-slate-400 tracking-widest">Saldo Disponível para Saque</p>
+                <h4 className="text-3xl font-black text-[#002b5c] tracking-tighter italic">R$ {formatCurrency(stats.availableBalance)}</h4>
                 {stats.availableBalance < MINIMUM_WITHDRAWAL && (
-                  <p className="text-[10px] font-black text-red-500 uppercase mt-4 flex items-center justify-center gap-1"><AlertCircle size={12} /> Mínimo p/ saque: R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
+                  <p className="text-[9px] font-bold text-red-500 mt-2 flex items-center justify-center gap-1"><AlertCircle size={10} /> Mínimo p/ saque: R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
                 )}
               </div>
-              <div className="bg-slate-50 p-6 rounded-3xl border border-slate-100 space-y-6">
-                <div className="space-y-4">
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><DollarSign size={14} /> Valor do Saque (R$)</p>
+              <div className="bg-slate-50/50 p-4 rounded-2xl border border-slate-100 space-y-4">
+                <div className="space-y-2">
+                  <p className="text-[9px] font-black text-slate-400 tracking-widest flex items-center gap-1.5"><DollarSign size={12} /> Valor do Saque (R$)</p>
                   <div className="relative">
                     <input
                       type="text"
@@ -1167,24 +1166,24 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         setWithdrawalAmount(amount);
                         setWithdrawalAmountStr(formatCurrency(amount));
                       }}
-                      className="w-full bg-white px-6 py-4 rounded-2xl font-black text-2xl text-[#002b5c] outline-none border-2 border-slate-100 focus:border-[#002b5c] transition-all"
+                      className="w-full bg-white px-4 py-2.5 rounded-xl font-black text-lg text-[#002b5c] outline-none border border-slate-200 focus:border-[#002b5c] transition-all"
                       placeholder="0,00"
                     />
                     {withdrawalAmount > stats.availableBalance && (
-                      <p className="text-[10px] font-black text-red-500 uppercase mt-2">O valor excede seu saldo disponível</p>
+                      <p className="text-[9px] font-black text-red-500 mt-1.5">O valor excede seu saldo disponível</p>
                     )}
                     {withdrawalAmount > 0 && withdrawalAmount < MINIMUM_WITHDRAWAL && (
-                      <p className="text-[10px] font-black text-amber-500 uppercase mt-2">O valor mínimo é R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
+                      <p className="text-[9px] font-black text-amber-500 mt-1.5">O valor mínimo é R$ {formatCurrency(MINIMUM_WITHDRAWAL)}</p>
                     )}
                   </div>
                 </div>
 
-                <div className="space-y-2 pt-2 border-t border-slate-200/60">
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2"><Landmark size={14} /> Destino PIX</p>
-                  <p className="text-lg font-black text-[#002b5c] truncate">{user.bankAccount?.pixKey || 'Chave PIX não cadastrada'}</p>
+                <div className="space-y-1 pt-1.5 border-t border-slate-200/40">
+                  <p className="text-[9px] font-black text-slate-400 tracking-widest flex items-center gap-1.5"><Landmark size={12} /> Destino PIX</p>
+                  <p className="text-sm font-black text-[#002b5c] truncate">{user.bankAccount?.pixKey || 'Chave PIX não cadastrada'}</p>
                 </div>
               </div>
-              <div className="space-y-4 pt-4 border-t border-slate-100">
+              <div className="space-y-3 pt-3 border-t border-slate-100">
                 {(() => {
                   const isCNPJ = user.cpf?.replace(/\D/g, '').length === 14;
                   const limitAmount = rules?.WITHDRAWAL_LIMIT || 3000;
@@ -1195,18 +1194,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   return (
                     <>
                       {limitExceeded && !isCNPJ && (
-                        <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
-                          <AlertCircle className="text-amber-500 shrink-0" size={20} />
+                        <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl flex items-start gap-2 animate-in fade-in slide-in-from-top-2">
+                          <AlertCircle className="text-amber-500 shrink-0 mt-0.5" size={16} />
                           <div>
-                            <p className="text-[11px] font-black text-amber-700 uppercase leading-tight">Limite Mensal Excedido (R$ {formatCurrency(limitAmount)})</p>
-                            <p className="text-[10px] text-amber-600 font-medium leading-tight mt-1">O valor solicitado ultrapassa o limite mensal para saques sem nota fiscal. Para continuar, anexe a nota fiscal correspondente.</p>
+                            <p className="text-[10px] font-black text-amber-700 uppercase leading-tight">Limite Mensal Excedido (R$ {formatCurrency(limitAmount)})</p>
+                            <p className="text-[9px] text-amber-600 font-medium leading-tight mt-0.5">O valor solicitado ultrapassa o limite mensal para saques sem nota fiscal. Para continuar, anexe a nota fiscal correspondente.</p>
                           </div>
                         </div>
                       )}
 
                       {needsInvoice && (
-                        <div className="space-y-3">
-                          <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Anexar Nota Fiscal * (PDF, JPG)</p>
+                        <div className="space-y-2">
+                          <p className="text-[9px] font-black text-slate-400 tracking-widest block ml-0.5">Anexar Nota Fiscal * (PDF, JPG)</p>
                           <div className="relative group">
                             <input
                               type="file"
@@ -1217,57 +1216,57 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             />
                             <label
                               htmlFor="invoice_upload"
-                              className={`w-full flex items-center gap-4 p-5 rounded-2xl border-2 border-dashed transition-all cursor-pointer ${invoiceFile ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100 hover:border-slate-300'}`}
+                              className={`w-full flex items-center gap-3 p-3 rounded-xl border-2 border-dashed transition-all cursor-pointer ${invoiceFile ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100 hover:border-slate-300'}`}
                             >
-                              <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${invoiceFile ? 'bg-emerald-100' : 'bg-slate-200'}`}>
-                                <Upload size={20} />
+                              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${invoiceFile ? 'bg-emerald-100' : 'bg-slate-200'}`}>
+                                <Upload size={16} />
                               </div>
                               <div className="flex-1 text-left">
                                 <p className="text-xs font-black uppercase truncate">{invoiceFile ? invoiceFile.name : 'Selecionar Arquivo'}</p>
                                 <p className="text-[9px] font-bold opacity-60 uppercase">{invoiceFile ? `${(invoiceFile.size / 1024 / 1024).toFixed(2)} MB` : 'Clique para buscar ou arraste aqui'}</p>
                               </div>
-                              {invoiceFile && <CheckCircle size={20} />}
+                              {invoiceFile && <CheckCircle size={16} />}
                             </label>
                           </div>
                         </div>
                       )}
 
                       {!isCNPJ && (
-                        <div className="space-y-4">
-                          <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mb-2 text-left">Declarações Obrigatórias</p>
+                        <div className="space-y-2">
+                          <p className="text-[9px] font-black text-slate-400 tracking-widest block text-left">Declarações Obrigatórias</p>
                           
-                          <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                          <label className="flex items-start gap-3 p-2.5 border border-slate-100 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
                             <input 
                               type="checkbox" 
                               checked={withdrawalDeclarations.commissions}
                               onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, commissions: e.target.checked }))}
-                              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                              className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
                             />
-                            <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                            <span className="text-[9px] font-medium text-slate-600 leading-tight">
                               Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliada da ONBIO.
                             </span>
                           </label>
 
-                          <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                          <label className="flex items-start gap-3 p-2.5 border border-slate-100 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
                             <input 
                               type="checkbox" 
                               checked={withdrawalDeclarations.taxes}
                               onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, taxes: e.target.checked }))}
-                              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                              className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
                             />
-                            <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                            <span className="text-[9px] font-medium text-slate-600 leading-tight">
                               Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a ONBIO de qualquer responsabilidade.
                             </span>
                           </label>
 
-                          <label className="flex items-start gap-4 p-4 border border-slate-100 rounded-2xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
+                          <label className="flex items-start gap-3 p-2.5 border border-slate-100 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
                             <input 
                               type="checkbox" 
                               checked={withdrawalDeclarations.noEmployment}
                               onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, noEmployment: e.target.checked }))}
-                              className="mt-1 w-4 h-4 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
+                              className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
                             />
-                            <span className="text-[10px] font-medium text-slate-600 leading-tight">
+                            <span className="text-[9px] font-medium text-slate-600 leading-tight">
                               Declaro que não possuo vínculo empregatício, societário ou de representação com a ONBIO, tratando-se de relação autônoma de afiliada.
                             </span>
                           </label>
@@ -1280,13 +1279,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Modal Footer - Fixed */}
-            <div className="p-8 pt-0 flex gap-4 bg-white border-t border-slate-50 mt-auto">
+            <div className="p-5 flex gap-3 bg-white border-t border-slate-100 mt-auto">
               <button 
                 onClick={() => {
                   setShowWithdrawalModal(false);
                   setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
                 }} 
-                className="flex-1 py-4 text-slate-400 font-black uppercase text-[10px] hover:text-slate-600 transition-colors"
+                className="flex-1 h-9 rounded-xl text-slate-400 font-black text-[10px] hover:text-slate-600 transition-colors uppercase tracking-widest border border-slate-200 hover:bg-slate-50"
               >
                 Cancelar
               </button>
@@ -1302,9 +1301,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   ((user.cpf?.replace(/\D/g, '').length === 14 || (stats.withdrawalTotalThisMonth + withdrawalAmount > (rules?.WITHDRAWAL_LIMIT || 3000))) && !invoiceFile)
                 }
                 onClick={handleWithdrawalRequestInternal}
-                className="flex-[2] bg-[#002b5c] hover:brightness-110 disabled:opacity-50 text-white py-4 rounded-2xl font-black uppercase text-[10px] shadow-xl transition-all"
+                className="flex-[2] h-9 bg-[#002b5c] hover:brightness-110 disabled:opacity-50 text-white rounded-xl font-black text-[10px] shadow-lg transition-all uppercase tracking-widest"
               >
-                {isProcessingWithdrawal ? 'Enviando Pedido...' : 'Confirmar Saque'}
+                {isProcessingWithdrawal ? 'Enviando...' : 'Confirmar Saque'}
               </button>
             </div>
           </div>
@@ -1320,7 +1319,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-2xl flex items-center justify-center shadow-inner"><UserPlus size={24} /></div>
                 <div>
                   <h3 className="text-2xl font-black text-[#002b5c] italic tracking-tight">Novo Parceiro de Rede</h3>
-                  <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">Cadastro de solicitação para sua rede</p>
+                  <p className="text-[10px] text-slate-500 font-bold tracking-widest">Cadastro de solicitação para sua rede</p>
                 </div>
               </div>
               <button onClick={() => setShowAddAffiliateModal(false)} className="p-3 bg-white border border-slate-200 rounded-2xl hover:rotate-90 transition-all shadow-sm"><X size={20} /></button>
@@ -1336,7 +1335,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setAffiliateFormTab(tab.id as any)}
-                  className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${affiliateFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100 shadow-sm' : 'text-slate-400 hover:bg-slate-50'}`}
+                  className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black tracking-widest transition-all whitespace-nowrap ${affiliateFormTab === tab.id ? 'bg-blue-50 text-[#002b5c] border border-blue-100 shadow-sm' : 'text-slate-400 hover:bg-slate-50'}`}
                 >
                   {tab.icon} {tab.label}
                 </button>
@@ -1348,23 +1347,23 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Completo *</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Nome Completo *</label>
                       <input required value={affiliateForm.name} onChange={e => setAffiliateForm({ ...affiliateForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">E-mail de Trabalho *</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">E-mail de Trabalho *</label>
                       <input required type="email" value={affiliateForm.email} onChange={e => setAffiliateForm({ ...affiliateForm, email: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF *</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">CPF *</label>
                       <input required value={affiliateForm.cpf} onChange={e => setAffiliateForm({ ...affiliateForm, cpf: maskCPF(e.target.value) })} maxLength={18} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" placeholder="CPF ou CNPJ" />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Data Nascimento</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Data Nascimento</label>
                       <input type="date" value={affiliateForm.birthDate} onChange={e => setAffiliateForm({ ...affiliateForm, birthDate: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">WhatsApp / Contato *</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">WhatsApp / Contato *</label>
                       <input required value={affiliateForm.phone} onChange={e => setAffiliateForm({ ...affiliateForm, phone: maskPhone(e.target.value) })} maxLength={15} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                   </div>
@@ -1375,11 +1374,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="space-y-8 animate-in slide-in-from-bottom-2 duration-300">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CEP *</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">CEP *</label>
                       <input required value={affiliateForm.address?.zipCode} onChange={handleCEPChange} maxLength={9} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Cidade / UF *</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Cidade / UF *</label>
                       <div className="flex gap-2">
                         <input required placeholder="Cidade" value={affiliateForm.address?.city} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, city: e.target.value } })} className="flex-1 bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                         <input required maxLength={2} placeholder="UF" value={affiliateForm.address?.state} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, state: e.target.value.toUpperCase() } })} className="w-20 bg-slate-50 border border-slate-100 px-4 py-4 rounded-2xl font-black text-center outline-none" />
@@ -1387,16 +1386,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                     <div className="col-span-2 grid grid-cols-1 md:grid-cols-3 gap-8">
                       <div className="md:col-span-2 space-y-2">
-                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Logradouro *</label>
+                        <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Logradouro *</label>
                         <input required value={affiliateForm.address?.street} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                       </div>
                       <div className="space-y-2">
-                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nº *</label>
+                        <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Nº *</label>
                         <input required value={affiliateForm.address?.number} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, number: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                       </div>
                     </div>
                     <div className="col-span-2 space-y-2">
-                      <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Complemento</label>
+                      <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Complemento</label>
                       <input value={affiliateForm.address?.complement} onChange={e => setAffiliateForm({ ...affiliateForm, address: { ...affiliateForm.address!, complement: e.target.value } })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none" />
                     </div>
                   </div>
@@ -1413,7 +1412,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Chave PIX Principal *</label>
+                    <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Chave PIX Principal *</label>
                     <input required value={affiliateForm.bankAccount?.pixKey} onChange={e => setAffiliateForm({ ...affiliateForm, bankAccount: { ...affiliateForm.bankAccount!, pixKey: e.target.value } })} className="w-full bg-white border-2 border-[#002b5c]/10 px-6 py-4 rounded-2xl font-black text-[#002b5c] outline-none" />
                   </div>
                 </div>
@@ -1421,15 +1420,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             </form>
 
             <div className="p-8 border-t border-slate-100 bg-slate-50/50 flex gap-4 justify-between items-center">
-              <button type="button" onClick={() => setShowAddAffiliateModal(false)} className="px-6 py-3 text-slate-400 font-black uppercase text-[10px] tracking-widest hover:text-slate-600 transition-colors">CANCELAR</button>
+              <button type="button" onClick={() => setShowAddAffiliateModal(false)} className="px-6 py-3 text-slate-400 font-black text-[10px] tracking-widest hover:text-slate-600 transition-colors">CANCELAR</button>
               <div className="flex gap-4">
                 {affiliateFormTab !== 'ident' && (
-                  <button type="button" onClick={() => setAffiliateFormTab(affiliateFormTab === 'bank' ? 'address' : 'ident')} className="px-10 py-4 bg-white border border-slate-200 rounded-2xl font-black uppercase text-[10px] hover:bg-slate-50 transition-all">VOLTAR</button>
+                  <button type="button" onClick={() => setAffiliateFormTab(affiliateFormTab === 'bank' ? 'address' : 'ident')} className="px-10 py-4 bg-white border border-slate-200 rounded-2xl font-black text-[10px] hover:bg-slate-50 transition-all">VOLTAR</button>
                 )}
                 {affiliateFormTab !== 'bank' ? (
-                  <button type="button" onClick={() => setAffiliateFormTab(affiliateFormTab === 'ident' ? 'address' : 'bank')} className="px-10 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-[10px] flex items-center gap-3 hover:brightness-110 transition-all">PRÓXIMO <ArrowRight size={14} /></button>
+                  <button type="button" onClick={() => setAffiliateFormTab(affiliateFormTab === 'ident' ? 'address' : 'bank')} className="px-10 py-4 bg-slate-900 text-white rounded-2xl font-black text-[10px] flex items-center gap-3 hover:brightness-110 transition-all">PRÓXIMO <ArrowRight size={14} /></button>
                 ) : (
-                  <button type="button" onClick={handleAddAffiliateSubmit} className="px-12 py-4 bg-[#002b5c] text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl hover:brightness-125 transition-all flex items-center gap-3"><Save size={16} /> ENVIAR SOLICITAÇÃO</button>
+                  <button type="button" onClick={handleAddAffiliateSubmit} className="px-12 py-4 bg-[#002b5c] text-white rounded-2xl font-black text-[10px] tracking-widest shadow-xl hover:brightness-125 transition-all flex items-center gap-3"><Save size={16} /> ENVIAR SOLICITAÇÃO</button>
                 )}
               </div>
             </div>
@@ -1440,12 +1439,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Cabeçalho */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
-          <h1 className="text-xl font-black text-slate-900 tracking-tight italic uppercase">Painel de Performance</h1>
+          <h1 className="text-xl font-black text-slate-900 tracking-tight italic">Painel de Performance</h1>
           <p className="text-slate-400 text-xs font-medium">Gestão de resultados Onbio.</p>
         </div>
         <div className="flex gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm overflow-x-auto lg:overflow-x-visible scrollbar-hide">
           {['overview', 'product-links', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
-            <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-400 hover:bg-slate-50'}`}>
+            <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black tracking-wider transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-400 hover:bg-slate-50'}`}>
               {tab === 'overview' && 'Início'}
               {tab === 'product-links' && 'Links de Produtos'}
               {tab === 'direct-sales' && 'Vendas Diretas'}
@@ -1468,8 +1467,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <Calendar size={16} />
             </div>
             <div>
-              <h4 className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Período de Referência</h4>
-              <p className="text-xs font-black text-[#002b5c] italic uppercase">{months[filterMonth]} {filterYear}</p>
+              <h4 className="text-[9px] font-black text-slate-400 tracking-widest leading-none mb-1">Período de Referência</h4>
+              <p className="text-xs font-black text-[#002b5c] italic">{months[filterMonth]} {filterYear}</p>
             </div>
           </div>
 
@@ -1505,43 +1504,43 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       {activeSubTab === 'overview' && (
         <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-              <TrendingUp className="text-blue-600 mb-2" size={18} />
-              <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest">Seu Volume Direto ({months[filterMonth].slice(0, 3)})</p>
-              <h3 className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.totalSalesVolume)}</h3>
+            <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm">
+              <TrendingUp className="text-blue-600 mb-0.5" size={14} />
+              <p className="text-slate-400 text-[8px] font-black tracking-widest">Seu Volume Direto ({months[filterMonth].slice(0, 3)})</p>
+              <h3 className="text-base font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.totalSalesVolume)}</h3>
             </div>
-            <div className="bg-[#002b5c] p-4 rounded-2xl text-white shadow-xl relative group overflow-hidden">
-              <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-white/5 rounded-full blur-2xl"></div>
-              <Wallet className="text-emerald-400 mb-2 relative z-10" size={18} />
-              <p className="text-white/60 text-[9px] font-black uppercase tracking-widest relative z-10">Disponível para Saque</p>
-              <h3 className="text-xl font-black tracking-tighter italic relative z-10">R$ {formatCurrency(stats.availableBalance)}</h3>
-              <button onClick={() => setShowWithdrawalModal(true)} className="absolute top-4 right-4 bg-emerald-500 text-white p-1.5 rounded-xl hover:scale-110 transition-transform shadow-lg z-20"><Plus size={14} strokeWidth={4} /></button>
+            <div className="bg-[#002b5c] p-2.5 rounded-xl text-white shadow-md relative group overflow-hidden">
+              <div className="absolute -right-4 -bottom-4 w-20 h-20 bg-white/5 rounded-full blur-2xl"></div>
+              <Wallet className="text-emerald-400 mb-0.5 relative z-10" size={14} />
+              <p className="text-white/60 text-[8px] font-black tracking-widest relative z-10">Disponível para Saque</p>
+              <h3 className="text-base font-black tracking-tighter italic relative z-10">R$ {formatCurrency(stats.availableBalance)}</h3>
+              <button onClick={() => setShowWithdrawalModal(true)} className="absolute top-2.5 right-2.5 bg-emerald-500 text-white p-1 rounded-lg hover:scale-105 transition-transform shadow z-20"><Plus size={11} strokeWidth={4} /></button>
             </div>
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-              <Clock className="text-orange-600 mb-2" size={18} />
-              <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest">Comissões Pendentes</p>
-              <h3 className="text-xl font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.pending)}</h3>
+            <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm">
+              <Clock className="text-orange-600 mb-0.5" size={14} />
+              <p className="text-slate-400 text-[8px] font-black tracking-widest">Comissões Pendentes</p>
+              <h3 className="text-base font-black text-slate-900 tracking-tighter italic">R$ {formatCurrency(stats.pending)}</h3>
             </div>
 
             {/* Link de Indicação / Vendas */}
-            <div className="bg-gradient-to-br from-indigo-600 to-blue-700 p-4 rounded-2xl text-white shadow-xl flex flex-col justify-between group overflow-hidden relative">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-700"></div>
-              <div className="relative z-10 space-y-2 flex-1 flex flex-col justify-between">
+            <div className="bg-gradient-to-br from-indigo-600 to-blue-700 p-2.5 rounded-xl text-white shadow-md flex flex-col justify-between group overflow-hidden relative">
+              <div className="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full blur-2xl -mr-12 -mt-12 group-hover:scale-125 transition-transform duration-700"></div>
+              <div className="relative z-10 space-y-1.5 flex-1 flex flex-col justify-between">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Link2 size={16} className="text-indigo-200" />
-                    <p className="text-indigo-100 text-[9px] font-black uppercase tracking-widest">Link de Vendas</p>
+                  <div className="flex items-center gap-1">
+                    <Link2 size={12} className="text-indigo-200" />
+                    <p className="text-indigo-100 text-[8px] font-black tracking-widest">Link de Vendas</p>
                   </div>
                   <button
                     onClick={handleCopyLink}
                     disabled={!user.affiliateCode}
-                    className="text-[9px] font-black text-[#002b5c] hover:brightness-110 transition-all uppercase tracking-widest flex items-center gap-1 bg-white px-2.5 py-1.5 rounded-xl border border-white/5 shadow-md"
+                    className="text-[8px] font-black text-[#002b5c] hover:brightness-110 transition-all tracking-widest flex items-center gap-0.5 bg-white px-2 py-1 rounded-lg border border-white/5 shadow"
                   >
-                    <Copy size={10} /> Copiar
+                    <Copy size={8} /> Copiar
                   </button>
                 </div>
-                <div className="bg-white/10 p-2 rounded-xl border border-white/10">
-                  <p className="text-[9px] font-mono truncate">{referralLink}</p>
+                <div className="bg-white/10 p-1.5 rounded-lg border border-white/10">
+                  <p className="text-[8px] font-mono truncate">{referralLink}</p>
                 </div>
               </div>
             </div>
@@ -1552,7 +1551,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">Performance Mensal</h4>
+                  <h4 className="text-sm font-black text-slate-900 tracking-widest">Performance Mensal</h4>
                   <p className="text-[10px] font-medium text-slate-500">Volume de vendas dos últimos 6 meses</p>
                 </div>
                 <div className="flex items-center gap-2 text-emerald-500 bg-emerald-50 px-3 py-1.5 rounded-full">
@@ -1627,12 +1626,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 animate-in slide-in-from-bottom-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-sm font-black text-slate-900 uppercase tracking-widest">Top 10 Afiliados (Vendas)</h4>
+                  <h4 className="text-sm font-black text-slate-900 tracking-widest">Top 10 Afiliados (Vendas)</h4>
                   <p className="text-[10px] font-medium text-slate-500">Ranking por volume de vendas em {months[filterMonth]} {filterYear}</p>
                 </div>
                 <div className="flex items-center gap-2 text-amber-500 bg-amber-50 px-3 py-1.5 rounded-full">
                   <Trophy size={14} />
-                  <span className="text-[10px] font-black uppercase tracking-widest">Ranking Oficial</span>
+                  <span className="text-[10px] font-black tracking-widest">Ranking Oficial</span>
                 </div>
               </div>
               <div className="h-[200px] w-full">
@@ -1704,8 +1703,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm animate-in slide-in-from-bottom-4">
           <div className="p-4 border-b border-slate-50 flex flex-col lg:flex-row gap-3 justify-between items-start lg:items-center bg-slate-50/30">
             <div className="space-y-1">
-              <h3 className="text-xl font-black text-slate-900 italic uppercase">Minhas Vendas Diretas</h3>
-              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Vendas realizadas através do seu link exclusivo</p>
+              <h3 className="text-xl font-black text-slate-900 italic">Minhas Vendas Diretas</h3>
+              <p className="text-[10px] text-slate-400 font-bold tracking-widest">Vendas realizadas através do seu link exclusivo</p>
             </div>
 
             <div className="flex flex-wrap items-center gap-4 w-full lg:w-auto">
@@ -1723,7 +1722,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <select
                   value={salesStatusFilter}
                   onChange={e => setSalesStatusFilter(e.target.value as any)}
-                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest outline-none focus:border-[#002b5c]"
+                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black tracking-widest outline-none focus:border-[#002b5c]"
                 >
                   <option value="ALL">TODOS OS STATUS</option>
                   <option value="PENDING">EM ANÁLISE</option>
@@ -1793,7 +1792,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
+                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
                           isAvailable ? 'bg-emerald-50 text-emerald-700' :
                             'bg-orange-50 text-orange-700'
                           }`}>
@@ -1813,21 +1812,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Controle de Paginação */}
           {directSalesHistory.length > 10 && (
             <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
-              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+              <span className="text-[9px] font-black text-slate-400 tracking-widest">
                 Página {directSalesPage} de {Math.ceil(directSalesHistory.length / 10)} ({directSalesHistory.length} registros)
               </span>
               <div className="flex gap-2">
                 <button
                   disabled={directSalesPage === 1}
                   onClick={() => setDirectSalesPage(prev => Math.max(1, prev - 1))}
-                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                 >
                   Anterior
                 </button>
                 <button
                   disabled={directSalesPage >= Math.ceil(directSalesHistory.length / 10)}
                   onClick={() => setDirectSalesPage(prev => Math.min(Math.ceil(directSalesHistory.length / 10), prev + 1))}
-                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                 >
                   Próximo
                 </button>
@@ -1858,7 +1857,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <select
                   value={salesStatusFilter}
                   onChange={e => setSalesStatusFilter(e.target.value as any)}
-                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest outline-none focus:border-[#002b5c]"
+                  className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-black tracking-widest outline-none focus:border-[#002b5c]"
                 >
                   <option value="ALL">TODOS OS STATUS</option>
                   <option value="PENDING">EM ANÁLISE</option>
@@ -1925,11 +1924,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             <p className="text-[9px] font-mono text-slate-400">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
                             {item.commission.type === 'INDIRECT' ? (
                               <div className="flex items-center gap-2">
-                                <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black uppercase tracking-wider border border-indigo-100 shrink-0">Equipe</span>
+                                <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md text-[9px] font-black tracking-wider border border-indigo-100 shrink-0">Equipe</span>
                                 <span className="text-[10px] font-bold text-slate-500 italic max-w-[100px] truncate" title={item.affiliate?.name}>{item.affiliate?.name}</span>
                               </div>
                             ) : (
-                              <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold uppercase tracking-wider border border-slate-100">Própria</span>
+                              <span className="px-2 py-0.5 bg-slate-50 text-slate-500 rounded-md text-[9px] font-bold tracking-wider border border-slate-100">Própria</span>
                             )}
                           </div>
                         </td>
@@ -1942,7 +1941,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
+                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
                             isAvailable ? 'bg-emerald-50 text-emerald-700' :
                               'bg-orange-50 text-orange-700'
                             }`}>
@@ -1963,21 +1962,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Controle de Paginação */}
           {mySalesHistory.length > 10 && (
             <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
-              <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+              <span className="text-[9px] font-black text-slate-400 tracking-widest">
                 Página {salesPage} de {Math.ceil(mySalesHistory.length / 10)} ({mySalesHistory.length} registros)
               </span>
               <div className="flex gap-2">
                 <button
                   disabled={salesPage === 1}
                   onClick={() => setSalesPage(prev => Math.max(1, prev - 1))}
-                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                 >
                   Anterior
                 </button>
                 <button
                   disabled={salesPage >= Math.ceil(mySalesHistory.length / 10)}
                   onClick={() => setSalesPage(prev => Math.min(Math.ceil(mySalesHistory.length / 10), prev + 1))}
-                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                  className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                 >
                   Próximo
                 </button>
@@ -1997,7 +1996,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex justify-between items-center">
                 <div className="flex items-center gap-2">
                   <Target className="text-[#002b5c]" size={15} />
-                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Meta Equipe ({months[filterMonth].slice(0, 3)})</p>
+                  <p className="text-[9px] font-black text-slate-400 tracking-widest">Meta Equipe ({months[filterMonth].slice(0, 3)})</p>
                 </div>
                 {isEditingGoal ? (
                   <div className="flex items-center gap-2">
@@ -2011,7 +2010,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     <button onClick={() => setIsEditingGoal(false)} className="p-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-600 hover:text-white transition-all"><X size={14} /></button>
                   </div>
                 ) : (
-                  <button onClick={() => { setTempGoal(user.teamGoal?.toString() || '0'); setIsEditingGoal(true); }} className="text-blue-600 hover:underline text-[9px] font-black uppercase tracking-widest flex items-center gap-1"><Edit size={10} /> Definir Meta</button>
+                  <button onClick={() => { setTempGoal(user.teamGoal?.toString() || '0'); setIsEditingGoal(true); }} className="text-blue-600 hover:underline text-[9px] font-black tracking-widest flex items-center gap-1"><Edit size={10} /> Definir Meta</button>
                 )}
               </div>
 
@@ -2048,7 +2047,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   {stat.icon}
                 </div>
                 <div className="flex flex-col text-left overflow-hidden">
-                  <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest leading-none truncate">{stat.label}</p>
+                  <p className="text-[9px] font-black text-slate-400 tracking-widest leading-none truncate">{stat.label}</p>
                   <p className="text-xl font-black text-slate-900 tracking-tighter italic leading-none mt-1">{stat.count}</p>
                 </div>
                 {teamRoleFilter === stat.role && (
@@ -2082,7 +2081,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   </select>
                   <button
                     onClick={() => setShowAddAffiliateModal(true)}
-                    className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
+                    className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[9px] font-black tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
                   >
                     <UserPlus size={14} /> <span className="hidden md:inline">Adicionar Novo Afiliado</span>
                   </button>
@@ -2103,7 +2102,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 {(() => {
                   const filteredTeam = team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter);
                   if (filteredTeam.length === 0) {
-                    return <tr><td colSpan={6} className="py-10 text-center text-slate-300 font-black uppercase text-[10px] tracking-widest">Nenhum membro encontrado.</td></tr>;
+                    return <tr><td colSpan={6} className="py-10 text-center text-slate-300 font-black text-[10px] tracking-widest">Nenhum membro encontrado.</td></tr>;
                   }
 
                   const startIndex = (networkPage - 1) * 10;
@@ -2134,7 +2133,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                         </td>
                         <td className="px-4 py-2.5">
-                          <div className="bg-slate-100 px-2 py-0.5 rounded-lg w-fit text-[9px] font-mono font-black text-slate-600 uppercase tracking-widest">#{member.affiliateCode}</div>
+                          <div className="bg-slate-100 px-2 py-0.5 rounded-lg w-fit text-[9px] font-mono font-black text-slate-600 tracking-widest">#{member.affiliateCode}</div>
                         </td>
                         <td className="px-4 py-2.5">
                           <div className="flex flex-col">
@@ -2172,7 +2171,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </tbody>
               <tfoot className="bg-slate-50/50 border-t border-slate-200">
                 <tr>
-                  <td colSpan={4} className="px-4 py-2.5 text-right text-[10px] font-black text-slate-500 uppercase tracking-widest">Totais (Filtrados):</td>
+                  <td colSpan={4} className="px-4 py-2.5 text-right text-[10px] font-black text-slate-500 tracking-widest">Totais (Filtrados):</td>
                   <td className="px-4 py-2.5 text-right">
                     <p className="text-xs font-black text-slate-900 tracking-tight italic">
                       R$ {formatCurrency(team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).reduce((acc, m) => acc + getMemberVolume(m.id), 0))}
@@ -2194,21 +2193,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               const totalPages = Math.ceil(filteredTeam.length / 10);
               return (
                 <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
-                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                  <span className="text-[9px] font-black text-slate-400 tracking-widest">
                     Página {networkPage} de {totalPages} ({filteredTeam.length} membros)
                   </span>
                   <div className="flex gap-2">
                     <button
                       disabled={networkPage === 1}
                       onClick={() => setNetworkPage(prev => Math.max(1, prev - 1))}
-                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                     >
                       Anterior
                     </button>
                     <button
                       disabled={networkPage >= totalPages}
                       onClick={() => setNetworkPage(prev => Math.min(totalPages, prev + 1))}
-                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                     >
                       Próximo
                     </button>
@@ -2220,24 +2219,20 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Meus Saques */}
       {activeSubTab === 'withdrawals' && (
         <div className="space-y-4 animate-in slide-in-from-bottom-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-emerald-100 transition-all">
-              <p className="text-[9px] font-black text-slate-400 uppercase mb-1 tracking-widest">Total Recebido (Pago)</p>
-              <h4 className="text-xl font-black text-emerald-600 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawn)}</h4>
-              <div className="mt-1 opacity-0 group-hover:opacity-100 transition-opacity"><CheckCircle size={14} className="mx-auto text-emerald-100" /></div>
+            <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-sm text-center group hover:border-emerald-100 transition-all">
+              <p className="text-[8px] font-black text-slate-400 mb-0.5 tracking-widest">Total Recebido (Pago)</p>
+              <h4 className="text-base font-black text-emerald-600 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawn)}</h4>
             </div>
-            <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-orange-100 transition-all">
-              <p className="text-[9px] font-black text-slate-400 uppercase mb-1 tracking-widest">Em Processamento</p>
-              <h4 className="text-xl font-black text-orange-500 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawalPending)}</h4>
-              <div className="mt-1 opacity-0 group-hover:opacity-100 transition-opacity"><Clock size={14} className="mx-auto text-orange-100" /></div>
+            <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-sm text-center group hover:border-orange-100 transition-all">
+              <p className="text-[8px] font-black text-slate-400 mb-0.5 tracking-widest">Em Processamento</p>
+              <h4 className="text-base font-black text-orange-500 italic tracking-tighter">R$ {formatCurrency(stats.totalWithdrawalPending)}</h4>
             </div>
-            <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm text-center group hover:border-blue-100 transition-all">
-              <p className="text-[9px] font-black text-slate-400 uppercase mb-1 tracking-widest">Saldo para Retirada</p>
-              <h4 className="text-xl font-black text-[#002b5c] italic tracking-tighter">R$ {formatCurrency(stats.availableBalance)}</h4>
-              <div className="mt-1 opacity-0 group-hover:opacity-100 transition-opacity"><Wallet size={14} className="mx-auto text-blue-100" /></div>
+            <div className="bg-white p-2.5 rounded-xl border border-slate-100 shadow-sm text-center group hover:border-blue-100 transition-all">
+              <p className="text-[8px] font-black text-slate-400 mb-0.5 tracking-widest">Saldo para Retirada</p>
+              <h4 className="text-base font-black text-[#002b5c] italic tracking-tighter">R$ {formatCurrency(stats.availableBalance)}</h4>
             </div>
           </div>
 
@@ -2269,7 +2264,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
                   if (userWithdrawals.length === 0) {
-                    return <tr><td colSpan={5} className="py-20 text-center text-slate-400 font-bold italic uppercase opacity-50">Nenhuma solicitação de saque realizada.</td></tr>;
+                    return <tr><td colSpan={5} className="py-20 text-center text-slate-400 font-bold italic opacity-50">Nenhuma solicitação de saque realizada.</td></tr>;
                   }
 
                   const startIndex = (withdrawalsPage - 1) * 10;
@@ -2277,7 +2272,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
                   return paginatedWithdrawals.map(w => (
                     <tr key={w.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-4 py-3 font-mono text-[10px] font-black text-slate-400 uppercase flex items-center gap-2">
+                      <td className="px-4 py-3 font-mono text-[10px] font-black text-slate-400 flex items-center gap-2">
                         #{w.id.slice(-8)}
                         {w.declarationCommissions && w.declarationTaxes && w.declarationNoEmployment && (
                           <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5" title="Declarações Legais Aceitas">
@@ -2303,7 +2298,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       <td className="px-4 py-3 font-black text-[#002b5c] italic">R$ {formatCurrency(w.amount)}</td>
                       <td className="px-4 py-3 text-xs font-bold text-slate-700 truncate max-w-[180px]">
                         {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? (
-                          <span className="text-emerald-600 flex items-center gap-1.5 font-black uppercase tracking-tight text-[10px]">
+                          <span className="text-emerald-600 flex items-center gap-1.5 font-black tracking-tight text-[10px]">
                             <Wallet size={12} /> Saldo Usado na Loja
                           </span>
                         ) : (
@@ -2311,7 +2306,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${
                           w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-700' :
                           w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
                           w.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
@@ -2335,21 +2330,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               const totalPages = Math.ceil(totalWithdrawals / 10);
               return (
                 <div className="px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between gap-4">
-                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                  <span className="text-[9px] font-black text-slate-400 tracking-widest">
                     Página {withdrawalsPage} de {totalPages} ({totalWithdrawals} saques)
                   </span>
                   <div className="flex gap-2">
                     <button
                       disabled={withdrawalsPage === 1}
                       onClick={() => setWithdrawalsPage(prev => Math.max(1, prev - 1))}
-                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                     >
                       Anterior
                     </button>
                     <button
                       disabled={withdrawalsPage >= totalPages}
                       onClick={() => setWithdrawalsPage(prev => Math.min(totalPages, prev + 1))}
-                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
+                      className="px-3 py-1.5 bg-white border border-slate-200 text-[#002b5c] text-[9px] font-black tracking-widest rounded-xl disabled:opacity-50 active:scale-95 transition-all shadow-sm"
                     >
                       Próximo
                     </button>
@@ -2367,8 +2362,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           {myPurchases.length === 0 ? (
             <div className="bg-white py-20 rounded-[2.5rem] border border-slate-200 text-center space-y-4 shadow-sm">
               <ShoppingBag size={48} className="mx-auto text-slate-200" strokeWidth={1.5} />
-              <p className="text-sm font-black text-slate-400 uppercase tracking-[0.2em]">Nenhum pedido pessoal encontrado</p>
-              <button onClick={onGoToStore} className="bg-[#002b5c] text-white px-10 py-4 rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl hover:brightness-110 transition-all">Começar a Comprar</button>
+              <p className="text-sm font-black text-slate-400 tracking-[0.2em]">Nenhum pedido pessoal encontrado</p>
+              <button onClick={onGoToStore} className="bg-[#002b5c] text-white px-10 py-4 rounded-2xl font-black text-[10px] tracking-widest shadow-xl hover:brightness-110 transition-all">Começar a Comprar</button>
             </div>
           ) : (
             myPurchases.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((order) => {
@@ -2382,15 +2377,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           <Package size={24} />
                         </div>
                         <div className="space-y-1">
-                          <h3 className="text-xl font-black text-slate-900 tracking-tighter italic uppercase leading-none">PEDIDO #{order.id.slice(-6).toUpperCase()}</h3>
-                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{new Date(order.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
+                          <h3 className="text-xl font-black text-slate-900 tracking-tighter italic leading-none">PEDIDO #{order.id.slice(-6).toUpperCase()}</h3>
+                          <p className="text-[10px] font-bold text-slate-400 tracking-widest">{new Date(order.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-4">
                         <div className={`flex items-center gap-2 px-5 py-2 rounded-full border border-slate-100 ${statusInfo.color.replace('text-', 'bg-').replace('600', '50/30')}`}>
                           {statusInfo.icon}
-                          <span className={`text-[10px] font-black uppercase tracking-widest ${statusInfo.color}`}>{statusInfo.label}</span>
+                          <span className={`text-[10px] font-black tracking-widest ${statusInfo.color}`}>{statusInfo.label}</span>
                         </div>
                         <div className="text-right">
                           <p className="text-[9px] font-black text-slate-300 uppercase leading-none mb-1">Total</p>
@@ -2408,8 +2403,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               <div key={idx} className="flex items-center gap-4 bg-slate-50/50 pr-6 rounded-2xl border border-slate-100/50 hover:bg-white hover:shadow-sm transition-all group/item">
                                 <img src={p?.images[0]} className="w-12 h-12 bg-white rounded-xl object-contain p-2 border border-slate-100 group-hover/item:scale-105 transition-transform" />
                                 <div className="min-w-0">
-                                  <p className="text-[11px] font-black text-slate-800 truncate mb-0.5">{p?.name}</p>
-                                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-tight">{item.quantity}x {item.selectedSize || 'PADRÃO'}</p>
+                                  <p className="text-[11px] font-black text-slate-800 mb-0.5">{p?.name}</p>
+                                  <p className="text-[9px] font-bold text-slate-400 tracking-tight">{item.quantity}x {item.selectedSize || 'PADRÃO'}</p>
                                 </div>
                               </div>
                             );
@@ -2442,7 +2437,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                     <div className={`w-3.5 h-3.5 rounded-full mt-1 shrink-0 border-2 border-white relative z-10 ${idx === 0 ? 'bg-blue-500 shadow-md shadow-blue-100 ring-4 ring-blue-50' : 'bg-slate-300'}`} />
                                     <div className="min-w-0 bg-white p-4 rounded-2xl border border-slate-100 w-full hover:border-blue-100 hover:shadow-sm transition-all">
                                       <div className="flex items-center justify-between mb-1.5 gap-2">
-                                        <p className={`text-[11px] font-black uppercase tracking-widest leading-none ${idx === 0 ? 'text-blue-600' : 'text-slate-500'}`}>{event.status}</p>
+                                        <p className={`text-[11px] font-black tracking-widest leading-none ${idx === 0 ? 'text-blue-600' : 'text-slate-500'}`}>{event.status}</p>
                                         <span className="text-[9px] font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-md shrink-0">{event.date}</span>
                                       </div>
                                       <p className="text-[11px] text-slate-500 font-medium leading-relaxed">{event.description}</p>
@@ -2454,7 +2449,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             ) : (
                               <div className="flex items-center gap-4 py-2 opacity-50">
                                 <div className="w-3 h-3 rounded-full bg-slate-300" />
-                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest italic">Aguardando registro no transportador...</p>
+                                <p className="text-[10px] font-black text-slate-400 tracking-widest italic">Aguardando registro no transportador...</p>
                               </div>
                             )}
                           </div>
@@ -2463,10 +2458,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
                       <div className="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-50 pt-8 lg:pt-0 lg:pl-10 space-y-8">
                         <div className="space-y-2">
-                          <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest flex items-center gap-2 mb-2"><MapPin size={12} /> ENDEREÇO DE ENTREGA</p>
+                          <p className="text-[10px] font-black text-slate-300 tracking-widest flex items-center gap-2 mb-2"><MapPin size={12} /> ENDEREÇO DE ENTREGA</p>
                           {order.shippingAddress ? (
                             <div className="text-[12px] font-bold text-slate-600 leading-normal bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
-                              <p className="truncate uppercase italic">{order.shippingAddress.street}, {order.shippingAddress.number}</p>
+                              <p className="truncate italic">{order.shippingAddress.street}, {order.shippingAddress.number}</p>
                               <p className="text-slate-400">{order.shippingAddress.zipCode} • {order.shippingAddress.city}/{order.shippingAddress.state}</p>
                             </div>
                           ) : (
@@ -2475,7 +2470,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
 
                         <div className="bg-slate-50 p-6 rounded-3xl space-y-4">
-                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
+                           <div className="flex justify-between items-center text-[10px] font-black tracking-widest">
                             <span className="text-slate-400">PAGAMENTO</span>
                             <span className="text-[#002b5c]">
                               {(() => {
@@ -2503,7 +2498,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               <span className="text-[10px] tracking-tighter">- R$ {formatCurrency(order.payment_data.commissionBalanceUsed)}</span>
                             </div>
                           )}
-                          <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest border-t border-slate-200 pt-4">
+                          <div className="flex justify-between items-center text-[10px] font-black tracking-widest border-t border-slate-200 pt-4">
                             <span className="text-slate-400">FRETE</span>
                             <span className="text-[#002b5c]">R$ {formatCurrency(order.shippingCost || 0)}</span>
                           </div>
@@ -2520,11 +2515,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                     setSuccessMessage("Código copiado!");
                                     setTimeout(() => setSuccessMessage(null), 3000);
                                   }}
-                                  className="flex items-center gap-2 text-[10px] font-black text-blue-600 uppercase tracking-widest hover:brightness-90 active:scale-95 transition-all"
+                                  className="flex items-center gap-2 text-[10px] font-black text-blue-600 tracking-widest hover:brightness-90 active:scale-95 transition-all"
                                 >
                                   <Copy size={16} /> COPIAR CÓDIGO PIX
                                 </button>
-                                <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest animate-pulse mt-2">
+                                <p className="text-[10px] font-black text-blue-400 tracking-widest animate-pulse mt-2">
                                   Este código expira em 60 minutos
                                 </p>
                               </div>
@@ -2558,7 +2553,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                     handlePayOrder(order, PaymentMethod.PIX);
                                   }
                                 }}
-                                className="w-full bg-[#009ee3] text-white py-5 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-3"
+                                className="w-full bg-[#009ee3] text-white py-5 rounded-2xl font-black text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-3"
                               >
                                 <CreditCard size={18} /> PAGAR AGORA
                               </button>
@@ -2579,7 +2574,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                   <div className="space-y-4 pt-4 border-t border-slate-100 animate-in fade-in slide-in-from-top-2">
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                       <div className="space-y-1">
-                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Número do Cartão</label>
+                                        <label className="text-[8px] font-black text-slate-400 ml-1">Número do Cartão</label>
                                         <input
                                           value={cardData.number}
                                           onChange={e => setCardData({ ...cardData, number: e.target.value })}
@@ -2588,7 +2583,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                         />
                                       </div>
                                       <div className="space-y-1">
-                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Nome no Cartão</label>
+                                        <label className="text-[8px] font-black text-slate-400 ml-1">Nome no Cartão</label>
                                         <input
                                           value={cardData.name}
                                           onChange={e => setCardData({ ...cardData, name: e.target.value })}
@@ -2596,7 +2591,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                         />
                                       </div>
                                       <div className="space-y-1">
-                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Validade (MM/AA)</label>
+                                        <label className="text-[8px] font-black text-slate-400 ml-1">Validade (MM/AA)</label>
                                         <input
                                           value={cardData.expiry}
                                           onChange={e => setCardData({ ...cardData, expiry: e.target.value })}
@@ -2605,7 +2600,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                         />
                                       </div>
                                       <div className="space-y-1">
-                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">CVV</label>
+                                        <label className="text-[8px] font-black text-slate-400 ml-1">CVV</label>
                                         <input
                                           value={cardData.cvv}
                                           onChange={e => setCardData({ ...cardData, cvv: e.target.value })}
@@ -2616,7 +2611,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
                                     {installmentOptions.length > 0 && (
                                       <div className="space-y-1">
-                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Parcelas</label>
+                                        <label className="text-[8px] font-black text-slate-400 ml-1">Parcelas</label>
                                         <select
                                           value={installments}
                                           onChange={(e) => setInstallments(Number(e.target.value))}
@@ -2634,7 +2629,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                     {isFetchingInstallments && (
                                       <div className="flex items-center gap-2 py-1">
                                         <div className="w-3 h-3 border-2 border-[#002b5c] border-t-transparent rounded-full animate-spin"></div>
-                                        <span className="text-[8px] font-black uppercase text-slate-400">Buscando parcelas...</span>
+                                        <span className="text-[8px] font-black text-slate-400">Buscando parcelas...</span>
                                       </div>
                                     )}
 
@@ -2645,11 +2640,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                         checked={shouldSaveCard}
                                         onChange={e => setShouldSaveCard(e.target.checked)}
                                       />
-                                      <label htmlFor="saveCardAdmin" className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Salvar para próximas compras</label>
+                                      <label htmlFor="saveCardAdmin" className="text-[9px] font-black text-slate-400 tracking-widest">Salvar para próximas compras</label>
                                     </div>
                                   </div>
                                 )}
-                                <button onClick={() => handlePayOrder(order, tempPaymentMethod || undefined)} disabled={isPaying === order.id} className="w-full bg-[#002b5c] text-white py-5 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-125 transition-all flex items-center justify-center gap-3">
+                                <button onClick={() => handlePayOrder(order, tempPaymentMethod || undefined)} disabled={isPaying === order.id} className="w-full bg-[#002b5c] text-white py-5 rounded-2xl font-black text-[10px] tracking-[0.2em] shadow-xl hover:brightness-125 transition-all flex items-center justify-center gap-3">
                                   {isPaying === order.id ? <Clock className="animate-spin" size={18} /> : (tempPaymentMethod === PaymentMethod.PIX ? 'GERAR CÓDIGO PIX' : 'FINALIZAR PAGAMENTO')}
                                 </button>
                                 <button onClick={() => setShowPaymentSelector(null)} className="w-full py-2 text-[9px] font-black text-slate-300 uppercase tracking-[0.3em] hover:text-slate-500">CANCELAR</button>
@@ -2659,7 +2654,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         )}
 
                         {order.status === OrderStatus.APPROVED && (
-                          <button onClick={() => { setReviewOrder(order); setSelectedProductId(order.items[0]?.productId || ''); }} className="w-full py-5 bg-amber-50 text-amber-600 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] border border-amber-100 hover:bg-amber-600 hover:text-white transition-all flex items-center justify-center gap-3 shadow-lg shadow-amber-900/5">
+                          <button onClick={() => { setReviewOrder(order); setSelectedProductId(order.items[0]?.productId || ''); }} className="w-full py-5 bg-amber-50 text-amber-600 rounded-2xl font-black text-[10px] tracking-[0.2em] border border-amber-100 hover:bg-amber-600 hover:text-white transition-all flex items-center justify-center gap-3 shadow-lg shadow-amber-900/5">
                             <Star size={18} /> AVALIAR COMPRA
                           </button>
                         )}
@@ -2678,8 +2673,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-in slide-in-from-bottom-4 duration-500">
           <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm text-center h-fit">
             <div className="w-24 h-24 bg-blue-50 text-[#002b5c] rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-inner"><UserIcon size={48} /></div>
-            <h3 className="text-2xl font-black text-slate-900 tracking-tight italic uppercase">{user.name}</h3>
-            <p className="text-[10px] font-black uppercase tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">
+            <h3 className="text-2xl font-black text-slate-900 tracking-tight italic">{user.name}</h3>
+            <p className="text-[10px] font-black tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">
               {user.role === UserRole.ADMIN ? 'Administrador' :
                 user.role === UserRole.MANAGER ? 'Gestora' :
                 user.role === UserRole.SUPERVISORA ? 'Supervisora' :
@@ -2693,44 +2688,44 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex items-center gap-4">
                 <Mail size={18} className="text-slate-300" />
                 <div>
-                  <p className="text-[9px] font-black text-slate-400 uppercase">E-mail de Acesso</p>
+                  <p className="text-[9px] font-black text-slate-400">E-mail de Acesso</p>
                   <p className="text-sm font-bold text-slate-700">{user.email}</p>
                 </div>
               </div>
               <div className="flex items-center gap-4">
                 <Calendar size={18} className="text-slate-300" />
                 <div>
-                  <p className="text-[9px] font-black text-slate-400 uppercase">Membro desde</p>
+                  <p className="text-[9px] font-black text-slate-400">Membro desde</p>
                   <p className="text-sm font-bold text-slate-700">{new Date(user.joinedAt).toLocaleDateString('pt-BR')}</p>
                 </div>
               </div>
               <div className="flex items-center gap-4">
                 <Fingerprint size={18} className="text-slate-300" />
                 <div>
-                  <p className="text-[9px] font-black text-slate-400 uppercase">Seu Código de Afiliado</p>
+                  <p className="text-[9px] font-black text-slate-400">Seu Código de Afiliado</p>
                   <p className="text-sm font-black text-[#002b5c] tracking-widest">{user.affiliateCode}</p>
                 </div>
               </div>
             </div>
-            <button onClick={() => setIsEditing(!isEditing)} className="w-full mt-10 bg-[#002b5c] text-white py-4 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2">
+            <button onClick={() => setIsEditing(!isEditing)} className="w-full mt-10 bg-[#002b5c] text-white py-4 rounded-2xl font-black text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2">
               {isEditing ? <X size={16} /> : <Edit size={16} />} {isEditing ? 'Cancelar Edição' : 'Editar Dados'}
             </button>
           </div>
 
           <div className="lg:col-span-2 space-y-8">
             <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-10">
-              <div className="flex items-center gap-3 border-b border-slate-50 pb-6 text-[#002b5c]"><MapPin size={22} /><h4 className="text-sm font-black uppercase tracking-widest">Localização e Endereço</h4></div>
+              <div className="flex items-center gap-3 border-b border-slate-50 pb-6 text-[#002b5c]"><MapPin size={22} /><h4 className="text-sm font-black tracking-widest">Localização e Endereço</h4></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">CEP</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-widest">CEP</label>
                   <p className="text-lg font-black text-slate-900 italic tracking-tight">{user.address?.zipCode}</p>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Cidade</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-widest">Cidade</label>
                   <p className="text-lg font-black text-slate-900 italic tracking-tight">{user.address?.city} - {user.address?.state}</p>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Rua / Logradouro</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-widest">Rua / Logradouro</label>
                   {isEditing ? (
                     <input value={editForm.address?.street} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 p-3 rounded-xl font-bold" />
                   ) : (
@@ -2738,7 +2733,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   )}
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Número</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-widest">Número</label>
                   {isEditing ? (
                     <input value={editForm.address?.number} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, number: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 p-3 rounded-xl font-bold" />
                   ) : (
@@ -2750,7 +2745,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="bg-[#050b1d] p-10 rounded-[2.5rem] text-white shadow-2xl space-y-10 border border-white/5 relative overflow-hidden">
               <Landmark className="absolute -right-10 -bottom-10 opacity-5" size={240} />
-              <div className="flex items-center gap-3 border-b border-white/10 pb-6 text-blue-400"><Banknote size={22} /><h4 className="text-sm font-black uppercase tracking-widest">Dados p/ Liquidação de Comissões</h4></div>
+              <div className="flex items-center gap-3 border-b border-white/10 pb-6 text-blue-400"><Banknote size={22} /><h4 className="text-sm font-black tracking-widest">Dados p/ Liquidação de Comissões</h4></div>
               <div className="space-y-1">
                 <label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">Chave PIX Ativa</label>
                 {isEditing ? (
@@ -2761,7 +2756,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               {isEditing && (
                 <div className="pt-6">
-                  <button onClick={handleSaveProfile} className="bg-emerald-500 text-white px-10 py-4 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2"><Save size={16} /> Salvar Alterações</button>
+                  <button onClick={handleSaveProfile} className="bg-emerald-500 text-white px-10 py-4 rounded-2xl font-black text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2"><Save size={16} /> Salvar Alterações</button>
                 </div>
               )}
             </div>
@@ -2775,17 +2770,17 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
               <div>
-                <h3 className="text-lg font-black text-slate-900 tracking-tight uppercase italic flex items-center gap-2">
+                <h3 className="text-lg font-black text-slate-900 tracking-tight italic flex items-center gap-2">
                   <Link2 className="text-[#002b5c]" size={18} /> Links de Convite Único
                 </h3>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
+                <p className="text-[10px] font-bold text-slate-400 tracking-widest mt-1">
                   Gere links seguros de uso único para pré-cadastro de parceiros.
                 </p>
               </div>
               <button
                 onClick={handleGenerateLink}
                 disabled={isGeneratingLink}
-                className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50 whitespace-nowrap w-full md:w-auto"
+                className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[10px] font-black tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-blue-900/10 hover:brightness-110 transition-all disabled:opacity-50 whitespace-nowrap w-full md:w-auto"
               >
                 {isGeneratingLink ? <Clock className="animate-spin" size={14} /> : <Plus size={14} />}
                 Gerar Novo Link Único
@@ -2796,14 +2791,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               {invitationLinks.length === 0 ? (
                 <div className="py-10 text-center border-2 border-dashed border-slate-100 rounded-2xl">
                   <Link2 size={32} className="mx-auto text-slate-200 mb-2" />
-                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Nenhum convite gerado</p>
+                  <p className="text-xs font-bold text-slate-400 tracking-widest">Nenhum convite gerado</p>
                   <p className="text-[9px] text-slate-400 mt-1">Clique no botão acima para criar o seu primeiro link de convite.</p>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-100 text-[9px] font-black uppercase tracking-widest text-slate-400">
+                      <tr className="border-b border-slate-100 text-[9px] font-black tracking-widest text-slate-400">
                         <th className="pb-2.5 pl-3">Status</th>
                         <th className="pb-2.5">Link Exclusivo</th>
                         <th className="pb-2.5">Data de Criação</th>
@@ -2816,7 +2811,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         return (
                           <tr key={link.id} className={`hover:bg-slate-50/50 transition-colors ${link.used ? 'opacity-70' : ''}`}>
                             <td className="py-2.5 pl-3">
-                              <div className={`inline-flex px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest items-center gap-1 ${link.used ? 'bg-slate-200 text-slate-500' : 'bg-emerald-100 text-emerald-700'}`}>
+                              <div className={`inline-flex px-2 py-0.5 rounded-full text-[8px] font-black tracking-widest items-center gap-1 ${link.used ? 'bg-slate-200 text-slate-500' : 'bg-emerald-100 text-emerald-700'}`}>
                                 {link.used ? <CheckCircle size={10} /> : <Zap size={10} />}
                                 {link.used ? 'Utilizado' : 'Disponível'}
                               </div>
@@ -2883,10 +2878,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
               <div>
-                <h3 className="text-lg font-black text-slate-900 tracking-tight uppercase italic flex items-center gap-2 mb-2">
+                <h3 className="text-lg font-black text-slate-900 tracking-tight italic flex items-center gap-2 mb-2">
                   <Link2 className="text-[#002b5c]" size={18} /> Links de Divulgação de Produtos
                 </h3>
-                <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">
+                <p className="text-xs text-slate-400 font-bold tracking-widest">
                   Copie links de produtos específicos com seu código de afiliado para divulgar e receber comissão.
                 </p>
               </div>
@@ -2902,7 +2897,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   <button
                     key={categoryId}
                     onClick={() => setSelectedLinkCategory(categoryId)}
-                    className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${
+                    className={`px-4 py-2 rounded-xl text-[10px] font-black tracking-wider transition-all whitespace-nowrap ${
                       selectedLinkCategory === categoryId
                         ? 'bg-[#002b5c] text-white shadow-md'
                         : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
@@ -2917,7 +2912,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               {/* Lista de Produtos */}
               <div className="divide-y divide-slate-100">
                 {filteredProducts.length === 0 ? (
-                  <div className="py-12 text-center text-slate-400 text-xs font-bold uppercase tracking-widest">
+                  <div className="py-12 text-center text-slate-400 text-xs font-bold tracking-widest">
                     Nenhum produto encontrado nesta categoria
                   </div>
                 ) : (
@@ -2936,8 +2931,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             </div>
                           )}
                           <div className="min-w-0">
-                            <h4 className="text-sm font-black text-slate-800 uppercase tracking-tight truncate">{product.name}</h4>
-                            <p className="text-[9px] text-slate-400 font-black uppercase tracking-widest mt-0.5">
+                            <h4 className="text-sm font-black text-slate-800 tracking-tight">{product.name}</h4>
+                            <p className="text-[9px] text-slate-400 font-black tracking-widest mt-0.5">
                               {categories.find(category => category.id === product.categoryId)?.name || 'Geral'}
                             </p>
                             {!hasSizes && (
@@ -2969,7 +2964,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                         setCopyFeedback(`${product.id}-${size}`);
                                         setTimeout(() => setCopyFeedback(null), 2000);
                                       }}
-                                      className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-wider flex items-center gap-1 transition-all ${
+                                      className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black tracking-wider flex items-center gap-1 transition-all ${
                                         isCopied 
                                           ? 'bg-emerald-100 text-emerald-800' 
                                           : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
@@ -2995,7 +2990,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                       setCopyFeedback(product.id);
                                       setTimeout(() => setCopyFeedback(null), 2000);
                                     }}
-                                    className={`w-full md:w-auto px-5 py-2.5 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${
+                                    className={`w-full md:w-auto px-5 py-2.5 rounded-xl text-[9px] font-black tracking-widest flex items-center justify-center gap-2 transition-all ${
                                       isCopied 
                                         ? 'bg-emerald-100 text-emerald-800' 
                                         : 'bg-[#002b5c] text-white hover:brightness-110 shadow-md'
@@ -3026,15 +3021,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="p-8 space-y-8">
               <div className="flex justify-between items-start">
                 <div className="space-y-1">
-                  <h3 className="text-2xl font-black text-slate-900 tracking-tighter uppercase italic leading-none">Avaliar Produto</h3>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Parceiro, sua opinião ajuda a Onbio!</p>
+                  <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">Avaliar Produto</h3>
+                  <p className="text-[10px] font-black text-slate-400 tracking-widest">Parceiro, sua opinião ajuda a Onbio!</p>
                 </div>
                 <button onClick={() => setReviewOrder(null)} className="p-2 hover:bg-slate-50 rounded-xl transition-colors"><X size={20} className="text-slate-400" /></button>
               </div>
 
               <form onSubmit={handleReviewSubmitInternal} className="space-y-8 text-left">
                 <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Produto da Compra</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Produto da Compra</label>
                   <select
                     value={selectedProductId}
                     onChange={e => setSelectedProductId(e.target.value)}
@@ -3048,7 +3043,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
 
                 <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Sua Nota</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Sua Nota</label>
                   <div className="flex gap-4 items-center bg-slate-50 p-6 rounded-2xl border border-slate-100">
                     {[1, 2, 3, 4, 5].map((s) => (
                       <button
@@ -3065,7 +3060,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
 
                 <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comentário Técnico/Pessoal</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-widest block ml-1">Comentário Técnico/Pessoal</label>
                   <textarea
                     required
                     value={reviewContent}

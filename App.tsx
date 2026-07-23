@@ -634,7 +634,8 @@ const App: React.FC = () => {
         applicableProducts: c.applicable_products || [],
         applicableCategories: c.applicable_categories || [],
         applicableSubcategories: c.applicable_subcategories || [],
-        maxUses: c.max_uses != null ? parseInt(c.max_uses) : undefined
+        maxUses: c.max_uses != null ? parseInt(c.max_uses) : undefined,
+        minOrderValue: c.min_order_value ? parseFloat(c.min_order_value) : 0
       })));
     });
 
@@ -4258,19 +4259,21 @@ const App: React.FC = () => {
                 <p className="mt-4 text-xs font-black uppercase text-slate-400 tracking-widest">Carregando Detalhes...</p>
               </div>
             }>
-              <ProductDetailView
-                product={selectedProduct}
-                categoryName={categories.find(c => c.id === selectedProduct.categoryId)?.name}
-                onAddToCart={handleAddToCart}
-                onBack={() => {
-                  setView('store');
-                  window.scrollTo(0, 0);
-                }}
-                currentUser={currentUser}
-                testimonials={testimonials}
-                onAddTestimonial={(t) => setTestimonials(prev => [...prev, t])}
-                initialSize={initialProductSize}
-              />
+              <div className="bg-white min-h-[80vh] py-6 rounded-3xl border border-slate-100 shadow-sm px-6">
+                <ProductDetailView
+                  product={selectedProduct}
+                  categoryName={categories.find(c => c.id === selectedProduct.categoryId)?.name}
+                  onAddToCart={handleAddToCart}
+                  onBack={() => {
+                    setView('store');
+                    window.scrollTo(0, 0);
+                  }}
+                  currentUser={currentUser}
+                  testimonials={testimonials}
+                  onAddTestimonial={(t) => setTestimonials(prev => [...prev, t])}
+                  initialSize={initialProductSize}
+                />
+              </div>
             </Suspense>
           )}
 

@@ -372,6 +372,18 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
             >
               <ChevronRight size={24} />
             </button>
+            {/* Dot indicators */}
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex gap-2">
+              {activeBanners.map((_, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => setCurrentBanner(idx)}
+                  className={`w-2 h-2 rounded-full transition-all duration-300 ${
+                    idx === currentBanner ? 'bg-white w-5' : 'bg-white/40 hover:bg-white/70'
+                  }`}
+                />
+              ))}
+            </div>
           </>
         )}
       </section>
@@ -449,7 +461,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       </section>
 
       {/* 4. LINHAS DE PRODUTOS */}
-      <section className="bg-slate-50 py-6 border-y border-slate-100 w-full">
+      <section className="bg-slate-50 pt-6 pb-2 border-y border-slate-100 w-full">
         <div className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 space-y-4 sm:space-y-6">
           <div className="text-center space-y-1">
             <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#2E1A47] tracking-tight leading-tight">
@@ -506,7 +518,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
           : [{ name: config.videoSection.headline || 'Assista agora', videoUrl: config.videoSection.youtubeUrl }];
 
         return (
-          <section className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 py-6 md:py-10">
+          <section className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 pt-2 pb-6 md:pt-4 md:pb-10">
             <div className="space-y-5 sm:space-y-8">
               <div className="text-center space-y-1.5">
                 <span className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[#8F47EB] block">{config.videoSection.title}</span>
@@ -583,7 +595,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       })()}
 
       {/* 6. ONDE USAR */}
-      <section id="onde-usar" className="bg-[#FAF9FC] py-10 border-y border-slate-100">
+      <section id="onde-usar" className="bg-[#FAF9FC] pt-10 pb-4 border-y border-slate-100">
         <div className="max-w-[92%] mx-auto px-6 space-y-10">
           <div className="text-center max-w-xl mx-auto space-y-1.5">
             <span className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[#8F47EB] block">{config.environments.title}</span>
@@ -615,7 +627,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       </section>
 
       {/* 7. POR QUE ESCOLHER ONBIO (BENEFÍCIOS) */}
-      <section className="max-w-[92%] mx-auto px-6 py-10">
+      <section className="max-w-[92%] mx-auto px-6 pt-4 pb-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Esquerda: Titulo e Chamada */}
           <div className="lg:col-span-5 space-y-4 text-left">

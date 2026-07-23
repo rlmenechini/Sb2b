@@ -459,7 +459,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
             <div className="w-12 h-12 bg-blue-50 text-[#002b5c] rounded-xl flex items-center justify-center mx-auto mb-4 shadow-inner">
               <ShieldAlert size={24} />
             </div>
-            <h2 className="text-xl font-black text-slate-900 tracking-tight mb-1">
+            <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-1 uppercase italic text-[#002b5c]">
               {pendingUser ? 'Primeiro Acesso' : 'Criar Nova Senha'}
             </h2>
             <p className="text-slate-400 font-medium text-xs">
@@ -472,7 +472,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
             
             <div className="space-y-4">
               <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
                   required
                   type={showNewPassword ? 'text' : 'password'}
@@ -490,7 +490,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                 </button>
               </div>
               <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
                   required
                   type={showConfirmPassword ? 'text' : 'password'}
@@ -547,14 +547,14 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
       <div className="max-w-md mx-auto py-8 px-4 animate-in zoom-in-95 duration-300">
         <div className="bg-white rounded-2xl border border-slate-200/60 p-6 md:p-8 shadow-xl shadow-slate-200/30">
           <div className="text-center mb-6">
-            <h2 className="text-xl font-black text-slate-900 tracking-tight mb-1">Recuperar Senha</h2>
+            <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-1 uppercase italic text-[#002b5c]">Recuperar Senha</h2>
             <p className="text-slate-400 font-medium text-xs">Enviaremos um link para você redefinir sua senha.</p>
           </div>
 
           <form onSubmit={handleSendResetEmail} className="space-y-4">
             <div className="space-y-4">
               <div className="relative">
-                <Mail className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${errors.email ? 'text-red-500' : 'text-slate-400'}`} size={15} />
+                <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.email ? 'text-red-500' : 'text-slate-400'}`} size={15} />
                 <input
                   required
                   type="email"
@@ -569,7 +569,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 bg-[#002b5c] text-white shadow-blue-900/10 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+              className="w-full h-11 rounded-xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-md transition-all active:scale-95 bg-[#002b5c] text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
@@ -598,9 +598,9 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
 
   return (
     <div className="max-w-md mx-auto py-8 px-4">
-      <div className="bg-white rounded-xl border border-slate-200/60 p-6 md:p-8 shadow-xl shadow-slate-200/30">
+      <div className="bg-white rounded-3xl border border-slate-100 p-6 sm:p-10 shadow-xl shadow-slate-100/50">
         <div className="text-center mb-6">
-          <h2 className="text-xl font-black text-slate-900 tracking-tight mb-1">
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-1 uppercase italic text-[#002b5c]">
             {isRegistering ? 'Criar Conta' : 'Acesse seu Portal'}
           </h2>
         </div>
@@ -768,7 +768,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
             <p className="text-[10px] font-bold text-slate-400 border-b border-slate-100 pb-1.5 uppercase tracking-wider">Acesso e Segurança</p>
             <div className="relative">
               {errors.email && <Tooltip message={errors.email} />}
-              <Mail className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${errors.email ? 'text-red-500' : 'text-slate-400'}`} size={15} />
+              <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 ${errors.email ? 'text-red-500' : 'text-slate-400'}`} size={15} />
               <input
                 required
                 type="email"
@@ -779,12 +779,12 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                   setEmail(e.target.value);
                   if (errors.email) setErrors({ ...errors, email: undefined });
                 }}
-                className={`w-full border rounded-xl pl-9 pr-9 py-2.5 font-bold text-sm outline-none transition-all ${errors.email ? 'bg-red-50 border-red-500 text-red-900' : 'bg-slate-50 border-slate-200/50 focus:ring-2 focus:ring-[#002b5c] focus:bg-white'}`}
+                className={`w-full border rounded-xl pl-10 pr-4 py-3 font-semibold text-sm outline-none transition-all duration-300 ${errors.email ? 'bg-red-50/50 border-red-500 text-red-950' : 'bg-slate-50/50 border-slate-200/80 focus:border-[#002b5c] focus:bg-white'}`}
               />
             </div>
 
             <div className="relative">
-              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
               <input
                 required
                 type={showPassword ? 'text' : 'password'}
@@ -792,7 +792,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                 autoComplete={isRegistering ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200/50 rounded-xl pl-9 pr-9 py-2.5 font-bold text-sm focus:ring-2 focus:ring-[#002b5c] focus:bg-white outline-none transition-all"
+                className="w-full bg-slate-50/50 border border-slate-200/80 rounded-xl pl-10 pr-10 py-3 font-semibold text-sm focus:border-[#002b5c] focus:bg-white outline-none transition-all duration-300"
               />
               <button
                 type="button"
@@ -805,7 +805,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
 
             {isRegistering && (
               <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                 <input
                   required
                   type={showConfirmPassword ? 'text' : 'password'}
@@ -836,7 +836,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                 <button
                   type="button"
                   onClick={() => setIsForgotPassword(true)}
-                  className="text-slate-400 font-bold text-[10px] uppercase tracking-wider hover:text-blue-600 transition-colors"
+                  className="text-slate-450 font-black text-[9px] uppercase tracking-widest hover:text-[#002b5c] transition-colors"
                 >
                   Esqueci minha senha
                 </button>
@@ -875,7 +875,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
           <button
             type="submit"
             disabled={isLoading || (isRegistering && !lgpdAccepted)}
-            className="w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95 bg-[#002b5c] text-white shadow-blue-900/10 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+            className="w-full h-11 rounded-xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-md transition-all active:scale-95 bg-[#002b5c] text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isLoading ? (
               <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
@@ -886,7 +886,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
         </form>
 
         <div className="mt-8 pt-8 border-t border-slate-100 text-center">
-          <p className="text-slate-500 font-bold mb-4">
+          <p className="text-slate-400 font-bold text-xs mb-2">
             {isRegistering ? 'Já possui conta?' : 'Ainda não é cliente?'}
           </p>
           <button
@@ -897,7 +897,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
               setConfirmPassword('');
               setErrors({});
             }}
-            className="text-blue-600 font-bold text-xs hover:underline"
+            className="text-[#002b5c] font-black text-xs uppercase tracking-wider hover:underline"
           >
             {isRegistering ? 'Voltar para Login' : 'Criar minha conta grátis'}
           </button>
