@@ -174,7 +174,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
           trackEvent('product_click', product.id);
           if (onProductClick) onProductClick(product);
         }}
-        className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-3 space-y-1 sm:space-y-2 ${cardStyle.bg} ${cardStyle.border}`}
+        className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-3 space-y-1 sm:space-y-2 cursor-pointer ${cardStyle.bg} ${cardStyle.border}`}
       >
         <div className="text-center">
           <h4 className={`text-xs sm:text-sm font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
