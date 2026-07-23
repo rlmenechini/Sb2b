@@ -159,8 +159,21 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const startDateTime = formData.startDate ? `${formData.startDate}T${formData.startTime || '00:00'}` : '';
-    const endDateTime = formData.endDate ? `${formData.endDate}T${formData.endTime || '23:59'}` : '';
+    let startDateTime = '';
+    if (formData.startDate) {
+      const [year, month, day] = formData.startDate.split('-').map(Number);
+      const [hours, minutes] = (formData.startTime || '00:00').split(':').map(Number);
+      const localDate = new Date(year, month - 1, day, hours, minutes);
+      startDateTime = localDate.toISOString();
+    }
+    
+    let endDateTime = '';
+    if (formData.endDate) {
+      const [year, month, day] = formData.endDate.split('-').map(Number);
+      const [hours, minutes] = (formData.endTime || '23:59').split(':').map(Number);
+      const localDate = new Date(year, month - 1, day, hours, minutes);
+      endDateTime = localDate.toISOString();
+    }
     
     const payload = {
       name: formData.name,
