@@ -73,7 +73,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
             .select('items')
             .eq('status', 'APPROVED')
             .gte('created_at', new Date(camp.startDate).toISOString())
-            .lte('created_at', new Date(camp.endDate + 'T23:59:59.999Z').toISOString());
+            .lte('created_at', new Date(camp.endDate).toISOString());
             
           let sales = 0;
           let rev = 0;
