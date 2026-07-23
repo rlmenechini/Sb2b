@@ -23,6 +23,18 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
 
   // Form State
   const [editingId, setEditingId] = useState<string | null>(null);
+  
+  const formatDateTimeForInput = (dateStr: string) => {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hours}:${minutes}`;
+  };
   const [formData, setFormData] = useState({
     name: '',
     objective: '',
@@ -107,8 +119,8 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       setFormData({
         name: campaign.name,
         objective: campaign.objective,
-        startDate: campaign.startDate,
-        endDate: campaign.endDate,
+        startDate: formatDateTimeForInput(campaign.startDate),
+        endDate: formatDateTimeForInput(campaign.endDate),
         status: campaign.status,
         productIds: campaign.productIds || [],
         couponId: campaign.couponId || '',
@@ -339,12 +351,12 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                     <input required value={formData.objective} onChange={e=>setFormData({...formData, objective: e.target.value})} type="text" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" placeholder="Ex: Queima de estoque de lavanda" />
                   </div>
                   <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Data Inicial *</label>
-                    <input required value={formData.startDate} onChange={e=>setFormData({...formData, startDate: e.target.value})} type="date" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Data/Hora Inicial *</label>
+                    <input required value={formData.startDate} onChange={e=>setFormData({...formData, startDate: e.target.value})} type="datetime-local" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                   </div>
                   <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Data Final *</label>
-                    <input required value={formData.endDate} onChange={e=>setFormData({...formData, endDate: e.target.value})} type="date" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Data/Hora Final *</label>
+                    <input required value={formData.endDate} onChange={e=>setFormData({...formData, endDate: e.target.value})} type="datetime-local" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" />
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Status</label>

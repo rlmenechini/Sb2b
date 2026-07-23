@@ -512,14 +512,13 @@ const App: React.FC = () => {
     if (!affiliate) return products;
 
     // Buscar campanhas ativas para aplicar desconto
-    const todayStr = new Date().toISOString().split('T')[0];
-    const activeCampaigns = campaigns.filter(c => 
-      c.status === 'ACTIVE' && 
-      c.startDate <= todayStr && 
-      c.endDate >= todayStr &&
-      c.discountPercentage !== undefined && 
-      c.discountPercentage > 0
-    );
+    const now = new Date();
+    const activeCampaigns = campaigns.filter(c => {
+      if (c.status !== 'ACTIVE') return false;
+      const start = new Date(c.startDate);
+      const end = new Date(c.endDate);
+      return now >= start && now <= end && c.discountPercentage !== undefined && c.discountPercentage > 0;
+    });
 
     return products.map(product => {
       // Regra de Campanha: desconto da Campanha assume no lugar da categoria/subcategoria
