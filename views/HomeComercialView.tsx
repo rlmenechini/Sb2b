@@ -530,7 +530,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6">
+              <div className="flex flex-wrap justify-center gap-4 sm:gap-6">
                 {videoItems.map((tab, idx) => {
                   const videoId = (() => {
                     const regExp = /^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
@@ -544,7 +544,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                     <div
                       key={idx}
                       onClick={() => { setActiveVideoTab(idx); setIsPlayingVideo(true); }}
-                      className="group bg-white rounded-2xl sm:rounded-3xl border border-slate-100 overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer flex flex-col"
+                      className="w-full max-w-2xl group bg-white rounded-2xl sm:rounded-3xl border border-slate-100 overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 cursor-pointer flex flex-col"
                     >
                       <div className="relative aspect-video bg-slate-100 overflow-hidden">
                         {thumbUrl ? (
@@ -577,7 +577,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
               const finalUrl = embedUrl.includes('?') ? `${embedUrl}&autoplay=1&controls=1` : `${embedUrl}?autoplay=1&controls=1`;
               return (
                 <div className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-md flex items-center justify-center p-4" onClick={() => setIsPlayingVideo(false)}>
-                  <div className="w-full max-w-3xl aspect-video bg-black rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
+                  <div className="w-full max-w-6xl aspect-video bg-black rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl relative animate-in zoom-in-95 duration-300" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => setIsPlayingVideo(false)} className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 hover:bg-black/90 text-white flex items-center justify-center transition-colors">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>

@@ -19,10 +19,37 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onRemove,
   onCheckout,
 }) => {
-  if (!isOpen) return null;
+  const [shouldRender, setShouldRender] = React.useState(isOpen);
+  const [isAnimating, setIsAnimating] = React.useState(false);
 
-  // Calculate Subtotal (considering selected variation/size prices if implemented, 
-  // but using the base price/discount as fallback. This should match Checkout logic)
+  React.useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      // Retardo de 400ms antes de iniciar a transição de abertura
+      const timer = setTimeout(() => {
+        setIsAnimating(true);
+      }, 400);
+      return () => clearTimeout(timer);
+    } else {
+      // Retardo de 400ms antes de iniciar a transição de fechamento
+      const timerAnim = setTimeout(() => {
+        setIsAnimating(false);
+      }, 400);
+      
+      const timerRender = setTimeout(() => {
+        setShouldRender(false);
+      }, 800); // 400ms retardo + 400ms duração da animação
+      
+      return () => {
+        clearTimeout(timerAnim);
+        clearTimeout(timerRender);
+      };
+    }
+  }, [isOpen]);
+
+  if (!shouldRender) return null;
+
+  // Calculate Subtotal
   const cartSubtotal = cart.reduce((acc, item) => {
     let itemPrice = item.price;
     if (item.discountPrice && item.discountPrice < item.price) {
@@ -37,18 +64,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     return acc + itemPrice * item.quantity;
   }, 0);
 
-  // Stop propagation to avoid closing when clicking inside the drawer
   const handleContentClick = (e: React.MouseEvent) => {
     e.stopPropagation();
   };
 
   return (
     <div 
-      className="fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-all"
+      className={`fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-opacity ease-out duration-400 ${
+        isAnimating ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+      }`}
+      style={{ transition: 'opacity 400ms cubic-bezier(0.16, 1, 0.3, 1)' }}
       onClick={onClose}
     >
       <div 
-        className="w-full max-w-md bg-white h-full flex flex-col shadow-2xl animate-in slide-in-from-right duration-300"
+        className={`w-full max-w-md bg-white h-full flex flex-col shadow-2xl transition-transform ease-out duration-400 transform ${
+          isAnimating ? 'translate-x-0' : 'translate-x-full'
+        }`}
+        style={{ transition: 'transform 400ms cubic-bezier(0.16, 1, 0.3, 1)' }}
         onClick={handleContentClick}
       >
         {/* Header */}
@@ -80,12 +112,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </div>
           ) : (
             cart.map((item) => {
-              // Usa a imagem da variação/tamanho selecionado, se existir
               const variationImg =
                 (item.selectedSize && item.variationImages?.[item.selectedSize]) ||
                 (item.selectedVariation && item.variationImages?.[item.selectedVariation]) ||
                 null;
-              // Fallback: primeira imagem real do produto (filtra placeholders)
               const realImage =
                 variationImg ||
                 item.images?.find(url => url && !url.includes('placeholder.com') && !url.includes('via.placeholder'));

@@ -41,9 +41,10 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
   ];
 
   return (
-    <div className="max-w-5xl mx-auto space-y-20 pb-20 animate-in fade-in duration-700">
+    <div className="w-full bg-white min-h-screen">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-10 pb-10 pt-4 animate-in fade-in duration-700">
       {/* Hero Section */}
-      <section className="text-center space-y-6 pt-10">
+      <section className="text-center space-y-3 pt-4">
         <h1 className="text-5xl md:text-6xl font-black text-slate-900 tracking-tighter italic">Nossa História</h1>
         <p className="text-xl text-slate-500 font-medium max-w-2xl mx-auto leading-relaxed">
           A Onbio nasceu da união entre tecnologia de ponta e o desejo de transformar ambientes através de experiências sensoriais únicas.
@@ -52,7 +53,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
       </section>
 
       {/* Grid Institucional */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-12">
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-8">
         <div className="h-full relative">
           <div className="rounded-[3rem] overflow-hidden shadow-2xl sticky top-32">
             <img
@@ -62,7 +63,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
             />
           </div>
         </div>
-        <div className="space-y-8">
+        <div className="space-y-5">
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Quem Somos</h2>
             <div className="text-slate-600 font-medium leading-relaxed space-y-4 text-justify">
@@ -94,13 +95,13 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
       </section>
 
       {/* Nossos Valores */}
-      <section className="bg-white rounded-[4rem] p-12 md:p-20 shadow-sm border border-slate-100">
-        <div className="text-center mb-16">
+      <section className="bg-white rounded-3xl p-8 md:p-12 shadow-sm border border-slate-100">
+        <div className="text-center mb-8">
           <h2 className="text-4xl font-black text-slate-900 italic tracking-tight">Nossos Pilares</h2>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {values.map((val, idx) => (
-            <div key={idx} className="space-y-4 text-center group">
+            <div key={idx} className="space-y-2 text-center group">
               <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center mx-auto transition-transform group-hover:scale-110 group-hover:rotate-3 shadow-sm border border-slate-100">
                 {val.icon}
               </div>
@@ -114,7 +115,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
       </section>
 
       {/* CTA Final */}
-      <section className="bg-slate-900 rounded-[4rem] p-12 text-center text-white space-y-8 overflow-hidden relative">
+      <section className="bg-slate-900 rounded-3xl p-8 text-center text-white space-y-5 overflow-hidden relative">
         <div className="absolute top-0 right-0 p-10 opacity-10 pointer-events-none">
           <Globe size={200} />
         </div>
@@ -131,6 +132,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
           </button>
         </div>
       </section>
+      </div>
     </div>
   );
 };

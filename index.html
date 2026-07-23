@@ -22,6 +22,20 @@
     .animate-shake {
       animation: shake 0.4s ease;
     }
+    @keyframes slideInRightCustom {
+      from { transform: translateX(100%); }
+      to { transform: translateX(0); }
+    }
+    @keyframes fadeInBackdropCustom {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .custom-cart-backdrop {
+      animation: fadeInBackdropCustom 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .custom-cart-panel {
+      animation: slideInRightCustom 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
   </style>
   <script type="importmap">
 {
