@@ -7,9 +7,10 @@ import { supabase } from '../src/lib/supabase';
 interface AdminCampaignsProps {
   products: Product[];
   coupons: Coupon[];
+  categories: any[];
 }
 
-export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupons }) => {
+export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupons, categories = [] }) => {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -33,7 +34,10 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     prizeDescription: '',
     prizes: [] as CampaignPrize[],
     salesGoal: '',
-    revenueGoal: ''
+    revenueGoal: '',
+    discountPercentage: '',
+    targetType: 'PRODUCT' as 'CATEGORY' | 'SUBCATEGORY' | 'PRODUCT' | 'ALL',
+    targetIds: [] as string[]
   });
 
   const handleOpenRanking = async (camp: Campaign) => {
@@ -106,17 +110,21 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
         startDate: campaign.startDate,
         endDate: campaign.endDate,
         status: campaign.status,
-        productIds: campaign.productIds,
+        productIds: campaign.productIds || [],
         couponId: campaign.couponId || '',
         prizeDescription: campaign.prizeDescription || '',
         prizes: campaign.prizes || [],
         salesGoal: campaign.salesGoal?.toString() || '',
-        revenueGoal: campaign.revenueGoal?.toString() || ''
+        revenueGoal: campaign.revenueGoal?.toString() || '',
+        discountPercentage: campaign.discountPercentage !== undefined ? (campaign.discountPercentage * 100).toString() : '',
+        targetType: campaign.targetType || 'PRODUCT',
+        targetIds: campaign.targetIds || campaign.productIds || []
       });
     } else {
       setEditingId(null);
       setFormData({
-        name: '', objective: '', startDate: '', endDate: '', status: 'DRAFT', productIds: [], couponId: '', prizeDescription: '', prizes: [], salesGoal: '', revenueGoal: ''
+        name: '', objective: '', startDate: '', endDate: '', status: 'DRAFT', productIds: [], couponId: '', prizeDescription: '', prizes: [], salesGoal: '', revenueGoal: '',
+        discountPercentage: '', targetType: 'PRODUCT', targetIds: []
       });
     }
     setIsModalOpen(true);
@@ -130,12 +138,15 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       startDate: formData.startDate,
       endDate: formData.endDate,
       status: formData.status,
-      productIds: formData.productIds,
+      productIds: formData.targetType === 'PRODUCT' ? formData.targetIds : [],
       couponId: formData.couponId || undefined,
       prizeDescription: formData.prizeDescription || undefined,
       prizes: formData.prizes,
       salesGoal: formData.salesGoal ? Number(formData.salesGoal) : undefined,
-      revenueGoal: formData.revenueGoal ? Number(formData.revenueGoal) : undefined
+      revenueGoal: formData.revenueGoal ? Number(formData.revenueGoal) : undefined,
+      discountPercentage: formData.discountPercentage ? parseFloat(formData.discountPercentage) / 100 : undefined,
+      targetType: formData.targetType,
+      targetIds: formData.targetIds
     };
 
     try {
@@ -412,25 +423,91 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                     </div>
                   </div>
 
-                  <div className="col-span-2 border-t border-slate-100 pt-5 mt-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 block">Produtos Participantes</label>
-                    <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1">
-                      {products.map(p => (
-                        <label key={p.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
-                          <input 
-                            type="checkbox" 
-                            checked={formData.productIds.includes(p.id)}
-                            onChange={(e) => {
-                              if (e.target.checked) setFormData({...formData, productIds: [...formData.productIds, p.id]});
-                              else setFormData({...formData, productIds: formData.productIds.filter(id => id !== p.id)});
-                            }}
-                            className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
-                          />
-                          <span className="text-sm font-medium text-slate-700">{p.name}</span>
-                        </label>
-                      ))}
+                  {/* DESCONTO E ALVO DA CAMPANHA */}
+                  <div className="col-span-2 border-t border-slate-100 pt-5 mt-2 grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Desconto de Afiliado na Campanha (%)</label>
+                      <input 
+                        value={formData.discountPercentage} 
+                        onChange={e=>setFormData({...formData, discountPercentage: e.target.value})} 
+                        type="number" 
+                        placeholder="Ex: 15 para 15% de desconto" 
+                        className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" 
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Aplicar Desconto da Campanha em:</label>
+                      <select 
+                        value={formData.targetType} 
+                        onChange={e=>{
+                          const type = e.target.value as any;
+                          setFormData({...formData, targetType: type, targetIds: []});
+                        }} 
+                        className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="PRODUCT">Produtos Específicos</option>
+                        <option value="CATEGORY">Categorias Específicas</option>
+                        <option value="SUBCATEGORY">Subcategorias Específicas</option>
+                        <option value="ALL">Todos os Produtos da Loja</option>
+                      </select>
                     </div>
                   </div>
+
+                  {formData.targetType !== 'ALL' && (
+                    <div className="col-span-2 border-t border-slate-100 pt-5 mt-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 block">
+                        {formData.targetType === 'PRODUCT' && 'Produtos Participantes'}
+                        {formData.targetType === 'CATEGORY' && 'Categorias Participantes'}
+                        {formData.targetType === 'SUBCATEGORY' && 'Subcategorias Participantes'}
+                      </label>
+                      <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1">
+                        {formData.targetType === 'PRODUCT' && products.map(p => (
+                          <label key={p.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
+                            <input 
+                              type="checkbox" 
+                              checked={formData.targetIds.includes(p.id)}
+                              onChange={(e) => {
+                                if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, p.id]});
+                                else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== p.id)});
+                              }}
+                              className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                            />
+                            <span className="text-sm font-medium text-slate-700">{p.name}</span>
+                          </label>
+                        ))}
+                        {formData.targetType === 'CATEGORY' && categories.map(c => (
+                          <label key={c.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
+                            <input 
+                              type="checkbox" 
+                              checked={formData.targetIds.includes(c.id)}
+                              onChange={(e) => {
+                                if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, c.id]});
+                                else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== c.id)});
+                              }}
+                              className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                            />
+                            <span className="text-sm font-medium text-slate-700">{c.name}</span>
+                          </label>
+                        ))}
+                        {formData.targetType === 'SUBCATEGORY' && categories.map(c => 
+                          (c.subCategories || []).map((sc) => (
+                            <label key={sc.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
+                              <input 
+                                type="checkbox" 
+                                checked={formData.targetIds.includes(sc.id)}
+                                onChange={(e) => {
+                                  if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, sc.id]});
+                                  else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== sc.id)});
+                                }}
+                                className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                              />
+                              <span className="text-sm font-medium text-slate-700">{c.name} &rarr; {sc.name}</span>
+                            </label>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </form>
             </div>

@@ -154,7 +154,10 @@ export async function getCampaigns(): Promise<Campaign[]> {
     salesAchieved: c.sales_achieved,
     revenueAchieved: c.revenue_achieved,
     createdAt: c.created_at,
-    updatedAt: c.updated_at
+    updatedAt: c.updated_at,
+    discountPercentage: c.discount_percentage !== null ? parseFloat(c.discount_percentage) : undefined,
+    targetType: c.target_type || undefined,
+    targetIds: c.target_ids || []
   }));
 }
 
@@ -171,6 +174,9 @@ export async function createCampaign(campaign: Omit<Campaign, 'id' | 'createdAt'
     prizes: campaign.prizes || [],
     sales_goal: campaign.salesGoal || null,
     revenue_goal: campaign.revenueGoal || null,
+    discount_percentage: campaign.discountPercentage !== undefined ? campaign.discountPercentage : null,
+    target_type: campaign.targetType || null,
+    target_ids: campaign.targetIds || []
   });
 
   if (error) throw error;
@@ -192,6 +198,10 @@ export async function updateCampaign(id: string, campaign: Partial<Campaign>): P
   if (campaign.revenueGoal !== undefined) updateData.revenue_goal = campaign.revenueGoal;
   
   if (campaign.salesAchieved !== undefined) updateData.sales_achieved = campaign.salesAchieved;
+  if (campaign.revenueAchieved !== undefined) updateData.revenue_achieved = campaign.revenueAchieved;
+  if (campaign.discountPercentage !== undefined) updateData.discount_percentage = campaign.discountPercentage;
+  if (campaign.targetType !== undefined) updateData.target_type = campaign.targetType;
+  if (campaign.targetIds !== undefined) updateData.target_ids = campaign.targetIds;
   if (campaign.revenueAchieved !== undefined) updateData.revenue_achieved = campaign.revenueAchieved;
 
   const { error } = await supabase

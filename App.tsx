@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense, useCallback } from 'react';
-import { User, UserRole, Product, CartItem, Order, OrderStatus, Commission, Category, CommissionTier, SiteCustomization, Coupon, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, BlingConfig, BlingOrderQueue } from './types';
+import { User, UserRole, Product, CartItem, Order, OrderStatus, Commission, Category, CommissionTier, SiteCustomization, Coupon, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, BlingConfig, BlingOrderQueue, Campaign } from './types';
 // Mock data imports removed
 
 import StoreView from './views/StoreView';
@@ -25,6 +25,7 @@ import Footer from './components/Footer';
 import { CookieBanner } from './components/LGPDConsent';
 import { Alert } from './components/Alert';
 import { CartDrawer } from './components/CartDrawer';
+import { getCampaigns } from './src/services/analytics';
 import SupabaseConnectionTest from './src/SupabaseConnectionTest';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -400,6 +401,7 @@ const App: React.FC = () => {
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
 
   useEffect(() => {
     if (products.length > 0) {
@@ -509,17 +511,37 @@ const App: React.FC = () => {
 
     if (!affiliate) return products;
 
+    // Buscar campanhas ativas para aplicar desconto
+    const todayStr = new Date().toISOString().split('T')[0];
+    const activeCampaigns = campaigns.filter(c => 
+      c.status === 'ACTIVE' && 
+      c.startDate <= todayStr && 
+      c.endDate >= todayStr &&
+      c.discountPercentage !== undefined && 
+      c.discountPercentage > 0
+    );
+
     return products.map(product => {
-      const category = categories.find(c => String(c.id) === String(product.categoryId));
+      // Regra de Campanha: desconto da Campanha assume no lugar da categoria/subcategoria
+      const matchingCampaign = activeCampaigns.find(c => {
+        if (c.targetType === 'PRODUCT' && c.targetIds?.includes(product.id)) return true;
+        if (c.targetType === 'CATEGORY' && c.targetIds?.includes(product.categoryId)) return true;
+        if (c.targetType === 'SUBCATEGORY' && product.subCategoryId && c.targetIds?.includes(product.subCategoryId)) return true;
+        if (c.targetType === 'ALL') return true;
+        return false;
+      });
 
-      // 1️⃣ Prioridade: desconto da Categoria (aplica a todos os produtos da categoria)
-      const categoryDiscount = category?.affiliateDiscountPercentage || 0;
+      let discountPct = 0;
 
-      // 2️⃣ Fallback: desconto da Subcategoria (só se categoria = 0)
-      const subCategory = category?.subCategories?.find(sc => String(sc.id) === String(product.subCategoryId));
-      const subCategoryDiscount = subCategory?.affiliateDiscountPercentage || 0;
-
-      const discountPct = categoryDiscount > 0 ? categoryDiscount : subCategoryDiscount;
+      if (matchingCampaign && matchingCampaign.discountPercentage !== undefined) {
+        discountPct = matchingCampaign.discountPercentage;
+      } else {
+        const category = categories.find(c => String(c.id) === String(product.categoryId));
+        const categoryDiscount = category?.affiliateDiscountPercentage || 0;
+        const subCategory = category?.subCategories?.find(sc => String(sc.id) === String(product.subCategoryId));
+        const subCategoryDiscount = subCategory?.affiliateDiscountPercentage || 0;
+        discountPct = categoryDiscount > 0 ? categoryDiscount : subCategoryDiscount;
+      }
 
       if (discountPct > 0) {
         // Não acumula desconto sobre produto que já tem preço promocional
@@ -547,7 +569,7 @@ const App: React.FC = () => {
 
       return product;
     });
-  }, [products, categories, activeAffiliate, currentUser]);
+  }, [products, categories, activeAffiliate, currentUser, campaigns]);
 
   const adminUser = users.find(u => u.role === UserRole.ADMIN);
 
@@ -822,6 +844,13 @@ const App: React.FC = () => {
           });
         }
       }).catch(() => { /* customização opcional - ignora */ });
+
+      // Carregar Campanhas para desconto
+      getCampaigns().then((data) => {
+        if (isMountedRef.current) {
+          setCampaigns(data);
+        }
+      }).catch(err => console.error("Error loading campaigns in App:", err));
 
       // FASE 1.5: Configurações essenciais (Logística/Pagamento) - Carrega para todos (público)
       supabase.rpc('get_logistics_config_safely').then((logRes: any) => {

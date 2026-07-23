@@ -392,4 +392,7 @@ export interface Campaign {
   revenueAchieved: number;
   createdAt: string;
   updatedAt: string;
+  discountPercentage?: number;
+  targetType?: 'CATEGORY' | 'SUBCATEGORY' | 'PRODUCT' | 'ALL';
+  targetIds?: string[];
 }
