@@ -135,7 +135,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       )}
 
       {/* Breadcrumb simulado conforme imagem */}
-      <nav className="flex items-center gap-2 text-[9px] text-slate-400 font-black uppercase tracking-wider mb-6 pb-4 border-b border-slate-50">
+      <nav className="flex items-center gap-2 text-xs text-slate-400 font-black uppercase tracking-wider mb-6 pb-4 border-b border-slate-50">
         <button onClick={onBack} className="hover:text-[#002b5c] transition-colors">Home</button>
         <ChevronRight size={8} />
         <button onClick={onBack} className="hover:text-[#002b5c] transition-colors">Produtos</button>
@@ -204,9 +204,9 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               </span>
             </div>
 
-            <h1 className="text-lg font-black text-slate-900 tracking-tight leading-tight italic">{product.name}</h1>
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight italic">{product.name}</h1>
 
-            <div className="flex items-center gap-3 text-[10px] font-bold text-slate-450 uppercase tracking-wider">
+            <div className="flex items-center gap-3 text-xs font-bold text-slate-450 uppercase tracking-wider">
               <span className="text-[#002b5c] font-black">ONBIO®</span>
               <span className="w-1.5 h-1.5 bg-slate-200 rounded-full"></span>
               <span>SKU: {product.sku || product.id.toUpperCase()}</span>
@@ -230,7 +230,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     document.getElementById('reviews-anchor')?.scrollIntoView({ behavior: 'smooth' });
                   }, 200);
                 }}
-                className="text-[#002b5c] text-[10px] font-black uppercase tracking-wider hover:underline"
+                className="text-[#002b5c] text-xs font-black uppercase tracking-wider hover:underline"
               >
                 {productReviews.length} {productReviews.length === 1 ? 'Opinião' : 'Opiniões'}
               </button>
@@ -242,7 +242,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               sizeError ? 'border-red-400 bg-red-50/10 p-3 rounded-xl' : 'border-slate-100'
             } ${sizeError ? 'animate-shake' : ''}`}
           >
-            <p className={`text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 ${
+            <p className={`text-xs font-black uppercase tracking-widest flex items-center gap-1.5 ${
               sizeError ? 'text-red-500' : 'text-slate-450'
             }`}>
               <Plus size={12} className={sizeError ? 'text-red-500' : 'text-blue-600'} />
@@ -265,7 +265,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       setQuantity(1); 
                       if (targetImg) setMainImage(targetImg);
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all border shadow-sm ${
+                    className={`px-4 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all border shadow-sm ${
                       selectedSize === size
                         ? 'bg-[#002b5c] text-white border-[#002b5c] scale-[1.03]'
                         : sizeError
@@ -284,27 +284,27 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             {originalPriceForSize && Math.round(originalPriceForSize * 100) !== Math.round(currentPrice * 100) ? (
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">De:</span>
+                  <span className="text-xs font-black text-slate-400 uppercase tracking-widest">De:</span>
                   <p className="text-xs font-bold text-slate-450 line-through leading-none">R$ {formatCurrency(originalPriceForSize)}</p>
                   <span className="bg-red-50 text-red-600 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest">
                     -{Math.round((1 - currentPrice / originalPriceForSize) * 100)}% OFF
                   </span>
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-[9px] font-black text-emerald-600 uppercase tracking-widest">Por apenas:</span>
-                  <p className="text-2xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
+                  <span className="text-xs font-black text-emerald-600 uppercase tracking-widest">Por apenas:</span>
+                  <p className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col">
-                <span className="text-[8px] font-black text-slate-450 uppercase tracking-widest">Valor Unitário</span>
-                <p className="text-2xl font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
+                <span className="text-xs font-black text-slate-450 uppercase tracking-widest">Valor Unitário</span>
+                <p className="text-3xl sm:text-4xl font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
               </div>
             )}
           </div>
 
           <div className="flex flex-wrap gap-2.5 pt-1 items-center">
-            <div className={`flex items-center border rounded-lg overflow-hidden bg-white h-9 shadow-sm ${product.stock <= 0 ? 'opacity-50 border-slate-100' : 'border-slate-200 focus-within:border-slate-450'}`}>
+            <div className={`flex items-center border rounded-xl overflow-hidden bg-white h-12 shadow-sm ${product.stock <= 0 ? 'opacity-50 border-slate-100' : 'border-slate-200 focus-within:border-slate-450'}`}>
               <button 
                 disabled={product.stock <= 0}
                 onClick={() => setQuantity(prev => Math.max(1, prev - 1))} 
@@ -318,7 +318,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 disabled={product.stock <= 0}
                 value={quantity}
                 onChange={handleQuantityChange}
-                className="w-10 text-center font-black text-slate-950 outline-none h-full bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:cursor-not-allowed text-sm"
+                className="w-12 text-center font-black text-slate-950 outline-none h-full bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:cursor-not-allowed text-base"
               />
               <button 
                 disabled={product.stock <= 0}
@@ -343,7 +343,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 setSuccessMessage('Item adicionado ao carrinho!');
                 setTimeout(() => setSuccessMessage(null), 3000);
               }}
-              className={`flex-1 h-9 rounded-lg font-black text-[10px] uppercase tracking-widest transition-all shadow-md flex items-center justify-center gap-2 ${
+              className={`flex-1 h-12 rounded-xl font-black text-xs sm:text-sm uppercase tracking-widest transition-all shadow-md flex items-center justify-center gap-2 ${
                 product.stock <= 0 
                 ? 'bg-slate-100 text-slate-450 cursor-not-allowed border border-slate-100 shadow-none' 
                 : 'bg-emerald-600 hover:bg-emerald-700 text-white hover:shadow-emerald-500/10 active:scale-[0.98]'
@@ -361,14 +361,14 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => setOpenInfoSections(prev => ({ ...prev, desc: !prev.desc }))}
-                className="w-full flex items-center justify-between py-2.5 text-left text-[11px] font-black text-slate-800 tracking-wider hover:text-[#002b5c] transition-colors"
+                className="w-full flex items-center justify-between py-4 text-left text-xs sm:text-sm font-black text-slate-800 tracking-wider hover:text-[#002b5c] transition-colors"
               >
                 <span>Descrição Geral</span>
                 {openInfoSections.desc ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
               </button>
               {openInfoSections.desc && (
                 <div className="pb-4 animate-in slide-in-from-top-1 duration-200">
-                  <p className="text-xs text-slate-500 font-medium leading-relaxed whitespace-pre-wrap">
+                  <p className="text-sm text-slate-500 font-medium leading-relaxed whitespace-pre-wrap">
                     {product.description}
                   </p>
                 </div>
