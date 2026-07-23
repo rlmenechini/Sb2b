@@ -195,7 +195,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         </div>
 
         {/* COLUNA 3: Informações */}
-        <div className="lg:col-span-6 flex flex-col space-y-4">
+        <div className="lg:col-span-6 flex flex-col space-y-7">
           <div className="space-y-2.5">
             <div className="flex items-center gap-2">
               <span className="text-[9px] font-black uppercase tracking-widest text-[#8F47EB] bg-purple-50 px-2 py-0.5 rounded-lg">{categoryName || 'Linha Onbio'}</span>
@@ -238,7 +238,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           </div>
 
           <div
-            id="size-selector" className={`border-t pt-3 space-y-2 transition-all duration-300 ${
+            id="size-selector" className={`border-t pt-5 space-y-3 transition-all duration-300 ${
               sizeError ? 'border-red-400 bg-red-50/10 p-3 rounded-xl' : 'border-slate-100'
             } ${sizeError ? 'animate-shake' : ''}`}
           >
@@ -280,7 +280,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1 bg-white p-3 rounded-xl border border-slate-100">
+          <div className="space-y-2 bg-white p-4.5 rounded-xl border border-slate-100">
             {originalPriceForSize && Math.round(originalPriceForSize * 100) !== Math.round(currentPrice * 100) ? (
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
@@ -303,7 +303,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2.5 pt-1 items-center">
+          <div className="flex flex-wrap gap-4 pt-3 items-center">
             <div className={`flex items-center border rounded-xl overflow-hidden bg-white h-12 shadow-sm ${product.stock <= 0 ? 'opacity-50 border-slate-100' : 'border-slate-200 focus-within:border-slate-450'}`}>
               <button 
                 disabled={product.stock <= 0}
@@ -355,7 +355,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           </div>
 
           {/* SEÇÃO DE INFORMAÇÕES DO PRODUTO (ACORDEÕES EM LISTA) */}
-          <div className="pt-6 border-t border-slate-100">
+          <div className="pt-8 border-t border-slate-100">
             {/* 1. Descrição Geral */}
             <div className="border-b border-slate-100">
               <button
