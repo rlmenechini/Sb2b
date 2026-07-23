@@ -845,9 +845,22 @@ const App: React.FC = () => {
       }).catch(() => { /* customização opcional - ignora */ });
 
       // Carregar Campanhas para desconto
-      getCampaigns().then((data) => {
+      getCampaigns().then(async (data) => {
         if (isMountedRef.current) {
-          setCampaigns(data);
+          const now = new Date();
+          const processed = await Promise.all(data.map(async (camp) => {
+            if (camp.status === 'ACTIVE' && now > new Date(camp.endDate)) {
+              try {
+                const { updateCampaign } = await import('./src/services/analytics');
+                await updateCampaign(camp.id, { status: 'ENDED' });
+                return { ...camp, status: 'ENDED' as const };
+              } catch (e) {
+                console.error("Failed to auto-expire campaign in App:", e);
+              }
+            }
+            return camp;
+          }));
+          setCampaigns(processed);
         }
       }).catch(err => console.error("Error loading campaigns in App:", err));
 

@@ -66,6 +66,16 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       
       // Apuração automática
       const updatedCampaigns = await Promise.all(data.map(async (camp) => {
+        // Auto-desativar se passou o período
+        if (camp.status === 'ACTIVE' && new Date() > new Date(camp.endDate)) {
+          try {
+            await updateCampaign(camp.id, { status: 'ENDED' });
+            camp.status = 'ENDED';
+          } catch (e) {
+            console.error("Failed to auto-deactivate campaign:", e);
+          }
+        }
+
         if (camp.status === 'ACTIVE' || camp.status === 'ENDED') {
           // Calculate actuals
           const { data: orders } = await supabase
