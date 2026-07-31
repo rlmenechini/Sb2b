@@ -10,7 +10,8 @@ import {
   Save, Briefcase, Sparkles, Percent, Hash, Plus, Layers, Check, AlertTriangle, AlertCircle,
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
-  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone, Menu, Crown, Award
+  Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone, Menu, Crown, Award,
+  Bell, MessageCircle, Target, PlayCircle, ToggleLeft, ToggleRight, ChevronUp, Pencil
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -20,6 +21,15 @@ import { contractService } from '../src/services/contractService';
 import { DEFAULT_HOME_COMERCIAL_CONFIG, HomeComercialConfig } from './HomeComercialView';
 import { AdminAnalytics } from './AdminAnalytics';
 import { AdminCampaigns } from './AdminCampaigns';
+import {
+  WhatsAppConfig, NotificationRule, NotificationLog,
+  getWhatsAppConfig, saveWhatsAppConfig,
+  getNotificationRules, createNotificationRule, updateNotificationRule,
+  deleteNotificationRule, toggleNotificationRule,
+  runNotificationRule, getNotificationLogs,
+} from '../src/services/whatsapp';
+import { PerformanceTab } from './PerformanceTab';
+
 
 interface AdminViewProps {
   users: User[];
@@ -165,7 +175,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   onReprocessBlingOrder, onForceSyncBling,
   currentUser, onWithdrawalRequest
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns' | 'performance'>('orders');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Filtros de Pedidos
@@ -203,6 +213,46 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [withdrawalStatusFilter, setWithdrawalStatusFilter] = useState('ALL');
   const [orderAffiliateFilter, setOrderAffiliateFilter] = useState('ALL');
   const [orderManagerFilter, setOrderManagerFilter] = useState('ALL');
+
+  // Transferência de equipe na edição ou exclusão de usuário
+  const [editTeamTransferManagerId, setEditTeamTransferManagerId] = useState('');
+  const [deletingUser, setDeletingUser] = useState<User | null>(null);
+  const [deletingUserTeamTransferManagerId, setDeletingUserTeamTransferManagerId] = useState('');
+
+
+  const deletingUserTeam = useMemo(() => {
+    if (!deletingUser) return [];
+    return users.filter(u => u.managerId === deletingUser.id && !u.deletedAt);
+  }, [deletingUser, users]);
+
+  const handleDeleteUserClick = (user: User) => {
+    const hasTeam = users.some(u => u.managerId === user.id && !u.deletedAt);
+    if (hasTeam) {
+      setDeletingUser(user);
+      setDeletingUserTeamTransferManagerId('');
+    } else {
+      if (confirm('Deseja realmente desativar este usuário?')) {
+        onDeleteUser(user.id);
+      }
+    }
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!deletingUser) return;
+    if (deletingUserTeam.length > 0 && !deletingUserTeamTransferManagerId) {
+      alert('Selecione o gestor que assumirá a equipe.');
+      return;
+    }
+    
+    if (deletingUserTeamTransferManagerId) {
+      for (const member of deletingUserTeam) {
+        await onUpdateUser(member.id, { managerId: deletingUserTeamTransferManagerId });
+      }
+    }
+    
+    await onDeleteUser(deletingUser.id);
+    setDeletingUser(null);
+  };
 
   // Estados para Home Comercial CMS
   const [homeVersions, setHomeVersions] = useState<any[]>([]);
@@ -392,6 +442,14 @@ const AdminView: React.FC<AdminViewProps> = ({
     }
   }, [activeTab]);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+
+  const editUserTeam = useMemo(() => {
+    if (!editingUser) return [];
+    return users.filter(u => u.managerId === editingUser.id && !u.deletedAt);
+  }, [editingUser, users]);
+  const [transferTeamModal, setTransferTeamModal] = useState<{managerId: string, managerName: string} | null>(null);
+  const [transferTeamNewManager, setTransferTeamNewManager] = useState<string>('');
+  const [isTransferringTeam, setIsTransferringTeam] = useState(false);
   const [userFormTab, setUserFormTab] = useState<'ident' | 'address' | 'bank'>('ident');
   const [userForm, setUserForm] = useState<Partial<User>>({
     name: '', email: '', role: UserRole.CUSTOMER, cpf: '', gender: '', birthDate: '', phone: '',
@@ -700,6 +758,117 @@ const AdminView: React.FC<AdminViewProps> = ({
     setReleaseDaysStr((rules.RELEASE_DAYS || 7).toString());
   }, [rules]);
 
+  // Estado Sanfona (Accordion) das Configurações Gerais
+  const [openConfigSections, setOpenConfigSections] = React.useState<Record<string, boolean>>({
+    rules: true,
+    goals: false,
+    whatsappConfig: false,
+    whatsappRules: false,
+    whatsappHistory: false,
+    superfrete: false,
+    mercadopago: false,
+  });
+
+  const toggleConfigSection = (section: string) => {
+    setOpenConfigSections(prev => ({ ...prev, [section]: !prev[section] }));
+  };
+
+  // Estados para WhatsApp
+  const [waConfig, setWaConfig] = React.useState<WhatsAppConfig>({ id: 'default', enabled: false, phone_number_id: '', access_token: '', sender_number: '' });
+  const [showWaToken, setShowWaToken] = React.useState(false);
+  const [waConfigLoading, setWaConfigLoading] = React.useState(false);
+  const [notifRules, setNotifRules] = React.useState<NotificationRule[]>([]);
+  const [notifLogs, setNotifLogs] = React.useState<NotificationLog[]>([]);
+  const [notifLogsLoading, setNotifLogsLoading] = React.useState(false);
+  const [showRuleModal, setShowRuleModal] = React.useState(false);
+  const [editingRule, setEditingRule] = React.useState<NotificationRule | null>(null);
+  const [ruleRunning, setRuleRunning] = React.useState<string | null>(null);
+  const [logMonth, setLogMonth] = React.useState(new Date().getMonth() + 1);
+  const [logYear, setLogYear] = React.useState(new Date().getFullYear());
+  const [ruleForm, setRuleForm] = React.useState<Partial<NotificationRule>>({
+    name: '', description: '', enabled: true, trigger_type: 'goal_miss',
+    trigger_config: { month_offset: 1, check_personal: true, check_team: false, day: 1 },
+    target_roles: ['AFFILIATE'], message_template: '',
+  });
+
+  // Carrega config WA + regras quando aba config é aberta
+  React.useEffect(() => {
+    if (activeTab !== 'config') return;
+    getWhatsAppConfig().then(cfg => { if (cfg) setWaConfig(cfg); });
+    getNotificationRules().then(setNotifRules);
+  }, [activeTab]);
+
+  const loadWaLogs = React.useCallback(async () => {
+    setNotifLogsLoading(true);
+    const logs = await getNotificationLogs({ month: logMonth, year: logYear });
+    setNotifLogs(logs);
+    setNotifLogsLoading(false);
+  }, [logMonth, logYear]);
+
+  React.useEffect(() => { if (activeTab === 'config') loadWaLogs(); }, [activeTab, logMonth, logYear]);
+
+  const handleSaveWaConfig = async () => {
+    setWaConfigLoading(true);
+    try { await saveWhatsAppConfig(waConfig); alert('Configuração WhatsApp salva!'); }
+    catch (e: any) { alert('Erro: ' + e.message); }
+    finally { setWaConfigLoading(false); }
+  };
+
+  const handleOpenRuleModal = (rule?: NotificationRule) => {
+    if (rule) {
+      setEditingRule(rule);
+      setRuleForm({ ...rule });
+    } else {
+      setEditingRule(null);
+      setRuleForm({ name: '', description: '', enabled: true, trigger_type: 'goal_miss', trigger_config: { month_offset: 1, check_personal: true, check_team: false, day: 1 }, target_roles: ['AFFILIATE'], message_template: '' });
+    }
+    setShowRuleModal(true);
+  };
+
+  const handleSaveRule = async () => {
+    if (!ruleForm.name?.trim() || !ruleForm.message_template?.trim()) { alert('Nome e mensagem são obrigatórios.'); return; }
+    try {
+      if (editingRule) {
+        await updateNotificationRule(editingRule.id, ruleForm as Partial<NotificationRule>);
+      } else {
+        await createNotificationRule(ruleForm as Omit<NotificationRule, 'id' | 'created_at' | 'updated_at'>);
+      }
+      const updated = await getNotificationRules();
+      setNotifRules(updated);
+      setShowRuleModal(false);
+    } catch (e: any) { alert('Erro: ' + e.message); }
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    if (!confirm('Excluir esta regra permanentemente?')) return;
+    try { await deleteNotificationRule(id); setNotifRules(r => r.filter(x => x.id !== id)); }
+    catch (e: any) { alert('Erro: ' + e.message); }
+  };
+
+  const handleToggleRule = async (id: string, enabled: boolean) => {
+    try { await toggleNotificationRule(id, enabled); setNotifRules(r => r.map(x => x.id === id ? { ...x, enabled } : x)); }
+    catch (e: any) { alert('Erro: ' + e.message); }
+  };
+
+  const handleRunRule = async (ruleId: string) => {
+    setRuleRunning(ruleId);
+    try {
+      const result = await runNotificationRule(ruleId);
+      alert(`✅ Concluído!\nEnviados: ${result.total_sent}\nIgnorados: ${result.total_skipped}${result.errors.length > 0 ? '\nErros: ' + result.errors.join(', ') : ''}`);
+      await loadWaLogs();
+    } catch (e: any) { alert('Erro ao executar regra: ' + e.message); }
+    finally { setRuleRunning(null); }
+  };
+
+  const TRIGGER_LABELS: Record<string, string> = { goal_miss: 'Meta não atingida', no_sales: 'Sem vendas há N dias', monthly: 'Mensal (dia fixo)', weekly: 'Semanal (dia da semana)' };
+  const ROLE_OPTIONS = [
+    { value: 'AFFILIATE', label: 'Afiliado' },
+    { value: 'MANAGER', label: 'Gestor' },
+    { value: 'SUPERVISORA', label: 'Supervisor(a)' },
+    { value: 'EMBAIXADORA', label: 'Embaixador(a)' },
+    { value: 'DIRETORA_EXECUTIVA', label: 'Diretora Executiva' },
+  ];
+
   // Estados para Config Mercado Pago
   const [showMpToken, setShowMpToken] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
@@ -783,6 +952,32 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const [withdrawalAmount, setWithdrawalAmount] = useState(0);
   const [withdrawalAmountStr, setWithdrawalAmountStr] = useState('');
+
+  const handleTransferTeam = async () => {
+    if (!transferTeamModal || !transferTeamNewManager) {
+      alert('Selecione um novo gestor.');
+      return;
+    }
+    setIsTransferringTeam(true);
+    try {
+      const teamMembers = users.filter(u => u.managerId === transferTeamModal.managerId);
+      if (teamMembers.length === 0) {
+        alert('Este usuário não possui afiliados sob sua gestão.');
+        setIsTransferringTeam(false);
+        return;
+      }
+      for (const member of teamMembers) {
+        await onUpdateUser(member.id, { managerId: transferTeamNewManager });
+      }
+      alert(`${teamMembers.length} afiliados transferidos com sucesso!`);
+      setTransferTeamModal(null);
+      setTransferTeamNewManager('');
+    } catch (err: any) {
+      alert('Erro ao transferir equipe: ' + err.message);
+    } finally {
+      setIsTransferringTeam(false);
+    }
+  };
 
   const handlePlatformWithdrawal = async () => {
     if (!currentUser || withdrawalAmount <= 0) return;
@@ -1576,10 +1771,25 @@ const AdminView: React.FC<AdminViewProps> = ({
     }
 
     if (editingUser) {
+      const isLosingTeamCapability = userData.role === UserRole.CUSTOMER || userData.role === UserRole.AFFILIATE || !!userData.deletedAt;
+      
+      if (editUserTeam.length > 0 && isLosingTeamCapability && !editTeamTransferManagerId) {
+        alert('Este usuário perderá o cargo de gestão, mas possui uma equipe. Selecione quem assumirá a equipe (abaixo dos dados de rede).');
+        return;
+      }
+
       try {
         await onUpdateUser(editingUser.id, userData);
+
+        if (editUserTeam.length > 0 && isLosingTeamCapability && editTeamTransferManagerId) {
+          for (const member of editUserTeam) {
+            await onUpdateUser(member.id, { managerId: editTeamTransferManagerId });
+          }
+        }
+
         setShowUserForm(false);
         setEditingUser(null);
+        setEditTeamTransferManagerId('');
         setUserFormTab('ident');
       } catch (err) {
         // O erro já é alertado no App.tsx
@@ -2287,6 +2497,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <SidebarItem id="orders" label="Pedidos" badge={orders.filter(o => o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)).length} icon={<ShoppingBag size={18} />} />
             <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />
             <SidebarItem id="users" label="Usuários" icon={<Users size={18} />} />
+            <SidebarItem id="performance" label="Gestão de Performance" icon={<Target size={18} />} />
             <SidebarItem id="products" label="Produtos" icon={<Package size={18} />} />
             <SidebarItem id="categories" label="Categorias" icon={<LayoutList size={18} />} />
           </nav>
@@ -3566,7 +3777,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
+                    onClick={() => { setEditingUser(null); setUserForm({ name: '', email: '', role: UserRole.CUSTOMER, cpf: '', gender: '', birthDate: '', phone: '', affiliateCode: '', managerId: '', address: { street: '', number: '', complement: '', zipCode: '', neighborhood: '', city: '', state: '' }, bankAccount: { bankName: '', agency: '', account: '', pixKey: '' } }); setEditTeamTransferManagerId(''); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
                     className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-md hover:brightness-110 transition-all active:scale-95"
                   >
                     <PlusCircle size={16} /> Novo Usuário
@@ -3600,8 +3811,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Função</label>
                     <select
-                      value={userRoleFilter}
-                      onChange={e => setUserRoleFilter(e.target.value as any)}
+                      value={showDeletionRequests ? 'DEACTIVATED' : userRoleFilter}
+                      onChange={e => {
+                        if (e.target.value === 'DEACTIVATED') {
+                          setShowDeletionRequests(true);
+                          setUserRoleFilter('ALL');
+                        } else {
+                          setShowDeletionRequests(false);
+                          setUserRoleFilter(e.target.value as any);
+                        }
+                      }}
                       className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl outline-none focus:border-[#002b5c] transition-all font-black uppercase text-[10px] tracking-widest appearance-none cursor-pointer"
                       style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
                     >
@@ -3613,6 +3832,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <option value={UserRole.MANAGER}>GESTOR</option>
                       <option value={UserRole.AFFILIATE}>AFILIADO</option>
                       <option value={UserRole.CUSTOMER}>CLIENTE</option>
+                      <option value="DEACTIVATED">DESATIVADOS</option>
                     </select>
                   </div>
                   <div className="space-y-2">
@@ -3707,26 +3927,72 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </button>
                   ))}
 
-                  {/* LGPD Deletion Requests Card */}
-                  {users.some(u => u.deletedAt) && (
-                    <button
-                      onClick={() => { setShowDeletionRequests(true); setUserRoleFilter('ALL'); }}
-                      className={`p-2.5 rounded-xl border transition-all text-left flex flex-row items-center gap-2 group relative overflow-hidden ${showDeletionRequests ? 'bg-white border-red-500 shadow-md ring-1 ring-red-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
-                    >
-                      <div className={`bg-red-50 text-red-600 w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform`}>
-                        <Trash2 size={14} />
+                  {/* Deactivated Users Card */}
+                  <button
+                    onClick={() => { setShowDeletionRequests(true); setUserRoleFilter('ALL'); }}
+                    className={`p-2.5 rounded-xl border transition-all text-left flex flex-row items-center gap-2 group relative overflow-hidden ${showDeletionRequests ? 'bg-white border-red-500 shadow-md ring-1 ring-red-50' : 'bg-white border-slate-100 hover:border-slate-300 shadow-sm'}`}
+                  >
+                    <div className={`bg-red-50 text-red-600 w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform`}>
+                      <Trash2 size={14} />
+                    </div>
+                    <div className="flex flex-col text-left overflow-hidden">
+                      <p className="text-[9px] font-black uppercase text-red-400 tracking-widest leading-none truncate">Desativados</p>
+                      <p className="text-base font-black text-slate-900 tracking-tighter italic leading-none mt-1">{filteredUsers.filter(u => u.deletedAt).length}</p>
+                    </div>
+                    {showDeletionRequests && (
+                      <div className="absolute top-2 right-2 text-red-500">
+                        <AlertCircle size={10} />
                       </div>
-                      <div className="flex flex-col text-left overflow-hidden">
-                        <p className="text-[9px] font-black uppercase text-red-400 tracking-widest leading-none truncate">Ped. Exclusão</p>
-                        <p className="text-base font-black text-slate-900 tracking-tighter italic leading-none mt-1">{filteredUsers.filter(u => u.deletedAt).length}</p>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              {transferTeamModal && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                  <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6">
+                    <h3 className="text-xl font-bold text-slate-800 mb-4">Transferir Equipe</h3>
+                    <p className="text-sm text-slate-600 mb-6">
+                      Transferir todos os afiliados sob gestão de <span className="font-bold">{transferTeamModal.managerName}</span> para um novo gestor:
+                    </p>
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1">Novo Gestor</label>
+                        <select
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                          value={transferTeamNewManager}
+                          onChange={(e) => setTransferTeamNewManager(e.target.value)}
+                        >
+                          <option value="">Selecione um gestor...</option>
+                          {users
+                            .filter(u => 
+                              u.id !== transferTeamModal.managerId &&
+                              [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role as any)
+                            )
+                            .sort((a, b) => a.name.localeCompare(b.name))
+                            .map(m => (
+                              <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+                            ))
+                          }
+                        </select>
                       </div>
-                      {showDeletionRequests && (
-                        <div className="absolute top-2 right-2 text-red-500">
-                          <AlertCircle size={10} />
-                        </div>
-                      )}
-                    </button>
-                  )}
+                      <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                        <button
+                          onClick={() => setTransferTeamModal(null)}
+                          className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-800"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          onClick={handleTransferTeam}
+                          disabled={isTransferringTeam || !transferTeamNewManager}
+                          className="px-6 py-2 text-sm font-bold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                        >
+                          {isTransferringTeam ? 'Transferindo...' : 'Confirmar'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -3797,7 +4063,17 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <div className="grid grid-cols-2 gap-3">
                                 <div className="space-y-1">
                                   <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
-                                  <select value={userForm.role} onChange={e => setUserForm({ ...userForm, role: e.target.value as UserRole })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer">
+                                  <select 
+                                    value={userForm.deletedAt ? 'DEACTIVATED' : userForm.role} 
+                                    onChange={e => {
+                                      if (e.target.value === 'DEACTIVATED') {
+                                        setUserForm({ ...userForm, deletedAt: new Date().toISOString() });
+                                      } else {
+                                        setUserForm({ ...userForm, role: e.target.value as UserRole, deletedAt: null });
+                                      }
+                                    }} 
+                                    className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer"
+                                  >
                                     <option value={UserRole.ADMIN}>Administrador</option>
                                     <option value={UserRole.DIRETORA_EXECUTIVA}>Diretor Executivo</option>
                                     <option value={UserRole.EMBAIXADORA}>Embaixador</option>
@@ -3805,6 +4081,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     <option value={UserRole.MANAGER}>Gestor</option>
                                     <option value={UserRole.AFFILIATE}>Afiliado</option>
                                     <option value={UserRole.CUSTOMER}>Cliente</option>
+                                    <option value="DEACTIVATED">Desativado</option>
                                   </select>
                                 </div>
                                 <div className="space-y-1">
@@ -3849,6 +4126,33 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     </div>
                                   </div>
                                 )}
+                              </div>
+                            </section>
+                          )}
+
+                          {/* Seleção do Novo Gestor caso perca o cargo */}
+                          {editingUser && editUserTeam.length > 0 && (userForm.role === UserRole.CUSTOMER || userForm.role === UserRole.AFFILIATE || !!userForm.deletedAt) && (
+                            <section className="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm overflow-hidden animate-in slide-in-from-top-2">
+                              <div className="bg-amber-100 border-b border-amber-200 px-4 py-3 flex items-center gap-2">
+                                <div className="w-6 h-6 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center"><Users size={11} className="text-amber-700" /></div>
+                                <p className="text-[9px] font-black uppercase text-amber-800 tracking-widest">Transferir Equipe ({editUserTeam.length} membros)</p>
+                              </div>
+                              <div className="p-4 space-y-3">
+                                <p className="text-[10px] text-amber-700 font-bold">Este usuário perderá o cargo de gestão e não pode mais manter sua equipe. Selecione quem assumirá seus afiliados:</p>
+                                <select
+                                  value={editTeamTransferManagerId}
+                                  onChange={e => setEditTeamTransferManagerId(e.target.value)}
+                                  className="w-full bg-white border border-amber-200 px-3 py-2.5 rounded-xl font-bold text-sm text-slate-700 outline-none focus:border-amber-400"
+                                >
+                                  <option value="">Selecione o novo gestor da equipe...</option>
+                                  {users
+                                    .filter(u => [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== editingUser.id && !u.deletedAt)
+                                    .sort((a, b) => a.name.localeCompare(b.name))
+                                    .map(m => (
+                                      <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+                                    ))
+                                  }
+                                </select>
                               </div>
                             </section>
                           )}
@@ -3975,7 +4279,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 </td>
                                 <td className="px-4 py-2.5 font-medium text-slate-600">{u.email}</td>
                                 <td className="px-4 py-2.5 text-center">
-                                  <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
+                                  <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${u.deletedAt ? 'bg-slate-100 text-slate-400 border border-slate-200' :
+                                    u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
                                     u.role === UserRole.DIRETORA_EXECUTIVA ? 'bg-rose-50 text-rose-600 border border-rose-100' :
                                       u.role === UserRole.EMBAIXADORA ? 'bg-amber-50 text-amber-600 border border-amber-100' :
                                         u.role === UserRole.SUPERVISORA ? 'bg-teal-50 text-teal-600 border border-teal-100' :
@@ -3983,7 +4288,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                                             u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
                                               'bg-slate-50 text-slate-500 border border-slate-200'
                                     }`}>
-                                    {u.role === UserRole.ADMIN ? 'Administrador' :
+                                    {u.deletedAt ? 'Desativado' :
+                                      u.role === UserRole.ADMIN ? 'Administrador' :
                                       u.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Executivo' :
                                         u.role === UserRole.EMBAIXADORA ? 'Embaixador' :
                                           u.role === UserRole.SUPERVISORA ? 'Supervisor' :
@@ -4004,8 +4310,17 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 </td>
                                 <td className="px-4 py-2.5 text-right">
                                   <div className="flex justify-end gap-1.5">
+                                    {[UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role as any) && (
+                                      <button
+                                        onClick={() => setTransferTeamModal({ managerId: u.id, managerName: u.name })}
+                                        className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                                        title="Transferir Equipe"
+                                      >
+                                        <Users size={16} />
+                                      </button>
+                                    )}
                                     <button
-                                      onClick={() => { setEditingUser(u); setUserForm(u); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
+                                      onClick={() => { setEditingUser(u); setUserForm(u); setEditTeamTransferManagerId(''); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
                                       className="p-2 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-lg transition-all"
                                       title="Editar Usuário"
                                     >
@@ -4013,9 +4328,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     </button>
                                     {onDeleteUser && (
                                       <button
-                                        onClick={() => onDeleteUser(u.id)}
+                                        onClick={() => handleDeleteUserClick(u)}
                                         className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                                        title="Excluir do Sistema"
+                                        title="Desativar Usuário"
                                       >
                                         <Trash2 size={16} />
                                       </button>
@@ -4043,6 +4358,48 @@ const AdminView: React.FC<AdminViewProps> = ({
                     })()}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {/* Modal de Desativação com Transferência */}
+          {deletingUser && (
+            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[200] flex items-center justify-center p-4" onClick={() => setDeletingUser(null)}>
+              <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4" onClick={e => e.stopPropagation()}>
+                <h3 className="font-black text-slate-800 text-lg">Desativar Usuário</h3>
+                <p className="text-sm font-bold text-slate-600">Usuário: <span className="text-red-600">{deletingUser.name}</span></p>
+
+                <div className="space-y-1 bg-amber-50 p-3 rounded-xl border border-amber-200">
+                  <label className="text-[9px] font-black uppercase text-amber-700 block">Transferir Equipe ({deletingUserTeam.length} membros) *</label>
+                  <p className="text-[10px] text-amber-600 font-bold mb-2">Este usuário será desativado. Selecione quem assumirá sua equipe:</p>
+                  <select
+                    value={deletingUserTeamTransferManagerId}
+                    onChange={e => setDeletingUserTeamTransferManagerId(e.target.value)}
+                    className="w-full bg-white border border-amber-200 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 outline-none focus:border-amber-400"
+                  >
+                    <option value="">Selecione o novo gestor da equipe...</option>
+                    {users
+                      .filter(u => [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== deletingUser.id && !u.deletedAt)
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map(m => (
+                        <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+                      ))
+                    }
+                  </select>
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <button onClick={() => setDeletingUser(null)} className="flex-1 px-4 py-2.5 bg-slate-100 text-slate-600 text-sm font-black uppercase rounded-xl hover:bg-slate-200 transition">
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={confirmDeleteUser}
+                    disabled={!deletingUserTeamTransferManagerId}
+                    className="flex-1 px-4 py-2.5 bg-red-600 text-white text-sm font-black uppercase rounded-xl hover:bg-red-700 transition flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    Desativar
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -6319,12 +6676,27 @@ const AdminView: React.FC<AdminViewProps> = ({
             activeTab === 'config' && (
               <div className="space-y-4">
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                  <div>
-                    <h3 className="text-sm font-black text-[#002b5c] italic flex items-center gap-2 mb-0.5"><Calculator size={16} /> Regras Globais</h3>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Comissões, limites e prazos do sistema.</p>
+                  <div 
+                    onClick={() => toggleConfigSection('rules')}
+                    className="flex items-center justify-between cursor-pointer select-none group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-slate-100 text-[#002b5c] rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform">
+                        <Calculator size={18} />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">Regras Globais</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Comissões, limites e prazos do sistema.</p>
+                      </div>
+                    </div>
+                    <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                      {openConfigSections.rules ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {openConfigSections.rules && (
+                  <div className="space-y-4 pt-2 border-t border-slate-100">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="space-y-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Afiliado (%)</label>
                       <input
@@ -6573,13 +6945,463 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <Save size={14} /> Salvar Regras
                     </button>
                   </div>
+                  </div>
+                  )}
                 </div>
+
+                {/* ── PAINEL A: METAS DE DESEMPENHO ─────────────────────────── */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                  <div 
+                    onClick={() => toggleConfigSection('goals')}
+                    className="flex items-center justify-between cursor-pointer select-none group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform"><Target size={18} /></div>
+                      <div>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">Metas de Desempenho</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Valor mínimo mensal de vendas por cargo (sem frete)</p>
+                      </div>
+                    </div>
+                    <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                      {openConfigSections.goals ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </div>
+                  </div>
+
+                  {openConfigSections.goals && (
+                  <div className="space-y-4 pt-2 border-t border-slate-100">
+
+                  <div className="flex items-center gap-3">
+                    <div className="space-y-1 w-40">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Meses de Avaliação</label>
+                      <input type="number" min={1} max={12}
+                        value={tempRules.GOAL_MONTHS_TO_CHECK ?? 1}
+                        onChange={e => setTempRules({ ...tempRules, GOAL_MONTHS_TO_CHECK: parseInt(e.target.value) || 1 })}
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Nº de meses anteriores</p>
+                    </div>
+                  </div>
+
+                  {/* Afiliado */}
+                  <div className="border-t border-slate-100 pt-3">
+                    <p className="text-[9px] font-black uppercase text-slate-500 tracking-widest mb-2 flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-400 inline-block"></span> Afiliado</p>
+                    <div className="grid grid-cols-1 gap-3 max-w-xs">
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Meta Pessoal (R$)</label>
+                        <input type="number" min={0} step={0.01}
+                          value={tempRules.GOAL_AFFILIATE ?? 0}
+                          onChange={e => setTempRules({ ...tempRules, GOAL_AFFILIATE: parseFloat(e.target.value) || 0 })}
+                          className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Gestores e acima */}
+                  {[
+                    { label: 'Gestor', personal: 'GOAL_MANAGER_PERSONAL', team: 'GOAL_MANAGER_TEAM', color: 'emerald' },
+                    { label: 'Supervisor(a)', personal: 'GOAL_SUPERVISOR_PERSONAL', team: 'GOAL_SUPERVISOR_TEAM', color: 'teal' },
+                    { label: 'Embaixador(a)', personal: 'GOAL_AMBASSADOR_PERSONAL', team: 'GOAL_AMBASSADOR_TEAM', color: 'cyan' },
+                    { label: 'Diretor(a) Executivo(a)', personal: 'GOAL_EXECUTIVE_PERSONAL', team: 'GOAL_EXECUTIVE_TEAM', color: 'indigo' },
+                  ].map(({ label, personal, team, color }) => (
+                    <div key={personal} className="border-t border-slate-100 pt-3">
+                      <p className="text-[9px] font-black uppercase text-slate-500 tracking-widest mb-2 flex items-center gap-1"><span className={`w-2 h-2 rounded-full bg-${color}-400 inline-block`}></span> {label}</p>
+                      <div className="grid grid-cols-2 gap-3 max-w-lg">
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Meta Pessoal (R$)</label>
+                          <input type="number" min={0} step={0.01}
+                            value={(tempRules as any)[personal] ?? 0}
+                            onChange={e => setTempRules({ ...tempRules, [personal]: parseFloat(e.target.value) || 0 } as any)}
+                            className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Meta de Equipe (R$)</label>
+                          <input type="number" min={0} step={0.01}
+                            value={(tempRules as any)[team] ?? 0}
+                            onChange={e => setTempRules({ ...tempRules, [team]: parseFloat(e.target.value) || 0 } as any)}
+                            className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="pt-3 flex justify-end border-t border-slate-100">
+                    <button onClick={() => onUpdateRules(tempRules)}
+                      className="bg-amber-600 text-white px-6 py-2.5 rounded-lg font-black uppercase shadow hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 text-xs">
+                      <Save size={14} /> Salvar Metas
+                    </button>
+                  </div>
+                  </div>
+                  )}
+                </div>
+
+                {/* ── PAINEL B: CONFIG WHATSAPP ──────────────────────────────── */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                  <div 
+                    onClick={() => toggleConfigSection('whatsappConfig')}
+                    className="flex items-center justify-between cursor-pointer select-none group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-green-50 text-green-600 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform"><MessageCircle size={18} /></div>
+                      <div>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">WhatsApp — API Meta</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Credenciais da conta Meta for Developers</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button onClick={(e) => { e.stopPropagation(); setWaConfig(c => ({ ...c, enabled: !c.enabled })); }}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest transition-all ${
+                          waConfig.enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
+                        {waConfig.enabled ? <><ToggleRight size={14}/> Ativo</> : <><ToggleLeft size={14}/> Inativo</>}
+                      </button>
+                      <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                        {openConfigSections.whatsappConfig ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </div>
+                    </div>
+                  </div>
+
+                  {openConfigSections.whatsappConfig && (
+                  <div className="space-y-4 pt-2 border-t border-slate-100">
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Phone Number ID</label>
+                      <input type="text" value={waConfig.phone_number_id}
+                        onChange={e => setWaConfig(c => ({ ...c, phone_number_id: e.target.value }))}
+                        placeholder="ex: 123456789012345"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-green-500 transition-all text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Access Token</label>
+                        <button onClick={() => setShowWaToken(v => !v)} className="text-green-600 text-[9px] font-black uppercase flex items-center gap-1">
+                          {showWaToken ? <><EyeOff size={10}/> Ocultar</> : <><Eye size={10}/> Mostrar</>}
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <input type={showWaToken ? 'text' : 'password'} value={waConfig.access_token}
+                          onChange={e => setWaConfig(c => ({ ...c, access_token: e.target.value }))}
+                          placeholder="Bearer token da Meta"
+                          className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-green-500 transition-all text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Número Remetente (com DDI, sem +)</label>
+                      <input type="text" value={waConfig.sender_number}
+                        onChange={e => setWaConfig(c => ({ ...c, sender_number: e.target.value.replace(/\D/g, '') }))}
+                        placeholder="ex: 5511999999999"
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-green-500 transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Número cadastrado na conta Meta (sem + ou -)</p>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 flex justify-end border-t border-slate-100">
+                    <button onClick={handleSaveWaConfig} disabled={waConfigLoading}
+                      className="bg-green-700 text-white px-6 py-2.5 rounded-lg font-black uppercase shadow hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 text-xs disabled:opacity-60">
+                      <Save size={14} /> {waConfigLoading ? 'Salvando...' : 'Salvar Config'}
+                    </button>
+                  </div>
+                  </div>
+                  )}
+                </div>
+
+                {/* ── PAINEL C: REGRAS DE NOTIFICAÇÃO ──────────────────────── */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                  <div 
+                    onClick={() => toggleConfigSection('whatsappRules')}
+                    className="flex items-center justify-between cursor-pointer select-none group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform"><Bell size={18} /></div>
+                      <div>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">Regras de Notificação</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Crie e gerencie gatilhos de mensagem WhatsApp</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button onClick={(e) => { e.stopPropagation(); handleOpenRuleModal(); }}
+                        className="flex items-center gap-2 px-4 py-2 bg-[#002b5c] text-white rounded-xl text-[10px] font-black uppercase hover:brightness-110 transition-all">
+                        <Plus size={13} /> Nova Regra
+                      </button>
+                      <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                        {openConfigSections.whatsappRules ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </div>
+                    </div>
+                  </div>
+
+                  {openConfigSections.whatsappRules && (
+                  <div className="space-y-4 pt-2 border-t border-slate-100">
+
+                  {notifRules.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400">
+                      <Bell size={32} className="mx-auto mb-2 opacity-30" />
+                      <p className="text-xs font-bold">Nenhuma regra criada. Clique em "+ Nova Regra" para começar.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {notifRules.map(rule => (
+                        <div key={rule.id} className={`flex items-center justify-between p-3 rounded-xl border transition-all ${
+                          rule.enabled ? 'bg-green-50/40 border-green-100' : 'bg-slate-50 border-slate-100 opacity-60'}`}>
+                          <div className="flex items-center gap-3 flex-1 min-w-0">
+                            <button onClick={() => handleToggleRule(rule.id, !rule.enabled)} className="flex-shrink-0">
+                              {rule.enabled
+                                ? <ToggleRight size={22} className="text-green-600" />
+                                : <ToggleLeft size={22} className="text-slate-300" />}
+                            </button>
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-slate-800 truncate">{rule.name}</p>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                <span className="text-[9px] font-bold text-slate-400 uppercase">{TRIGGER_LABELS[rule.trigger_type] ?? rule.trigger_type}</span>
+                                <span className="text-[9px] text-slate-300">•</span>
+                                <span className="text-[9px] font-bold text-slate-400">{rule.target_roles.map(r => ROLE_OPTIONS.find(o => o.value === r)?.label ?? r).join(', ')}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 flex-shrink-0 ml-2">
+                            <button onClick={() => handleRunRule(rule.id)} disabled={ruleRunning === rule.id}
+                              title="Disparar agora (teste)"
+                              className="p-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-all disabled:opacity-50">
+                              {ruleRunning === rule.id ? <RefreshCw size={13} className="animate-spin" /> : <PlayCircle size={13} />}
+                            </button>
+                            <button onClick={() => handleOpenRuleModal(rule)} title="Editar"
+                              className="p-1.5 bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-200 transition-all">
+                              <Pencil size={13} />
+                            </button>
+                            <button onClick={() => handleDeleteRule(rule.id)} title="Excluir"
+                              className="p-1.5 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 transition-all">
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  </div>
+                  )}
+                </div>
+
+                {/* ── PAINEL D: HISTÓRICO DE ENVIOS ─────────────────────────── */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                  <div 
+                    onClick={() => toggleConfigSection('whatsappHistory')}
+                    className="flex items-center justify-between flex-wrap gap-2 cursor-pointer select-none group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-slate-100 text-slate-500 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform"><History size={18} /></div>
+                      <div>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">Histórico de Envios</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Log de mensagens WhatsApp enviadas</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                        <select value={logMonth} onChange={e => setLogMonth(Number(e.target.value))}
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-700 outline-none">
+                          {Array.from({ length: 12 }, (_, i) => (
+                            <option key={i + 1} value={i + 1}>
+                              {new Date(2000, i, 1).toLocaleString('pt-BR', { month: 'long' })}
+                            </option>
+                          ))}
+                        </select>
+                        <input type="number" value={logYear} onChange={e => setLogYear(Number(e.target.value))}
+                          className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-700 outline-none w-20" />
+                        <button onClick={loadWaLogs} className="p-1.5 bg-slate-100 rounded-lg hover:bg-slate-200 transition-all">
+                          <RefreshCw size={13} className={notifLogsLoading ? 'animate-spin' : ''} />
+                        </button>
+                      </div>
+                      <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                        {openConfigSections.whatsappHistory ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </div>
+                    </div>
+                  </div>
+
+                  {openConfigSections.whatsappHistory && (
+                  <div className="space-y-4 pt-2 border-t border-slate-100">
+
+                  {notifLogs.length === 0 ? (
+                    <p className="text-center text-xs font-bold text-slate-300 py-6">Nenhum envio registrado neste período.</p>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-slate-100">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 text-left">
+                            <th className="px-3 py-2 font-black text-slate-400 uppercase text-[9px] tracking-widest">Data</th>
+                            <th className="px-3 py-2 font-black text-slate-400 uppercase text-[9px] tracking-widest">Regra</th>
+                            <th className="px-3 py-2 font-black text-slate-400 uppercase text-[9px] tracking-widest">Destinatário</th>
+                            <th className="px-3 py-2 font-black text-slate-400 uppercase text-[9px] tracking-widest">Telefone</th>
+                            <th className="px-3 py-2 font-black text-slate-400 uppercase text-[9px] tracking-widest">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {notifLogs.map(log => (
+                            <tr key={log.id} className="border-t border-slate-50 hover:bg-slate-50/50 transition-colors">
+                              <td className="px-3 py-2 text-slate-500">{new Date(log.sent_at).toLocaleString('pt-BR')}</td>
+                              <td className="px-3 py-2 font-bold text-slate-700 truncate max-w-[140px]">{log.rule_name}</td>
+                              <td className="px-3 py-2 text-slate-600">{log.user_name}</td>
+                              <td className="px-3 py-2 font-mono text-slate-500">{log.phone}</td>
+                              <td className="px-3 py-2">
+                                {log.success
+                                  ? <span className="px-2 py-0.5 bg-green-100 text-green-700 rounded-full text-[9px] font-black uppercase">✓ Enviado</span>
+                                  : <span className="px-2 py-0.5 bg-red-100 text-red-600 rounded-full text-[9px] font-black uppercase" title={log.error_message ?? ''}>✗ Falhou</span>}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  </div>
+                  )}
+                </div>
+
+                {/* ── MODAL DE CRIAÇÃO/EDIÇÃO DE REGRA ─────────────────────── */}
+                {showRuleModal && (
+                  <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+                      <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+                        <h3 className="font-black text-[#002b5c] text-sm italic">{editingRule ? 'Editar Regra' : 'Nova Regra de Notificação'}</h3>
+                        <button onClick={() => setShowRuleModal(false)} className="p-1.5 hover:bg-slate-100 rounded-lg transition-all"><X size={16} /></button>
+                      </div>
+                      <div className="p-5 space-y-4">
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Nome da Regra *</label>
+                          <input type="text" value={ruleForm.name ?? ''}
+                            onChange={e => setRuleForm(f => ({ ...f, name: e.target.value }))}
+                            placeholder="ex: Meta mensal não atingida"
+                            className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Descrição</label>
+                          <input type="text" value={ruleForm.description ?? ''}
+                            onChange={e => setRuleForm(f => ({ ...f, description: e.target.value }))}
+                            placeholder="Descreva quando esta regra é disparada"
+                            className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Tipo de Gatilho</label>
+                          <select value={ruleForm.trigger_type ?? 'goal_miss'}
+                            onChange={e => setRuleForm(f => ({ ...f, trigger_type: e.target.value as NotificationRule['trigger_type'] }))}
+                            className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm">
+                            {Object.entries(TRIGGER_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                          </select>
+                        </div>
+
+                        {/* Config do gatilho */}
+                        {(ruleForm.trigger_type === 'monthly' || ruleForm.trigger_type === 'goal_miss') && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Dia do Mês (disparo)</label>
+                              <input type="number" min={1} max={28} value={ruleForm.trigger_config?.day ?? 1}
+                                onChange={e => setRuleForm(f => ({ ...f, trigger_config: { ...(f.trigger_config ?? {}), day: parseInt(e.target.value) || 1 } }))}
+                                className="w-full bg-slate-50 px-3 py-2 rounded-lg font-bold text-slate-700 border border-slate-200 outline-none text-sm" />
+                            </div>
+                            {ruleForm.trigger_type === 'goal_miss' && (
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Meses anteriores</label>
+                                <input type="number" min={1} max={12} value={ruleForm.trigger_config?.month_offset ?? 1}
+                                  onChange={e => setRuleForm(f => ({ ...f, trigger_config: { ...(f.trigger_config ?? {}), month_offset: parseInt(e.target.value) || 1 } }))}
+                                  className="w-full bg-slate-50 px-3 py-2 rounded-lg font-bold text-slate-700 border border-slate-200 outline-none text-sm" />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {ruleForm.trigger_type === 'no_sales' && (
+                          <div className="space-y-1">
+                            <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Dias sem venda</label>
+                            <input type="number" min={1} value={ruleForm.trigger_config?.days ?? 30}
+                              onChange={e => setRuleForm(f => ({ ...f, trigger_config: { ...(f.trigger_config ?? {}), days: parseInt(e.target.value) || 30 } }))}
+                              className="w-full bg-slate-50 px-3 py-2 rounded-lg font-bold text-slate-700 border border-slate-200 outline-none text-sm" />
+                          </div>
+                        )}
+                        {ruleForm.trigger_type === 'goal_miss' && (
+                          <div className="flex gap-4">
+                            <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                              <input type="checkbox" checked={!!ruleForm.trigger_config?.check_personal}
+                                onChange={e => setRuleForm(f => ({ ...f, trigger_config: { ...(f.trigger_config ?? {}), check_personal: e.target.checked } }))}
+                                className="accent-blue-600" /> Verificar meta pessoal
+                            </label>
+                            <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                              <input type="checkbox" checked={!!ruleForm.trigger_config?.check_team}
+                                onChange={e => setRuleForm(f => ({ ...f, trigger_config: { ...(f.trigger_config ?? {}), check_team: e.target.checked } }))}
+                                className="accent-blue-600" /> Verificar meta de equipe
+                            </label>
+                          </div>
+                        )}
+
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Destinatários (cargos)</label>
+                          <div className="flex flex-wrap gap-2">
+                            {ROLE_OPTIONS.map(opt => (
+                              <label key={opt.value} className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600 cursor-pointer bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg hover:border-[#002b5c] transition-all">
+                                <input type="checkbox"
+                                  checked={(ruleForm.target_roles ?? []).includes(opt.value)}
+                                  onChange={e => setRuleForm(f => ({
+                                    ...f,
+                                    target_roles: e.target.checked
+                                      ? [...(f.target_roles ?? []), opt.value]
+                                      : (f.target_roles ?? []).filter(r => r !== opt.value)
+                                  }))}
+                                  className="accent-blue-600" />
+                                {opt.label}
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Nome do Template Meta (Opcional)</label>
+                          <input type="text" value={ruleForm.trigger_config?.template_name ?? ''}
+                            onChange={e => setRuleForm(f => ({ ...f, trigger_config: { ...(f.trigger_config ?? {}), template_name: e.target.value } }))}
+                            placeholder="ex: meta_nao_atingida (para envios após 24h)"
+                            className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                          />
+                          <p className="text-[9px] text-slate-400 font-bold ml-1">
+                            Preencha se seu modelo foi aprovado no Meta Manager para envios fora da janela de 24h.
+                          </p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Mensagem *</label>
+                          <textarea rows={5} value={ruleForm.message_template ?? ''}
+                            onChange={e => setRuleForm(f => ({ ...f, message_template: e.target.value }))}
+                            placeholder="Olá, {nome}! Suas vendas foram R$ {valor_vendas}..."
+                            className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-medium text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm resize-none"
+                          />
+                          <p className="text-[9px] text-slate-400 font-bold ml-1">
+                            Variáveis: <span className="font-mono">{'{nome}'} {'{cargo}'} {'{valor_vendas}'} {'{meta_pessoal}'} {'{meta_equipe}'} {'{dias_sem_venda}'}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="p-4 border-t border-slate-100 flex justify-end gap-3">
+                        <button onClick={() => setShowRuleModal(false)}
+                          className="px-5 py-2.5 text-slate-400 font-black uppercase text-[10px] hover:text-red-500 transition-colors">
+                          Cancelar
+                        </button>
+                        <button onClick={handleSaveRule}
+                          className="px-6 py-2.5 bg-[#002b5c] text-white rounded-xl font-black uppercase text-[10px] shadow hover:brightness-110 transition-all active:scale-95">
+                          <Save size={12} className="inline mr-1" /> {editingRule ? 'Salvar Alterações' : 'Criar Regra'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* SEÇÃO SUPER FRETE */}
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div 
+                    onClick={() => toggleConfigSection('superfrete')}
+                    className="flex items-center justify-between cursor-pointer select-none group"
+                  >
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 bg-indigo-50 text-[#5c56e9] rounded-xl flex items-center justify-center">
+                      <div className="w-9 h-9 bg-indigo-50 text-[#5c56e9] rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform">
                         <Globe size={18} />
                       </div>
                       <div>
@@ -6587,14 +7409,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Integração oficial de Fretes.</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3">
                       <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${logisticsConfig.enabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
                         {logisticsConfig.enabled ? 'Ativo' : 'Desconectado'}
                       </span>
+                      <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                        {openConfigSections.superfrete ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                  {openConfigSections.superfrete && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
                     <div className="space-y-3">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between mb-1">
@@ -6693,13 +7519,17 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </ol>
                     </div>
                   </div>
+                  )}
                 </div>
 
                 {/* SEÇÃO MERCADO PAGO */}
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div 
+                    onClick={() => toggleConfigSection('mercadopago')}
+                    className="flex items-center justify-between cursor-pointer select-none group"
+                  >
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 bg-blue-50 text-[#009ee3] rounded-xl flex items-center justify-center">
+                      <div className="w-9 h-9 bg-blue-50 text-[#009ee3] rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform">
                         <CreditCard size={18} />
                       </div>
                       <div>
@@ -6707,14 +7537,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Configuração do Checkout Pro.</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3">
                       <span className={`px-4 py-1.5 rounded-full text-[9px] font-black uppercase tracking-widest ${paymentConfig.mercadopagoEnabled ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-400'}`}>
                         {paymentConfig.mercadopagoEnabled ? 'Ativo' : 'Inativo'}
                       </span>
+                      <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                        {openConfigSections.mercadopago ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                  {openConfigSections.mercadopago && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
                     <div className="space-y-3">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between mb-1">
@@ -6836,6 +7670,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </div>
                     </div>
                   </div>
+                  )}
                 </div>
               </div>
             )
@@ -8296,6 +9131,17 @@ const AdminView: React.FC<AdminViewProps> = ({
             <div className="animate-in fade-in duration-300">
               <AdminCampaigns products={products} coupons={coupons} categories={categories} />
             </div>
+          )}
+
+          {activeTab === 'performance' && (
+            <PerformanceTab
+              users={users}
+              rules={rules}
+              onUpdateRules={onUpdateRules}
+              onUpdateUser={onUpdateUser}
+              commissions={commissions}
+              onUpdateCommission={onUpdateCommission}
+            />
           )}
         </div>
       </main>

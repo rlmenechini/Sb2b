@@ -56,6 +56,23 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser,
   products = [], categories = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
 }) => {
+  // Segurança: bloquear acesso ao dashboard completo para contas desativadas
+  if (user.deletedAt) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-red-200 shadow-lg p-8 max-w-md w-full text-center space-y-4">
+          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto">
+            <AlertCircle className="text-red-600" size={32} />
+          </div>
+          <h2 className="text-xl font-black text-slate-800">Conta desativada</h2>
+          <p className="text-sm text-slate-500 font-medium leading-relaxed">
+            Seu link de divulgação não está mais ativo para geração de comissões e descontos. Para mais informações ou regularização, entre em contato com o seu gestor.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const isLeader = [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(user.role as UserRole);
   
   // Helper para verificar se um afiliado está na rede (downline) de um membro específico

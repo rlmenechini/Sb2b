@@ -8,6 +8,7 @@ import StoreView from './views/StoreView';
 const DashboardView = lazy(() => import('./views/DashboardView'));
 const AdminView = lazy(() => import('./views/AdminView'));
 const CustomerDashboardView = lazy(() => import('./views/CustomerDashboardView'));
+const DeactivatedDashboardView = lazy(() => import('./views/DeactivatedDashboardView'));
 const HomeComercialView = lazy(() => import('./views/HomeComercialView'));
 const ProductDetailView = lazy(() => import('./views/ProductDetailView'));
 import CheckoutView from './views/CheckoutView';
@@ -154,7 +155,7 @@ const App: React.FC = () => {
       return [];
     }
   });
-  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'customer-dashboard' | 'login' | 'about' | 'security' | 'contact' | 'pre-cadastro' | 'home-comercial'>('home-comercial');
+  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'customer-dashboard' | 'deactivated-dashboard' | 'login' | 'about' | 'security' | 'contact' | 'pre-cadastro' | 'home-comercial'>('home-comercial');
   const [homeComercialConfig, setHomeComercialConfig] = useState<any>(null);
   const [dashboardInitialTab, setDashboardInitialTab] = useState<'pedidos' | 'dados' | 'seguranca'>('pedidos');
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
@@ -436,7 +437,18 @@ const App: React.FC = () => {
     PAYMENT_DAY_1: 15,
     CYCLE_2_START: 14,
     CYCLE_2_END: 28,
-    PAYMENT_DAY_2: 0 // 0 ou 30 para último dia
+    PAYMENT_DAY_2: 0, // 0 ou 30 para último dia
+    // Metas de desempenho por cargo (R$ sem frete)
+    GOAL_MONTHS_TO_CHECK: 1,
+    GOAL_AFFILIATE: 0,
+    GOAL_MANAGER_PERSONAL: 0,
+    GOAL_MANAGER_TEAM: 0,
+    GOAL_SUPERVISOR_PERSONAL: 0,
+    GOAL_SUPERVISOR_TEAM: 0,
+    GOAL_AMBASSADOR_PERSONAL: 0,
+    GOAL_AMBASSADOR_TEAM: 0,
+    GOAL_EXECUTIVE_PERSONAL: 0,
+    GOAL_EXECUTIVE_TEAM: 0,
   });
   const [tiers, setTiers] = useState<CommissionTier[]>([]);
   const [globalPaymentDays, setGlobalPaymentDays] = useState<number>(7);
@@ -507,7 +519,7 @@ const App: React.FC = () => {
   // Regra: Desconto da Categoria tem prioridade. Se for 0, usa o desconto da Subcategoria do produto.
   const productsWithDiscounts = React.useMemo(() => {
     const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA', 'ADMIN'];
-    const affiliate = activeAffiliate || (NON_CUSTOMER_ROLES.includes(currentUser?.role || '') ? currentUser : null);
+    const affiliate = (activeAffiliate && !activeAffiliate.deletedAt) ? activeAffiliate : (NON_CUSTOMER_ROLES.includes(currentUser?.role || '') && !currentUser?.deletedAt ? currentUser : null);
 
     if (!affiliate) return products;
 
@@ -686,7 +698,7 @@ const App: React.FC = () => {
       })));
     });
 
-    runFetch('users', supabase.from('users').select('*').is('deleted_at', null), (data) => {
+    runFetch('users', supabase.from('users').select('*'), (data) => {
       setUsers(data.map((u: any) => formatUserData(u)));
     });
 
@@ -1018,7 +1030,6 @@ const App: React.FC = () => {
             .from('users')
             .select('*')
             .eq('auth_id', session.user.id)
-            .is('deleted_at', null)
             .maybeSingle();
 
           if (dbUser) {
@@ -1041,7 +1052,6 @@ const App: React.FC = () => {
               .from('users')
               .select('*')
               .eq('email', session.user.email)
-              .is('deleted_at', null)
               .maybeSingle();
 
             if (emailUser) {
@@ -1144,6 +1154,17 @@ const App: React.FC = () => {
   useEffect(() => {
     if (isLoadingAuth || !currentUser) return;
 
+    // Se o usuário estiver desativado, não pode acessar 'dashboard' nem 'admin'
+    if (currentUser.deletedAt) {
+      const restrictedViews = ['dashboard', 'admin'];
+      if (restrictedViews.includes(view)) {
+        console.warn('[Security] Usuário desativado tentou acessar view restrita. Redirecionando.');
+        setView('deactivated-dashboard');
+        window.scrollTo(0, 0);
+        return;
+      }
+    }
+
     // Se estiver na view de admin mas não for admin, volta para loja
     if (view === 'admin' && currentUser.role !== UserRole.ADMIN) {
       console.warn('[Security] Perfil alterado ou acesso negado. Saindo da visão Admin.');
@@ -1159,7 +1180,7 @@ const App: React.FC = () => {
     }
 
     // Se for Admin, ele tem acesso a tudo, então não precisa de restrição no 'dashboard' ou 'customer-dashboard'
-  }, [currentUser?.role, view, isLoadingAuth]);
+  }, [currentUser?.role, currentUser?.deletedAt, view, isLoadingAuth]);
 
   // GUARDA DE SEGURANÇA: Bloqueio Total para Reset de Senha Obrigatório
   useEffect(() => {
@@ -1584,22 +1605,30 @@ const App: React.FC = () => {
 
       if (refCode) {
         // Primeiro tenta encontrar na memória
-        let affiliate = usersRef.current.find(u => u.affiliateCode?.toUpperCase() === refCode?.toUpperCase());
+        let affiliate = usersRef.current.find(u => u.affiliateCode?.toUpperCase() === refCode?.toUpperCase() && !u.deletedAt);
 
         // Se não encontrar na memória, busca direto no banco
         if (!affiliate) {
           console.log('[Tracking] Ref encontrado na URL mas não em memória. Buscando no DB:', refCode);
           try {
+            // Busca o afiliado, incluindo os desativados para checar
             const { data } = await supabase
               .from('users')
               .select('*')
               .ilike('affiliate_code', refCode)
-              .is('deleted_at', null)
               .maybeSingle();
 
             if (data) {
-              affiliate = formatUserData(data);
-              console.log('[Tracking] Afiliado encontrado no DB:', affiliate.name);
+              if (data.deleted_at) {
+                console.log('[Tracking] Afiliado encontrado mas está desativado:', data.name);
+                alert(`O link de afiliado "${data.name}" não está mais ativo. O desconto não será aplicado.`);
+                // Remove the ref parameter from the URL to prevent confusion
+                const newUrl = window.location.href.replace(new RegExp(`([?&])ref=${refCode}(&|$)`, 'i'), '$1').replace(/[?&]$/, '');
+                window.history.replaceState({}, document.title, newUrl);
+              } else {
+                affiliate = formatUserData(data);
+                console.log('[Tracking] Afiliado encontrado no DB:', affiliate.name);
+              }
             }
           } catch (err) {
             console.error('[Tracking] Erro ao buscar afiliado por código:', err);
@@ -1650,7 +1679,8 @@ const App: React.FC = () => {
 
     if (!refCode) return;
 
-    const affiliate = users.find(u => u.affiliateCode?.toUpperCase() === refCode!.toUpperCase());
+    // Filtrar afiliados desativados ao resolver o link
+    const affiliate = users.find(u => u.affiliateCode?.toUpperCase() === refCode!.toUpperCase() && !u.deletedAt);
     if (affiliate) {
       setActiveAffiliate(affiliate);
       localStorage.setItem('onbio_affiliate_session', JSON.stringify({
@@ -1677,7 +1707,7 @@ const App: React.FC = () => {
     const searchParams = new URLSearchParams(window.location.search);
     const refCode = searchParams.get('ref') || (window.location.hash.includes('ref=') ? new URLSearchParams(window.location.hash.split('?')[1] || window.location.hash.replace('#', '')).get('ref') : null);
     
-    if (currentUser && (currentUser.role === 'AFFILIATE' || currentUser.role === 'MANAGER')) {
+    if (currentUser && !currentUser.deletedAt && (currentUser.role === 'AFFILIATE' || currentUser.role === 'MANAGER')) {
       // Se não há parâmetro de afiliado na URL nem afiliado ativo, define o próprio usuário logado
       if (!refCode && !activeAffiliate) {
         console.log('[App] Iniciando auto-atribuição para usuário logado:', currentUser.name);
@@ -1690,6 +1720,14 @@ const App: React.FC = () => {
       }
     }
   }, [currentUser, activeAffiliate]);
+
+  // Segurança extra: se o activeAffiliate atual estiver desativado, limpa-o
+  useEffect(() => {
+    if (activeAffiliate && activeAffiliate.deletedAt) {
+      console.warn('[App] activeAffiliate detectado como desativado. Removendo indicação.');
+      handleClearAffiliate();
+    }
+  }, [activeAffiliate]);
 
   // Inactivity Timeout for Affiliate Indication
   useEffect(() => {
@@ -1862,8 +1900,7 @@ const App: React.FC = () => {
     try {
       const { data, error } = await supabase
         .from('users')
-        .select('*')
-        .is('deleted_at', null);
+        .select('*');
       if (error) throw error;
 
       if (data) {
@@ -2474,8 +2511,9 @@ const App: React.FC = () => {
     let finalAffiliateId = activeAffiliate?.id || storedSession?.id || legacyAffiliateId || undefined;
     
     // Auto-atribuição para todos os não-clientes comprando em sua própria conta
+    // NÃO auto-atribuir se o usuário estiver desativado
     const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA', 'ADMIN'];
-    if (!finalAffiliateId && currentUser?.role && NON_CUSTOMER_ROLES.includes(currentUser.role)) {
+    if (!finalAffiliateId && currentUser?.role && NON_CUSTOMER_ROLES.includes(currentUser.role) && !currentUser.deletedAt) {
       console.log('[Order] Auto-atribuição detectada para usuário logado:', currentUser.name, 'Role:', currentUser.role);
       finalAffiliateId = currentUser.id;
     }
@@ -2491,6 +2529,12 @@ const App: React.FC = () => {
     if (!finalManagerId && finalAffiliateId) {
       const affiliateUser = users.find(u => u.id === finalAffiliateId);
       finalManagerId = affiliateUser?.managerId;
+      // Bloquear comissão se o afiliado estiver desativado
+      if (affiliateUser?.deletedAt) {
+        console.warn('[Order] Afiliado desativado detectado. Bloqueando atribuição de afiliado e gestor.');
+        finalAffiliateId = undefined;
+        finalManagerId = undefined;
+      }
     }
 
     // Guarda de consistência: manager sem afiliado indica problema de sessão
@@ -3288,8 +3332,10 @@ const App: React.FC = () => {
     isResettingPasswordRef.current = false;
 
     if (u.deletedAt) {
-      alert("Esta conta foi desativada ou solicitou exclusão. Caso deseje reativá-la, entre em contato com o suporte.");
-      await supabase.auth.signOut();
+      // Usuário desativado: permite login mas redireciona para tela restrita
+      console.warn('[Auth] Usuário desativado fez login. Redirecionando para tela de conta desativada.');
+      setCurrentUser(u);
+      setView('deactivated-dashboard');
       return;
     }
 
@@ -3329,7 +3375,7 @@ const App: React.FC = () => {
     isResettingPasswordRef.current = false;
     setForcePasswordReset(false);
 
-    const targetView = u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'store' : 'dashboard');
+    const targetView = u.deletedAt ? 'deactivated-dashboard' : (u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'store' : 'dashboard'));
     console.log('[Auth] Redirecionamento final após login:', targetView);
 
     if (redirectAfterLogin) {
@@ -3932,7 +3978,8 @@ const App: React.FC = () => {
         password: u.password,
         mustResetPassword: u.must_reset_password,
         joinedAt: u.joined_at,
-        teamGoal: u.team_goal ? parseFloat(u.team_goal) : undefined
+        teamGoal: u.team_goal ? parseFloat(u.team_goal) : undefined,
+        deletedAt: u.deleted_at
       })));
     }
 
@@ -3987,7 +4034,7 @@ const App: React.FC = () => {
         supabase.from('commissions').select('*'),
         supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(1000),
         supabase.from('withdrawal_requests').select('*').eq('user_id', currentUser.id),
-        supabase.from('users').select('*').is('deleted_at', null)
+        supabase.from('users').select('*')
       ]);
 
       if (commissionsRes.data) {
@@ -4443,6 +4490,19 @@ const App: React.FC = () => {
                 paymentConfig={paymentConfig}
                 onSubmitTestimonial={handleAddTestimonial}
                 initialTab={dashboardInitialTab}
+              />
+            </Suspense>
+          )}
+
+          {view === 'deactivated-dashboard' && currentUser && (
+            <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
+              <DeactivatedDashboardView
+                user={currentUser}
+                commissions={commissions}
+                withdrawalRequests={withdrawalRequests}
+                onWithdrawalRequest={handleWithdrawalRequest}
+                onLogout={async () => { await supabase.auth.signOut(); setCurrentUser(null); setView('home-comercial'); }}
+                rules={rules}
               />
             </Suspense>
           )}
