@@ -879,9 +879,9 @@ const AdminView: React.FC<AdminViewProps> = ({
   const ROLE_OPTIONS = [
     { value: 'AFFILIATE', label: 'Afiliado' },
     { value: 'MANAGER', label: 'Gestor' },
-    { value: 'SUPERVISORA', label: 'Supervisor(a)' },
-    { value: 'EMBAIXADORA', label: 'Embaixador(a)' },
-    { value: 'DIRETORA_EXECUTIVA', label: 'Diretora Executiva' },
+    { value: 'SUPERVISORA', label: 'Supervisor' },
+    { value: 'EMBAIXADORA', label: 'Embaixador' },
+    { value: 'DIRETORA_EXECUTIVA', label: 'Diretor Executivo' },
   ];
 
   // Estados para Config Mercado Pago
@@ -7969,11 +7969,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                         >
                           <option value="ALL">Geral (Todos os cargos)</option>
                           <option value="CUSTOMER">Cliente</option>
-                          <option value="AFFILIATE">Afiliada</option>
-                          <option value="MANAGER">Gestora</option>
-                          <option value="SUPERVISORA">Supervisora</option>
-                          <option value="EMBAIXADORA">Embaixadora</option>
-                          <option value="DIRETORA_EXECUTIVA">Diretora Executiva</option>
+                          <option value="AFFILIATE">Afiliado</option>
+                          <option value="MANAGER">Gestor</option>
+                          <option value="SUPERVISORA">Supervisor</option>
+                          <option value="EMBAIXADORA">Embaixador</option>
+                          <option value="DIRETORA_EXECUTIVA">Diretor Executivo</option>
                           <option value="ADMIN">Administrador</option>
                         </select>
                       </div>
@@ -8038,11 +8038,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <td className="px-6 py-5">
                             <span className="inline-block bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-slate-200">
                               {c.target_role ? (
-                                c.target_role === 'AFFILIATE' ? 'Afiliada' :
-                                c.target_role === 'MANAGER' ? 'Gestora' :
-                                c.target_role === 'SUPERVISORA' ? 'Supervisora' :
-                                c.target_role === 'EMBAIXADORA' ? 'Embaixadora' :
-                                c.target_role === 'DIRETORA_EXECUTIVA' ? 'Diretora Executiva' :
+                                c.target_role === 'AFFILIATE' ? 'Afiliado' :
+                                c.target_role === 'MANAGER' ? 'Gestor' :
+                                c.target_role === 'SUPERVISORA' ? 'Supervisor' :
+                                c.target_role === 'EMBAIXADORA' ? 'Embaixador' :
+                                c.target_role === 'DIRETORA_EXECUTIVA' ? 'Diretor Executivo' :
                                 c.target_role === 'CUSTOMER' ? 'Cliente' :
                                 c.target_role === 'ADMIN' ? 'Administrador' : c.target_role
                               ) : 'Geral (Todos)'}

@@ -21,9 +21,9 @@ const ROLE_LABELS: Record<string, string> = {
   CUSTOMER: 'Cliente (sem acesso de afiliado)',
   AFFILIATE: 'Afiliado',
   MANAGER: 'Gestor',
-  SUPERVISORA: 'Supervisor(a)',
-  EMBAIXADORA: 'Embaixador(a)',
-  DIRETORA_EXECUTIVA: 'Diretora Executiva',
+  SUPERVISORA: 'Supervisor',
+  EMBAIXADORA: 'Embaixador',
+  DIRETORA_EXECUTIVA: 'Diretor Executivo',
   ADMIN: 'Administrador',
 };
 
@@ -33,17 +33,17 @@ const TRANSFER_ROLES: { value: UserRole | 'DEACTIVATED'; label: string; descript
   { value: UserRole.CUSTOMER, label: 'Cliente', description: 'Perde acesso de afiliado à plataforma' },
   { value: UserRole.AFFILIATE, label: 'Afiliado' },
   { value: UserRole.MANAGER, label: 'Gestor' },
-  { value: UserRole.SUPERVISORA, label: 'Supervisor(a)' },
-  { value: UserRole.EMBAIXADORA, label: 'Embaixador(a)' },
-  { value: UserRole.DIRETORA_EXECUTIVA, label: 'Diretora Executiva' },
+  { value: UserRole.SUPERVISORA, label: 'Supervisor' },
+  { value: UserRole.EMBAIXADORA, label: 'Embaixador' },
+  { value: UserRole.DIRETORA_EXECUTIVA, label: 'Diretor Executivo' },
 ];
 
 const THRESHOLD_KEYS: { key: string; role: string; label: string }[] = [
   { key: 'PERFORMANCE_THRESHOLD_AFFILIATE', role: 'AFFILIATE', label: 'Afiliados' },
   { key: 'PERFORMANCE_THRESHOLD_MANAGER', role: 'MANAGER', label: 'Gestores' },
-  { key: 'PERFORMANCE_THRESHOLD_SUPERVISORA', role: 'SUPERVISORA', label: 'Supervisoras' },
-  { key: 'PERFORMANCE_THRESHOLD_EMBAIXADORA', role: 'EMBAIXADORA', label: 'Embaixadoras' },
-  { key: 'PERFORMANCE_THRESHOLD_DIRETORA_EXECUTIVA', role: 'DIRETORA_EXECUTIVA', label: 'Diretoras Executivas' },
+  { key: 'PERFORMANCE_THRESHOLD_SUPERVISORA', role: 'SUPERVISORA', label: 'Supervisores' },
+  { key: 'PERFORMANCE_THRESHOLD_EMBAIXADORA', role: 'EMBAIXADORA', label: 'Embaixadores' },
+  { key: 'PERFORMANCE_THRESHOLD_DIRETORA_EXECUTIVA', role: 'DIRETORA_EXECUTIVA', label: 'Diretores Executivos' },
 ];
 
 interface PerformanceRecord {

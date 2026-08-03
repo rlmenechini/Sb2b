@@ -2049,11 +2049,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
             {[
               { label: 'Total', count: team.length, icon: <Users size={16} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-              { label: 'Dir. Executivas', count: team.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
-              { label: 'Embaixadoras', count: team.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
-              { label: 'Supervisoras', count: team.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
-              { label: 'Gestoras', count: team.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
-              { label: 'Afiliadas', count: team.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
+              { label: 'Dir. Executivos', count: team.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
+              { label: 'Embaixadores', count: team.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
+              { label: 'Supervisores', count: team.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
+              { label: 'Gestores', count: team.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+              { label: 'Afiliados', count: team.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
             ].map((stat, i) => (
               <button
                 key={i}
@@ -2090,11 +2090,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '0.8rem', backgroundPosition: 'right 0.8rem center', backgroundRepeat: 'no-repeat' }}
                   >
                     <option value="ALL">Todas as Funções</option>
-                    <option value={UserRole.DIRETORA_EXECUTIVA}>Dir. Executivas</option>
-                    <option value={UserRole.EMBAIXADORA}>Embaixadoras</option>
-                    <option value={UserRole.SUPERVISORA}>Supervisoras</option>
-                    <option value={UserRole.MANAGER}>Gestoras</option>
-                    <option value={UserRole.AFFILIATE}>Afiliadas</option>
+                    <option value={UserRole.DIRETORA_EXECUTIVA}>Dir. Executivos</option>
+                    <option value={UserRole.EMBAIXADORA}>Embaixadores</option>
+                    <option value={UserRole.SUPERVISORA}>Supervisores</option>
+                    <option value={UserRole.MANAGER}>Gestores</option>
+                    <option value={UserRole.AFFILIATE}>Afiliados</option>
                   </select>
                   <button
                     onClick={() => setShowAddAffiliateModal(true)}
@@ -2155,10 +2155,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         <td className="px-4 py-2.5">
                           <div className="flex flex-col">
                             <span className="text-[10px] font-black text-slate-700 uppercase">
-                              {member.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretora Exec.' :
-                               member.role === UserRole.EMBAIXADORA ? 'Embaixadora' :
-                               member.role === UserRole.SUPERVISORA ? 'Supervisora' :
-                               member.role === UserRole.MANAGER ? 'Gestora' : 'Afiliada'}
+                              {member.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Exec.' :
+                               member.role === UserRole.EMBAIXADORA ? 'Embaixador' :
+                               member.role === UserRole.SUPERVISORA ? 'Supervisor' :
+                               member.role === UserRole.MANAGER ? 'Gestor' : 'Afiliado'}
                             </span>
                             <span className="text-[9px] font-bold text-slate-400">
                               {getUserEarnedPercentage(member.id)}%
@@ -2693,11 +2693,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <h3 className="text-2xl font-black text-slate-900 tracking-tight italic">{user.name}</h3>
             <p className="text-[10px] font-black tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">
               {user.role === UserRole.ADMIN ? 'Administrador' :
-                user.role === UserRole.MANAGER ? 'Gestora' :
-                user.role === UserRole.SUPERVISORA ? 'Supervisora' :
-                user.role === UserRole.EMBAIXADORA ? 'Embaixadora' :
-                user.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretora Executiva' :
-                  user.role === UserRole.AFFILIATE ? 'Afiliada' :
+                user.role === UserRole.MANAGER ? 'Gestor' :
+                user.role === UserRole.SUPERVISORA ? 'Supervisor' :
+                user.role === UserRole.EMBAIXADORA ? 'Embaixador' :
+                user.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Executivo' :
+                  user.role === UserRole.AFFILIATE ? 'Afiliado' :
                     'Cliente'}
             </p>
 
