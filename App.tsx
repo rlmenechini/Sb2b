@@ -1988,7 +1988,8 @@ const App: React.FC = () => {
 
       // Geração automática de código se for parceiro e não tiver um
       let finalAffiliateCode = user.affiliateCode;
-      if ((user.role === UserRole.MANAGER || user.role === UserRole.AFFILIATE) && !finalAffiliateCode) {
+      const rolesWithCode = [UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA];
+      if (rolesWithCode.includes(user.role as UserRole) && !finalAffiliateCode) {
         finalAffiliateCode = generateAffiliateCode();
       }
 
@@ -2071,8 +2072,9 @@ const App: React.FC = () => {
       let autoAffiliateCode: string | undefined = undefined;
       const currentUserData = users.find(u => u.id === id) || (currentUser?.id === id ? currentUser : null);
       const targetRole = updates.role || currentUserData?.role;
+      const rolesWithCode = [UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA];
 
-      if ((targetRole === UserRole.MANAGER || targetRole === UserRole.AFFILIATE) &&
+      if (targetRole && rolesWithCode.includes(targetRole as UserRole) &&
         !currentUserData?.affiliateCode && !updates.affiliateCode) {
         autoAffiliateCode = generateAffiliateCode();
         dbUpdates.affiliate_code = autoAffiliateCode;
