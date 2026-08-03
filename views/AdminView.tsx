@@ -590,6 +590,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [contracts, setContracts] = useState<any[]>([]);
   const [showContractForm, setShowContractForm] = useState(false);
   const [newContract, setNewContract] = useState({ version: '', content: '', target_role: 'ALL' });
+  const [previewContract, setPreviewContract] = useState<any | null>(null);
 
   const loadContracts = async () => {
     try {
@@ -8003,27 +8004,40 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-6">
-                {contracts.map((c) => (
-                  <div key={c.id} className={`bg-white p-8 rounded-[2.5rem] border ${c.is_active
-                    ? 'border-blue-200 ring-2 ring-blue-50'
-                    : 'border-amber-200 ring-2 ring-amber-50/50'
-                    } shadow-sm flex flex-col md:flex-row gap-6 items-start transition-all hover:border-slate-200`}>
-                    <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${c.is_active ? 'bg-blue-600 text-white' : 'bg-amber-100 text-amber-500'
-                      }`}>
-                      {c.is_active ? <CheckCircle size={24} /> : <FileText size={24} />}
-                    </div>
-                    <div className="flex-1 space-y-4">
-                      <div className="flex justify-between items-start flex-wrap gap-4">
-                        <div>
-                          <div className="flex items-center gap-3 flex-wrap">
-                            <h4 className="text-xl font-black text-slate-900 tracking-tight">Versão {c.version}</h4>
-                            {c.is_active
-                              ? <span className="bg-blue-50 text-blue-600 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-blue-100">Ativo</span>
-                              : <span className="bg-amber-50 text-amber-600 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-amber-200">Rascunho</span>
-                            }
-                            <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-slate-200">
-                              Cargo: {c.target_role ? (
+              <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50/50">
+                        <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 tracking-widest">Status</th>
+                        <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400 tracking-widest">Versão</th>
+                        <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400 tracking-widest">Cargo Alvo</th>
+                        <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400 tracking-widest">Conteúdo</th>
+                        <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400 tracking-widest">Data</th>
+                        <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400 tracking-widest">Hash</th>
+                        <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400 tracking-widest text-right">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {contracts.map((c) => (
+                        <tr key={c.id} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="px-8 py-5">
+                            {c.is_active ? (
+                              <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-600 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-blue-100">
+                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" /> Ativo
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-600 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-amber-200">
+                                Rascunho
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-6 py-5 font-black text-slate-900 text-sm">
+                            Versão {c.version}
+                          </td>
+                          <td className="px-6 py-5">
+                            <span className="inline-block bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-slate-200">
+                              {c.target_role ? (
                                 c.target_role === 'AFFILIATE' ? 'Afiliada' :
                                 c.target_role === 'MANAGER' ? 'Gestora' :
                                 c.target_role === 'SUPERVISORA' ? 'Supervisora' :
@@ -8033,48 +8047,83 @@ const AdminView: React.FC<AdminViewProps> = ({
                                 c.target_role === 'ADMIN' ? 'Administrador' : c.target_role
                               ) : 'Geral (Todos)'}
                             </span>
-                          </div>
-                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
-                            {c.is_active ? 'Publicado' : 'Criado'} em: {new Date(c.created_at).toLocaleString('pt-BR')}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {!c.is_active && (
-                            <>
+                          </td>
+                          <td className="px-6 py-5 max-w-xs truncate text-xs text-slate-500 font-medium">
+                            {c.content}
+                          </td>
+                          <td className="px-6 py-5 text-[10px] text-slate-400 font-bold uppercase tracking-widest">
+                            {new Date(c.created_at).toLocaleString('pt-BR')}
+                          </td>
+                          <td className="px-6 py-5">
+                            <code className="text-[10px] bg-slate-50 px-2 py-1 rounded text-slate-600 border border-slate-100 font-mono">
+                              {c.content_hash?.substring(0, 8)}...
+                            </code>
+                          </td>
+                          <td className="px-8 py-5 text-right">
+                            <div className="flex items-center justify-end gap-2">
                               <button
-                                onClick={() => handlePublishContract(c.id, c.target_role || null)}
-                                className="px-4 py-2 bg-[#002b5c] text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:brightness-110 flex items-center gap-1.5 shadow-lg shadow-blue-100"
+                                onClick={() => setPreviewContract(c)}
+                                className="p-2 bg-slate-50 hover:bg-slate-100 text-slate-500 rounded-lg text-[10px] font-black uppercase tracking-widest border border-slate-200/60 transition-all"
+                                title="Visualizar"
                               >
-                                <Send size={12} /> Publicar
+                                <Eye size={12} />
                               </button>
-                              <button
-                                onClick={() => handleDeleteContract(c.id)}
-                                className="px-4 py-2 bg-red-50 text-red-400 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-red-100 flex items-center gap-1.5"
-                              >
-                                <Trash2 size={12} /> Excluir
-                              </button>
-                            </>
-                          )}
-                          <div className="text-right">
-                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mb-1">Hash</p>
-                            <code className="text-[10px] bg-slate-50 px-2 py-1 rounded text-slate-600 border border-slate-100">{c.content_hash?.substring(0, 16)}...</code>
-                          </div>
-                        </div>
+                              {!c.is_active && (
+                                <>
+                                  <button
+                                    onClick={() => handlePublishContract(c.id, c.target_role || null)}
+                                    className="p-2 bg-[#002b5c] text-white rounded-lg text-[10px] font-black uppercase tracking-widest hover:brightness-110 shadow-md shadow-blue-100 transition-all"
+                                    title="Publicar"
+                                  >
+                                    <Send size={12} />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteContract(c.id)}
+                                    className="p-2 bg-red-50 hover:bg-red-100 text-red-400 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all"
+                                    title="Excluir"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {contracts.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="px-8 py-16 text-center">
+                            <ShieldCheck size={36} className="mx-auto text-slate-300 mb-3" />
+                            <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">Nenhum contrato cadastrado</p>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {previewContract && (
+                <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+                  <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col animate-in zoom-in-95 duration-200">
+                    <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+                      <div>
+                        <h3 className="text-xl font-black text-[#002b5c] italic tracking-tight">Visualizar Contrato</h3>
+                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Versão {previewContract.version}</p>
                       </div>
-                      <div className="p-6 bg-slate-50 rounded-2xl border border-slate-100 max-h-[150px] overflow-y-auto">
-                        <pre className="text-xs text-slate-600 font-medium whitespace-pre-wrap font-sans">{c.content.substring(0, 1000)}...</pre>
-                      </div>
+                      <button onClick={() => setPreviewContract(null)} className="p-2 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-50 transition-all">
+                        <X size={20} />
+                      </button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto py-6 whitespace-pre-wrap text-sm text-slate-600 font-sans leading-relaxed">
+                      {previewContract.content}
+                    </div>
+                    <div className="pt-4 border-t border-slate-100 flex justify-end">
+                      <button onClick={() => setPreviewContract(null)} className="px-6 py-3 bg-[#002b5c] text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:brightness-110 shadow-lg shadow-blue-100">Fechar</button>
                     </div>
                   </div>
-                ))}
-
-                {contracts.length === 0 && (
-                  <div className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-[2.5rem] p-20 text-center">
-                    <ShieldCheck size={48} className="mx-auto text-slate-300 mb-4" />
-                    <h4 className="text-slate-400 font-black uppercase tracking-widest">Nenhum contrato encontrado</h4>
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
           {activeTab === 'home-comercial' && (
