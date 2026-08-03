@@ -7,6 +7,8 @@ import {
 import { supabase } from '../src/lib/supabase';
 import { User, UserRole, Commission } from '../types';
 
+import { Calendar } from 'lucide-react';
+
 const MONITORED_ROLES: UserRole[] = [
   UserRole.AFFILIATE,
   UserRole.MANAGER,
@@ -92,10 +94,14 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
   // Thresholds (editable)
   const [thresholds, setThresholds] = useState<Record<string, number>>({});
 
+
   // Filters for history
   const [histYear, setHistYear] = useState(new Date().getFullYear());
   const [histMonth, setHistMonth] = useState(new Date().getMonth() || 12);
   const [histRole, setHistRole] = useState('ALL');
+
+  // Breakdown records preloaded
+  const [flaggedBreakdowns, setFlaggedBreakdowns] = useState<Record<string, Record<string, number>>>({});
 
   // Filter for flagged section
   const [flaggedRoleFilter, setFlaggedRoleFilter] = useState('ALL');
@@ -168,6 +174,49 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
       return user?.role === flaggedRoleFilter;
     });
   }, [flaggedRecords, flaggedRoleFilter, users]);
+
+  // Pre-load breakdowns for flagged users
+  useEffect(() => {
+    if (flaggedRecords.length === 0) {
+      setFlaggedBreakdowns({});
+      return;
+    }
+    const loadBreakdowns = async () => {
+      try {
+        const userIds = flaggedRecords.map(r => r.user_id);
+        const maxMonths = 12;
+        const now = new Date();
+        const startDate = new Date(now);
+        startDate.setMonth(startDate.getMonth() - maxMonths);
+
+        const { data: orders } = await supabase
+          .from('orders')
+          .select('affiliate_id, total, shipping_cost, created_at')
+          .in('affiliate_id', userIds)
+          .in('status', ['DELIVERED', 'SHIPPED', 'APPROVED', 'LABEL_GENERATED', 'PRINT_LABEL'])
+          .gte('created_at', startDate.toISOString())
+          .lte('created_at', now.toISOString());
+        
+        if (!orders) return;
+        
+        const breakdowns: Record<string, Record<string, number>> = {};
+        userIds.forEach(uid => { breakdowns[uid] = {}; });
+        
+        orders.forEach(o => {
+          if (!o.affiliate_id) return;
+          const orderDate = new Date(o.created_at);
+          const monthKey = orderDate.toLocaleString('pt-BR', { month: 'short', year: '2-digit' }).toUpperCase();
+          if (!breakdowns[o.affiliate_id][monthKey]) breakdowns[o.affiliate_id][monthKey] = 0;
+          breakdowns[o.affiliate_id][monthKey] += (Number(o.total) || 0) - (Number(o.shipping_cost) || 0);
+        });
+        
+        setFlaggedBreakdowns(breakdowns);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    loadBreakdowns();
+  }, [flaggedRecords]);
 
   // History records with filters
   const historyRecords = useMemo(() => {
@@ -511,6 +560,31 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
                               <span>Pessoal: {formatCurrency(rec.personal_sales)} / {formatCurrency(rec.personal_goal)}</span>
                               {rec.team_goal > 0 && <span>Equipe: {formatCurrency(rec.team_sales)} / {formatCurrency(rec.team_goal)}</span>}
                             </div>
+                            <div className="mt-2 bg-slate-50 p-2 rounded-lg border border-slate-100 w-fit">
+                              <p className="text-[9px] font-black uppercase text-slate-400 mb-1 flex items-center gap-1">
+                                <Calendar size={10} /> Mês a Mês (Vendido)
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                {(() => {
+                                    const tKey = THRESHOLD_KEYS.find(k => k.role === user?.role)?.key;
+                                    const monthsNum = tKey ? (thresholds[tKey] ?? 3) : 3;
+                                    const blocks = [];
+                                    for (let i = 0; i < monthsNum; i++) {
+                                      const d = new Date();
+                                      d.setMonth(d.getMonth() - i);
+                                      const mKey = d.toLocaleString('pt-BR', { month: 'short', year: '2-digit' }).toUpperCase();
+                                      const val = flaggedBreakdowns[rec.user_id]?.[mKey] || 0;
+                                      blocks.push(
+                                        <div key={mKey} className="bg-white px-2 py-1 rounded border border-slate-200">
+                                          <span className="text-[9px] font-bold text-slate-400 block">{mKey}</span>
+                                          <span className="text-[10px] font-black text-slate-700">{formatCurrency(val)}</span>
+                                        </div>
+                                      );
+                                    }
+                                    return blocks;
+                                })()}
+                              </div>
+                            </div>
                           </div>
                         </div>
                         <div className="flex gap-2 shrink-0">
@@ -531,6 +605,7 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
           </div>
         )}
       </div>
+
 
 
 

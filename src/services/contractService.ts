@@ -6,6 +6,7 @@ export interface Contract {
   content: string;
   content_hash: string;
   is_active: boolean;
+  target_role?: string | null;
   created_at: string;
 }
 

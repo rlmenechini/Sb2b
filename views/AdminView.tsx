@@ -589,7 +589,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Estados para Gestão de Contratos
   const [contracts, setContracts] = useState<any[]>([]);
   const [showContractForm, setShowContractForm] = useState(false);
-  const [newContract, setNewContract] = useState({ version: '', content: '' });
+  const [newContract, setNewContract] = useState({ version: '', content: '', target_role: 'ALL' });
 
   const loadContracts = async () => {
     try {
@@ -612,9 +612,16 @@ const AdminView: React.FC<AdminViewProps> = ({
     }
 
     try {
-      // If publishing, deactivate all other active contracts
+      const targetRoleVal = newContract.target_role === 'ALL' ? null : newContract.target_role;
+
+      // If publishing, deactivate all other active contracts of the same target_role
       if (publishNow) {
-        await supabase.from('contracts').update({ is_active: false }).eq('is_active', true);
+        const query = supabase.from('contracts').update({ is_active: false }).eq('is_active', true);
+        if (targetRoleVal === null) {
+          await query.is('target_role', null);
+        } else {
+          await query.eq('target_role', targetRoleVal);
+        }
       }
 
       let hashHex = '';
@@ -653,7 +660,8 @@ const AdminView: React.FC<AdminViewProps> = ({
         version: newContract.version,
         content: newContract.content,
         content_hash: hashHex,
-        is_active: publishNow
+        is_active: publishNow,
+        target_role: targetRoleVal
       });
 
       if (error) throw error;
@@ -661,17 +669,23 @@ const AdminView: React.FC<AdminViewProps> = ({
       setSuccessMessage(publishNow ? 'Contrato publicado com sucesso!' : 'Rascunho salvo com sucesso!');
       setTimeout(() => setSuccessMessage(null), 5000);
       setShowContractForm(false);
-      setNewContract({ version: '', content: '' });
+      setNewContract({ version: '', content: '', target_role: 'ALL' });
       loadContracts();
     } catch (err: any) {
       alert('Erro ao salvar contrato: ' + err.message);
     }
   };
 
-  const handlePublishContract = async (contractId: string) => {
-    if (!window.confirm('Publicar este contrato? Todos os afiliados e gestores deverão re-aceitar os termos.')) return;
+  const handlePublishContract = async (contractId: string, targetRole: string | null) => {
+    if (!window.confirm('Publicar este contrato? Todos os usuários com este cargo deverão re-aceitar os termos.')) return;
     try {
-      await supabase.from('contracts').update({ is_active: false }).eq('is_active', true);
+      const query = supabase.from('contracts').update({ is_active: false }).eq('is_active', true);
+      if (targetRole === null) {
+        await query.is('target_role', null);
+      } else {
+        await query.eq('target_role', targetRole);
+      }
+      
       const { error } = await supabase.from('contracts').update({ is_active: true }).eq('id', contractId);
       if (error) throw error;
       setSuccessMessage('Contrato publicado com sucesso!');
@@ -6970,18 +6984,6 @@ const AdminView: React.FC<AdminViewProps> = ({
                   {openConfigSections.goals && (
                   <div className="space-y-4 pt-2 border-t border-slate-100">
 
-                  <div className="flex items-center gap-3">
-                    <div className="space-y-1 w-40">
-                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Meses de Avaliação</label>
-                      <input type="number" min={1} max={12}
-                        value={tempRules.GOAL_MONTHS_TO_CHECK ?? 1}
-                        onChange={e => setTempRules({ ...tempRules, GOAL_MONTHS_TO_CHECK: parseInt(e.target.value) || 1 })}
-                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
-                      />
-                      <p className="text-[9px] text-slate-400 font-bold ml-1">Nº de meses anteriores</p>
-                    </div>
-                  </div>
-
                   {/* Afiliado */}
                   <div className="border-t border-slate-100 pt-3">
                     <p className="text-[9px] font-black uppercase text-slate-500 tracking-widest mb-2 flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-400 inline-block"></span> Afiliado</p>
@@ -7952,10 +7954,27 @@ const AdminView: React.FC<AdminViewProps> = ({
               {showContractForm && (
                 <div className="bg-white p-8 rounded-[2.5rem] border-2 border-dashed border-[#002b5c]/20 animate-in slide-in-from-top-4 duration-300">
                   <div className="space-y-6">
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">VERSÃO (Ex: v1.1)</label>
                         <input value={newContract.version} onChange={e => setNewContract({ ...newContract, version: e.target.value })} placeholder="v1.1" className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold" />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">CARGO / FUNÇÃO ALVO</label>
+                        <select 
+                          value={newContract.target_role} 
+                          onChange={e => setNewContract({ ...newContract, target_role: e.target.value })} 
+                          className="w-full bg-slate-50 border border-slate-100 px-6 py-4 rounded-2xl font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all"
+                        >
+                          <option value="ALL">Geral (Todos os cargos)</option>
+                          <option value="CUSTOMER">Cliente</option>
+                          <option value="AFFILIATE">Afiliada</option>
+                          <option value="MANAGER">Gestora</option>
+                          <option value="SUPERVISORA">Supervisora</option>
+                          <option value="EMBAIXADORA">Embaixadora</option>
+                          <option value="DIRETORA_EXECUTIVA">Diretora Executiva</option>
+                          <option value="ADMIN">Administrador</option>
+                        </select>
                       </div>
                     </div>
                     <div className="space-y-2">
@@ -8003,6 +8022,17 @@ const AdminView: React.FC<AdminViewProps> = ({
                               ? <span className="bg-blue-50 text-blue-600 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-blue-100">Ativo</span>
                               : <span className="bg-amber-50 text-amber-600 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-amber-200">Rascunho</span>
                             }
+                            <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-slate-200">
+                              Cargo: {c.target_role ? (
+                                c.target_role === 'AFFILIATE' ? 'Afiliada' :
+                                c.target_role === 'MANAGER' ? 'Gestora' :
+                                c.target_role === 'SUPERVISORA' ? 'Supervisora' :
+                                c.target_role === 'EMBAIXADORA' ? 'Embaixadora' :
+                                c.target_role === 'DIRETORA_EXECUTIVA' ? 'Diretora Executiva' :
+                                c.target_role === 'CUSTOMER' ? 'Cliente' :
+                                c.target_role === 'ADMIN' ? 'Administrador' : c.target_role
+                              ) : 'Geral (Todos)'}
+                            </span>
                           </div>
                           <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
                             {c.is_active ? 'Publicado' : 'Criado'} em: {new Date(c.created_at).toLocaleString('pt-BR')}
@@ -8012,7 +8042,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           {!c.is_active && (
                             <>
                               <button
-                                onClick={() => handlePublishContract(c.id)}
+                                onClick={() => handlePublishContract(c.id, c.target_role || null)}
                                 className="px-4 py-2 bg-[#002b5c] text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:brightness-110 flex items-center gap-1.5 shadow-lg shadow-blue-100"
                               >
                                 <Send size={12} /> Publicar
