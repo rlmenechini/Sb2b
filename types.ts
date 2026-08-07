@@ -141,6 +141,7 @@ export interface Product {
   };
   fragranceIcon?: string;
   is_enabled?: boolean;
+  showFragrance?: boolean;
 }
 
 export interface UserAddress {

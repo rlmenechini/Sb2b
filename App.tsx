@@ -781,6 +781,7 @@ const App: React.FC = () => {
         height: p.height ? parseFloat(p.height) : undefined,
         length: p.length ? parseFloat(p.length) : undefined,
         is_enabled: p.is_enabled ?? true,
+        showFragrance: p.show_fragrance ?? true,
       });
 
       // Timeout de 8s para queries em rede móvel lenta
@@ -3842,7 +3843,8 @@ const App: React.FC = () => {
         usage_instructions: product.usageInstructions,
         important_info: product.importantInfo,
         included_items: product.includedItems,
-        is_enabled: product.is_enabled
+        is_enabled: product.is_enabled,
+        show_fragrance: product.showFragrance ?? true
       });
 
       const { error } = await supabase.from('products').insert(payload);
@@ -3892,7 +3894,8 @@ const App: React.FC = () => {
         usage_instructions: updatedProduct.usageInstructions,
         important_info: updatedProduct.importantInfo,
         included_items: updatedProduct.includedItems,
-        is_enabled: updatedProduct.is_enabled
+        is_enabled: updatedProduct.is_enabled,
+        show_fragrance: updatedProduct.showFragrance ?? true
       });
 
       const { error } = await supabase.from('products').update(payload).eq('id', updatedProduct.id);

@@ -486,7 +486,8 @@ const AdminView: React.FC<AdminViewProps> = ({
     variationSkus: {} as { [key: string]: string },
     variationImages: {} as { [key: string]: string },
     fragranceIcon: '',
-    is_enabled: true
+    is_enabled: true,
+    showFragrance: true
   });
 
   // Estados para Cupons
@@ -1939,8 +1940,9 @@ const AdminView: React.FC<AdminViewProps> = ({
       variationDimensions: productForm.variationDimensions,
       variationSkus: Object.keys(productForm.variationSkus).length > 0 ? productForm.variationSkus : undefined,
       variationImages: Object.keys(productForm.variationImages).length > 0 ? productForm.variationImages : undefined,
-      fragranceIcon: productForm.fragranceIcon || undefined,
-      is_enabled: productForm.is_enabled
+      fragranceIcon: productForm.fragranceIcon,
+      is_enabled: productForm.is_enabled,
+      showFragrance: productForm.showFragrance
     };
     if (editingProduct) onUpdateProduct(data);
     else onAddProduct(data);
@@ -4692,7 +4694,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true }); setProductFormTab('info'); setShowAddProduct(true); }}
+                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true, showFragrance: true }); setProductFormTab('info'); setShowAddProduct(true); }}
                     className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-md active:scale-95"
                   >
                     <PlusCircle size={16} /> Novo Produto
@@ -4773,8 +4775,24 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                         {/* UPLOAD DO ÍCONE DA FRAGRÂNCIA */}
                         <div className="space-y-3 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
-                          <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🎨 Ícone/Ilustração da Fragrância (No topo do card)</label>
-                          <p className="text-[9px] text-slate-400 font-medium ml-1">Imagem que aparecerá logo acima do frasco do produto (ex: ramo de lavanda, folhas, etc.)</p>
+                          <div className="flex justify-between items-center flex-wrap gap-4">
+                            <div>
+                              <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🎨 Ícone/Ilustração da Fragrância (No topo do card)</label>
+                              <p className="text-[9px] text-slate-400 font-medium ml-1">Imagem que aparecerá logo acima do frasco do produto (ex: ramo de lavanda, folhas, etc.)</p>
+                            </div>
+                            <div className="flex items-center">
+                              <label className="flex items-center gap-2 cursor-pointer group">
+                                <div className="relative">
+                                  <input type="checkbox" className="sr-only peer" checked={productForm.showFragrance} onChange={e => setProductForm({ ...productForm, showFragrance: e.target.checked })} />
+                                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                                </div>
+                                <div className="flex flex-col">
+                                  <span className="text-[9px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Exibir Nome e Ícone</span>
+                                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Mostrar fragrância no topo do card</span>
+                                </div>
+                              </label>
+                            </div>
+                          </div>
 
                           {productForm.fragranceIcon && (
                             <div className="relative w-28 h-12 rounded-xl overflow-hidden border border-slate-200 bg-white flex items-center justify-center">
@@ -5057,7 +5075,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </td>
                               <td className="px-4 py-2.5 text-right">
                                 <div className="flex justify-end gap-1.5">
-                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false, showFragrance: p.showFragrance !== false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
                                   <button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-lg"><Trash2 size={16} /></button>
                                 </div>
                               </td>
@@ -6157,6 +6175,113 @@ const AdminView: React.FC<AdminViewProps> = ({
               </div>
             )
           }
+
+          {showTestimonialForm && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+              <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 flex flex-col">
+                <div className="bg-[#002b5c] px-5 py-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center">
+                      <Star size={14} className="text-white" />
+                    </div>
+                    <h3 className="text-xs font-black uppercase text-white tracking-wider">{editingTestimonial ? 'Editar Depoimento' : 'Novo Depoimento'}</h3>
+                  </div>
+                  <button onClick={() => setShowTestimonialForm(false)} className="p-1.5 text-white/60 hover:text-white rounded-lg hover:bg-white/10 transition-all">
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <form onSubmit={handleTestimonialSubmit} className="p-4 space-y-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Nome *</label>
+                    <input
+                      required
+                      placeholder="Ex: João Silva"
+                      value={testimonialForm.name}
+                      onChange={e => setTestimonialForm({ ...testimonialForm, name: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Cargo / Subtítulo *</label>
+                    <input
+                      required
+                      placeholder="Ex: Cliente Satisfeito / Afiliado"
+                      value={testimonialForm.role}
+                      onChange={e => setTestimonialForm({ ...testimonialForm, role: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-450 block ml-1">Avatar / Imagem de Perfil (Opcional)</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="URL da imagem de perfil..."
+                        value={testimonialForm.avatar}
+                        onChange={e => setTestimonialForm({ ...testimonialForm, avatar: e.target.value })}
+                        className="flex-1 bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                      />
+                      <div className="relative">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleTestimonialAvatarUpload}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        />
+                        <button type="button" className="px-4 py-2 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap h-full">
+                          <Upload size={14} /> Upload
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Nota (1 a 5) *</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={testimonialForm.rating}
+                      onChange={e => setTestimonialForm({ ...testimonialForm, rating: parseInt(e.target.value) || 5 })}
+                      className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-0.5">Depoimento *</label>
+                    <textarea
+                      required
+                      rows={4}
+                      placeholder="Escreva o texto do depoimento aqui..."
+                      value={testimonialForm.content}
+                      onChange={e => setTestimonialForm({ ...testimonialForm, content: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:border-[#002b5c] focus:bg-white transition-all resize-none"
+                    />
+                  </div>
+
+                  <div className="flex gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowTestimonialForm(false)}
+                      className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest transition-all"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 bg-[#002b5c] hover:brightness-110 text-white py-3 rounded-xl font-black uppercase text-[10px] tracking-widest transition-all"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
 
 
 

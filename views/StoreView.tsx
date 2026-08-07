@@ -176,16 +176,20 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         }}
         className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-3 space-y-1 sm:space-y-2 cursor-pointer ${cardStyle.bg} ${cardStyle.border}`}
       >
-        <div className="text-center">
-          <h4 className={`text-xs sm:text-sm font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
-        </div>
+        {product.showFragrance !== false && (fragrance.name !== 'Sem Aroma' || product.fragranceIcon) && (
+          <>
+            <div className="text-center">
+              <h4 className={`text-xs sm:text-sm font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
+            </div>
 
-        {product.fragranceIcon ? (
-          <div className="flex justify-center items-center h-20 w-full overflow-hidden mt-0">
-            <img src={product.fragranceIcon} alt="Fragrância ícone" className="h-full object-contain mix-blend-multiply" />
-          </div>
-        ) : (
-          renderFragranceIllustration()
+            {product.fragranceIcon ? (
+              <div className="flex justify-center items-center h-20 w-full overflow-hidden mt-0">
+                <img src={product.fragranceIcon} alt="Fragrância ícone" className="h-full object-contain mix-blend-multiply" />
+              </div>
+            ) : (
+              renderFragranceIllustration()
+            )}
+          </>
         )}
 
         <div className="relative aspect-[5/4] w-full flex items-center justify-center -my-1 overflow-hidden">
@@ -364,7 +368,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 if (subCategories.length === 0) {
                   return (
                     <section className="px-4 md:px-8 lg:px-16">
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
                         {catProducts.map(p => <ProductCard key={p.id} product={p} />)}
                       </div>
                     </section>
@@ -383,7 +387,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                               {sub.name}
                             </h4>
                           </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
                             {subProducts.map(p => <ProductCard key={p.id} product={p} />)}
                           </div>
                         </section>
@@ -400,7 +404,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                               Outros Produtos
                             </h4>
                           </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
                             {noSubProducts.map(p => <ProductCard key={p.id} product={p} />)}
                           </div>
                         </section>
@@ -475,7 +479,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                   </div>
                   <h2 className="text-sm sm:text-lg font-bold text-slate-700 tracking-wide uppercase">{section.category.name}</h2>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
                   {section.products.map(p => <ProductCard key={p.id} product={p} />)}
                 </div>
               </section>
@@ -488,7 +492,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 </div>
                 <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Todos os Produtos</h2>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
                 {products.filter(p => p.is_enabled !== false && p.id !== 'p_kit_adesao').map(p => <ProductCard key={p.id} product={p} />)}
               </div>
             </section>
