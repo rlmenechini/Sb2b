@@ -342,7 +342,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
           <div className="animate-in fade-in duration-500 space-y-8">
             {(() => {
               const cat = categories.find(c => c.id === selectedCategoryId);
-              const titleText = cat ? `Escolha os produtos de ${cat.name.toLowerCase()}` : '';
+              const titleText = cat ? (cat.name.toLowerCase().includes('difusor') ? 'Escolha seu difusor preferido' : `Escolha os produtos de ${cat.name.toLowerCase()}`) : '';
               const subtitleText = cat?.description || (cat?.name.toLowerCase().includes('difusor') ? 'Fragrâncias exclusivas para harmonizar e perfumar o seu ambiente' : 'Soluções de alta qualidade para sua casa');
 
               return (
