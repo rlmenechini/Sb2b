@@ -346,13 +346,13 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               const subtitleText = cat ? `Soluções eficientes para limpeza de superfícies` : '';
 
               return (
-                <section className="text-center px-4 max-w-4xl mx-auto my-5 sm:my-8 space-y-1.5">
-                  <h3 className="text-slate-900 font-bold text-base sm:text-2xl tracking-tight rounded-sm">
+                <section className="text-center px-4 max-w-4xl mx-auto my-5 sm:my-8 space-y-2">
+                  <span className="text-xs sm:text-sm font-black uppercase text-[#9D53EB] tracking-widest block">
                     {titleText}
-                  </h3>
-                  <p className="text-slate-400 font-medium text-xs sm:text-sm">
+                  </span>
+                  <h3 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-[#002b5c] tracking-tight leading-tight">
                     {subtitleText}
-                  </p>
+                  </h3>
                 </section>
               );
             })()}
