@@ -463,11 +463,13 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       {/* 4. LINHAS DE PRODUTOS */}
       <section className="bg-slate-50 pt-6 pb-2 border-y border-slate-100 w-full">
         <div className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 space-y-4 sm:space-y-6">
-          <div className="text-center space-y-1">
-            <h2 className="text-xl sm:text-2xl md:text-3xl font-bold text-[#2E1A47] tracking-tight leading-tight">
+          <div className="text-center space-y-2">
+            <span className="text-[10px] sm:text-[11px] font-black uppercase text-[#8b5cf6] tracking-widest block">
               Escolha o que sua casa precisa.
+            </span>
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-[#002b5c] tracking-tight leading-tight">
+              Clique em uma categoria e descubra todos os produtos da linha.
             </h2>
-            <p className="text-xs sm:text-sm text-slate-400 font-medium">Clique em uma categoria e descubra todos os produtos da linha.</p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-8">
             {config.lines.sort((a,b) => a.order - b.order).map((line) => (
