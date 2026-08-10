@@ -464,7 +464,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       <section className="bg-slate-50 pt-6 pb-2 border-y border-slate-100 w-full">
         <div className="w-full md:max-w-[92%] mx-auto px-4 md:px-6 space-y-4 sm:space-y-6">
           <div className="text-center space-y-2">
-            <span className="text-[10px] sm:text-[11px] font-black uppercase text-[#8b5cf6] tracking-widest block">
+            <span className="text-xs sm:text-sm font-black uppercase text-[#8b5cf6] tracking-widest block">
               Escolha o que sua casa precisa.
             </span>
             <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-[#002b5c] tracking-tight leading-tight">
