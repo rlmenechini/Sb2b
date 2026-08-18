@@ -4064,16 +4064,16 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                               <div className="space-y-1">
                                 <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">NOME COMPLETO *</label>
-                                <input required value={userForm.name} onChange={e => setUserForm({ ...userForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                                <input required value={userForm.name} onChange={e => setUserForm({ ...userForm, name: e.target.value })} autoComplete="off" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
                               </div>
                               <div className="space-y-1">
                                 <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">E-MAIL *</label>
-                                <input required type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                                <input required type="email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} autoComplete="off" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
                               </div>
                               <div className="space-y-1">
                                 <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">CPF/CNPJ *</label>
                                 <div className="relative">
-                                  <input required type={showCPF ? "text" : "password"} value={userForm.cpf} onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })} placeholder="000.000.000-00" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 pr-10 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                                  <input required type={showCPF ? "text" : "password"} value={userForm.cpf} onChange={e => setUserForm({ ...userForm, cpf: maskCPF(e.target.value) })} autoComplete="new-password" placeholder="000.000.000-00" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 pr-10 rounded-xl font-bold text-sm outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
                                   <button type="button" onClick={() => setShowCPF(!showCPF)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#002b5c] transition-colors">{showCPF ? <EyeOff size={14} /> : <Eye size={14} />}</button>
                                 </div>
                               </div>

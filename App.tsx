@@ -702,6 +702,20 @@ const App: React.FC = () => {
       setUsers(data.map((u: any) => formatUserData(u)));
     });
 
+    runFetch('testimonials', supabase.from('testimonials').select('*'), (data) => {
+      setTestimonials(data.map((t: any) => ({
+        id: t.id,
+        name: t.name,
+        role: t.role,
+        content: t.content,
+        rating: t.rating,
+        avatar: t.avatar,
+        status: t.status,
+        userId: t.user_id,
+        productId: t.product_id
+      })));
+    });
+
     handleRefreshBlingQueue();
     hasLoadedDeferredRef.current = true;
   }, [handleRefreshBlingQueue]);
@@ -1942,7 +1956,18 @@ const App: React.FC = () => {
       // 1. Criar Usuário no Supabase Auth (usando cliente temporário)
       const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
       const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-      const tempClient = createClient(supabaseUrl, supabaseAnonKey);
+      const tempClient = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          storage: {
+            getItem: () => null,
+            setItem: () => {},
+            removeItem: () => {}
+          }
+        }
+      });
 
       const { data: authData, error: authError } = await tempClient.auth.signUp({
         email: user.email,
@@ -4363,7 +4388,7 @@ const App: React.FC = () => {
                   }}
                   currentUser={currentUser}
                   testimonials={testimonials}
-                  onAddTestimonial={(t) => setTestimonials(prev => [...prev, t])}
+                  onAddTestimonial={handleAddTestimonial}
                   initialSize={initialProductSize}
                 />
               </div>
