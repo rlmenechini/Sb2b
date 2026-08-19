@@ -6097,11 +6097,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                       <div key={t.id} className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col group relative overflow-hidden">
                         {/* Status Badge */}
                         <div className="absolute top-0 right-0">
-                          <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${t.status === 'APPROVED' ? 'bg-green-100 text-green-700' :
-                            t.status === 'REJECTED' ? 'bg-red-100 text-red-700' :
+                          <span className={`px-4 py-1.5 rounded-bl-2xl text-[8px] font-black uppercase tracking-widest ${t.status?.toUpperCase() === 'APPROVED' ? 'bg-green-100 text-green-700' :
+                            t.status?.toUpperCase() === 'REJECTED' ? 'bg-red-100 text-red-700' :
                               'bg-amber-100 text-amber-700'
                             }`}>
-                            {t.status === 'APPROVED' ? 'Aprovado' : t.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
+                            {t.status?.toUpperCase() === 'APPROVED' ? 'Aprovado' : t.status?.toUpperCase() === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
                           </span>
                         </div>
 
@@ -6138,7 +6138,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         </div>
 
                         <div className="mt-8 flex gap-2">
-                          {t.status === 'PENDING' && (
+                          {(!t.status || t.status.toUpperCase() === 'PENDING') && (
                             <>
                               <button
                                 onClick={() => onUpdateTestimonialStatus?.(t.id, 'APPROVED')}
@@ -6154,7 +6154,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </button>
                             </>
                           )}
-                          {(t.status === 'APPROVED' || t.status === 'REJECTED') && (
+                          {(t.status && (t.status.toUpperCase() === 'APPROVED' || t.status.toUpperCase() === 'REJECTED')) && (
                             <button
                               onClick={() => onUpdateTestimonialStatus?.(t.id, 'PENDING')}
                               className="flex-1 bg-slate-50 text-slate-400 py-3 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-slate-200 transition-all"

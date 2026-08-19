@@ -688,8 +688,12 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                     className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col gap-4"
                   >
                     <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-100 bg-slate-50">
-                        <img src={testimonial.avatar || ""} alt={testimonial.name} className="w-full h-full object-cover" />
+                      <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-100 bg-blue-50 flex items-center justify-center text-[#002b5c] font-black uppercase text-lg">
+                        {testimonial.avatar ? (
+                          <img src={testimonial.avatar} alt={testimonial.name} className="w-full h-full object-cover" />
+                        ) : (
+                          testimonial.name.charAt(0)
+                        )}
                       </div>
                       <div>
                         <h4 className="text-sm font-bold text-[#2E1A47]">{testimonial.name}</h4>
