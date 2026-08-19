@@ -53,7 +53,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
   }, [products, categories]);
 
   const approvedTestimonials = useMemo(() =>
-    testimonials.filter(t => t.status === 'APPROVED')
+    testimonials.filter(t => t.status?.toUpperCase() === 'APPROVED')
     , [testimonials]);
 
   const getCategoryIcon = (name: string) => {

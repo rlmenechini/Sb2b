@@ -239,8 +239,8 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
   ];
 
   // Depoimentos filtrados
-  const approvedTestimonials = testimonials && testimonials.length > 0
-    ? testimonials.filter(t => t.status === 'APPROVED')
+  const approvedTestimonials = Array.isArray(testimonials) 
+    ? testimonials.filter(t => t.status?.toUpperCase() === 'APPROVED')
     : [];
 
   const displayTestimonials = approvedTestimonials.length > 0 
