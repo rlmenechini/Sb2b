@@ -781,3 +781,5 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
 };
 
 export default HomeComercialView;
+
+

@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo, useRef, lazy, Suspense, useCallbac
 import { User, UserRole, Product, CartItem, Order, OrderStatus, Commission, Category, CommissionTier, SiteCustomization, Coupon, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, BlingConfig, BlingOrderQueue, Campaign } from './types';
 // Mock data imports removed
 
-import StoreView from './views/StoreView';
+const StoreView = lazy(() => import('./views/StoreView'));
 // OTIMIZAÇÃO: Lazy loading de views pesadas (code splitting)
 const DashboardView = lazy(() => import('./views/DashboardView'));
 const AdminView = lazy(() => import('./views/AdminView'));
@@ -11,16 +11,16 @@ const CustomerDashboardView = lazy(() => import('./views/CustomerDashboardView')
 const DeactivatedDashboardView = lazy(() => import('./views/DeactivatedDashboardView'));
 const HomeComercialView = lazy(() => import('./views/HomeComercialView'));
 const ProductDetailView = lazy(() => import('./views/ProductDetailView'));
-import CheckoutView from './views/CheckoutView';
+const CheckoutView = lazy(() => import('./views/CheckoutView'));
 
-import LoginView from './views/LoginView';
-import AboutView from './views/AboutView';
-import ContactView from './views/ContactView';
-import SecurityView from './views/SecurityView';
-import PaymentView from './views/PaymentView';
-import ShippingView from './views/ShippingView';
-import ReturnsView from './views/ReturnsView';
-import PreCadastroView from './views/PreCadastroView';
+const LoginView = lazy(() => import('./views/LoginView'));
+const AboutView = lazy(() => import('./views/AboutView'));
+const ContactView = lazy(() => import('./views/ContactView'));
+const SecurityView = lazy(() => import('./views/SecurityView'));
+const PaymentView = lazy(() => import('./views/PaymentView'));
+const ShippingView = lazy(() => import('./views/ShippingView'));
+const ReturnsView = lazy(() => import('./views/ReturnsView'));
+const PreCadastroView = lazy(() => import('./views/PreCadastroView'));
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import { CookieBanner } from './components/LGPDConsent';
@@ -36,6 +36,25 @@ import { sendOrderConfirmationEmail, sendAdminOrderNotification, sendCommissionN
 import { ContractModal } from './components/ContractModal';
 import { contractService, Contract } from './src/services/contractService';
 import { ShieldCheck } from 'lucide-react';
+
+// Helper centralizado para pré-carregamento assíncrono de imagens críticas
+const preloadImages = async (urls: string[]) => {
+  const validUrls = urls.filter(url => url && typeof url === 'string' && url.trim() !== '');
+  if (validUrls.length === 0) return;
+  
+  // Guardamos a referência globalmente para evitar que o Garbage Collector cancele o download
+  (window as any).__preloaded_images = (window as any).__preloaded_images || [];
+  
+  await Promise.allSettled(
+    validUrls.map(url => new Promise((resolve) => {
+      const img = new Image();
+      img.src = url;
+      img.onload = () => resolve(url);
+      img.onerror = () => resolve(url); // Liberamos mesmo se falhar para não travar a tela
+      (window as any).__preloaded_images.push(img);
+    }))
+  );
+};
 
 // Helper centralizado para geração de códigos de parceiro únicos
 const generateAffiliateCode = () => {
@@ -159,6 +178,7 @@ const App: React.FC = () => {
   const [homeComercialConfig, setHomeComercialConfig] = useState<any>(null);
   const [dashboardInitialTab, setDashboardInitialTab] = useState<'pedidos' | 'dados' | 'seguranca'>('pedidos');
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(true);
   const [isSyncingBling, setIsSyncingBling] = useState(false);
   const [isCartLoading, setIsCartLoading] = useState(false);
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
@@ -175,6 +195,7 @@ const App: React.FC = () => {
             .maybeSingle();
           if (error) {
             console.warn('[HomeComercial] Falha ao consultar banco, usando fallback local:', error.message);
+            setHomeComercialConfig("default");
             return;
           }
           if (data && data.config) {
@@ -187,10 +208,35 @@ const App: React.FC = () => {
               return cfg;
             };
 
-            setHomeComercialConfig(cleanConfig(data.config));
+            const configData = cleanConfig(data.config);
+
+            // Pré-carregamento de imagens críticas para evitar "flashes" ou blocos cinzas após a tela de loading global
+            try {
+              const imageUrls: string[] = [];
+              if (configData.hero?.banners) {
+                configData.hero.banners.forEach((b: any) => {
+                  if (b.imageUrlDesktop) imageUrls.push(b.imageUrlDesktop);
+                  if (b.imageUrlMobile) imageUrls.push(b.imageUrlMobile);
+                });
+              }
+              if (configData.lines) {
+                configData.lines.forEach((l: any) => {
+                  if (l.imageUrl) imageUrls.push(l.imageUrl);
+                });
+              }
+              
+              await preloadImages(imageUrls);
+            } catch (e) {
+              console.warn('[HomeComercial] Erro no preload das imagens:', e);
+            }
+
+            setHomeComercialConfig(configData);
+          } else {
+            setHomeComercialConfig("default");
           }
         } catch (err) {
           console.warn('[HomeComercial] Não foi possível obter configuração do banco:', err);
+          setHomeComercialConfig("default");
         }
       };
       fetchHomeConfig();
@@ -855,6 +901,42 @@ const App: React.FC = () => {
           try { localStorage.setItem('onbio_categories_cache', JSON.stringify(sorted)); } catch { /* ignora */ }
         }
       }).catch(() => { /* categorias opcionais - ignora falha */ });
+
+      Promise.allSettled([productsWithTimeout, categoriesWithTimeout]).then(async (results) => {
+        if (!isMountedRef.current) return;
+        
+        try {
+          // Extrair imagens críticas do catálogo para preload (limitado para não travar muito o TTI)
+          const imageUrls: string[] = [];
+          
+          // Imagens de categorias (banners e infos)
+          const catRes = results[1] as any;
+          if (catRes.status === 'fulfilled' && catRes.value?.data) {
+            catRes.value.data.forEach((c: any) => {
+              if (c.banner_url) imageUrls.push(c.banner_url);
+              if (c.banner_url_mobile) imageUrls.push(c.banner_url_mobile);
+              if (c.info_image_url) imageUrls.push(c.info_image_url);
+              if (c.info_image_url_mobile) imageUrls.push(c.info_image_url_mobile);
+            });
+          }
+
+          // Imagem principal dos primeiros produtos
+          const prodRes = results[0] as any;
+          if (prodRes.status === 'fulfilled' && prodRes.value?.data) {
+            prodRes.value.data.slice(0, 15).forEach((p: any) => {
+              if (Array.isArray(p.images) && p.images.length > 0) {
+                imageUrls.push(p.images[0]);
+              }
+            });
+          }
+
+          await preloadImages(imageUrls);
+        } catch (err) {
+          console.warn('[ParallelLoad] Falha no preload do catálogo:', err);
+        }
+
+        if (isMountedRef.current) setIsCatalogLoading(false);
+      });
 
       // Customização em background (não crítica)
       supabase.from('site_customization').select('*').limit(1).maybeSingle().then((customizationRes: any) => {
@@ -4250,6 +4332,7 @@ const App: React.FC = () => {
               </p>
             </div>
           ) : (
+            <Suspense fallback={<div className="flex flex-col items-center justify-center min-h-[60vh]"><div className="w-12 h-12 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin"></div><p className="mt-4 text-slate-500 font-medium">Carregando tela...</p></div>}>
             <>
               {view === 'login' && (
             <LoginView
@@ -4343,31 +4426,38 @@ const App: React.FC = () => {
           )}
 
           {view === 'store' && (
-            <StoreView
-              products={productsWithDiscounts}
-              categories={categories}
-              testimonials={testimonials}
-              onAddToCart={(p) => handleAddToCart(p, 1)}
-              onCheckout={() => { 
-                if (!currentUser) {
-                  setRedirectAfterLogin('checkout');
-                  setView('login');
-                } else {
-                  setView('checkout'); 
-                }
-                window.scrollTo(0, 0); 
-              }}
-              banners={customization.banners}
-              selectedCategoryId={selectedStoreCategory}
-              onSelectCategory={setSelectedStoreCategory}
-              footerImageUrl={customization.footerImageUrl}
-              onProductClick={(p) => {
-                setSelectedProduct(p);
-                setInitialProductSize(undefined); // Reset size when clicking from store
-                setView('product-detail');
-                window.scrollTo(0, 0);
-              }}
-            />
+            isCatalogLoading ? (
+              <div className="flex-grow flex flex-col items-center justify-center py-20 bg-white min-h-[60vh]">
+                <div className="w-12 h-12 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin"></div>
+                <p className="mt-4 text-slate-500 font-medium">Carregando catálogo...</p>
+              </div>
+            ) : (
+              <StoreView
+                products={productsWithDiscounts}
+                categories={categories}
+                testimonials={testimonials}
+                onAddToCart={(p) => handleAddToCart(p, 1)}
+                onCheckout={() => { 
+                  if (!currentUser) {
+                    setRedirectAfterLogin('checkout');
+                    setView('login');
+                  } else {
+                    setView('checkout'); 
+                  }
+                  window.scrollTo(0, 0); 
+                }}
+                banners={customization.banners}
+                selectedCategoryId={selectedStoreCategory}
+                onSelectCategory={setSelectedStoreCategory}
+                footerImageUrl={customization.footerImageUrl}
+                onProductClick={(p) => {
+                  setSelectedProduct(p);
+                  setInitialProductSize(undefined); // Reset size when clicking from store
+                  setView('product-detail');
+                  window.scrollTo(0, 0);
+                }}
+              />
+            )
           )}
 
           {view === 'product-detail' && selectedProduct && (
@@ -4402,31 +4492,38 @@ const App: React.FC = () => {
                 <p className="mt-4 text-xs font-black uppercase text-slate-400 tracking-widest">Carregando Nova Home...</p>
               </div>
             }>
-              <HomeComercialView
-                products={productsWithDiscounts}
-                categories={categories}
-                testimonials={testimonials}
-                onAddToCart={(p) => handleAddToCart(p, 1)}
-                onCheckout={() => { 
-                  if (!currentUser) {
-                    setRedirectAfterLogin('checkout');
-                    setView('login');
-                  } else {
-                    setView('checkout'); 
-                  }
-                  window.scrollTo(0, 0); 
-                }}
-                onNavigate={(v, categoryId?) => {
-                  if (v === 'store' && categoryId) {
-                    setSelectedStoreCategory(categoryId);
-                  } else if (v === 'store') {
-                    setSelectedStoreCategory(null);
-                  }
-                  setView(v);
-                  window.scrollTo(0, 0);
-                }}
-                config={homeComercialConfig || undefined}
-              />
+              {homeComercialConfig === null ? (
+                <div className="flex-grow flex flex-col items-center justify-center py-20 bg-white min-h-[60vh]">
+                  <div className="w-12 h-12 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin"></div>
+                  <p className="mt-4 text-slate-500 font-medium">Carregando conteúdo...</p>
+                </div>
+              ) : (
+                <HomeComercialView
+                  products={productsWithDiscounts}
+                  categories={categories}
+                  testimonials={testimonials}
+                  onAddToCart={(p) => handleAddToCart(p, 1)}
+                  onCheckout={() => { 
+                    if (!currentUser) {
+                      setRedirectAfterLogin('checkout');
+                      setView('login');
+                    } else {
+                      setView('checkout'); 
+                    }
+                    window.scrollTo(0, 0); 
+                  }}
+                  onNavigate={(v, categoryId?) => {
+                    if (v === 'store' && categoryId) {
+                      setSelectedStoreCategory(categoryId);
+                    } else if (v === 'store') {
+                      setSelectedStoreCategory(null);
+                    }
+                    setView(v);
+                    window.scrollTo(0, 0);
+                  }}
+                  config={homeComercialConfig === "default" ? undefined : homeComercialConfig}
+                />
+              )}
             </Suspense>
           )}
 
@@ -4617,6 +4714,7 @@ const App: React.FC = () => {
             </Suspense>
           )}
             </>
+            </Suspense>
           )}
         </main>
       )}
