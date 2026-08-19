@@ -37,15 +37,15 @@ import { ContractModal } from './components/ContractModal';
 import { contractService, Contract } from './src/services/contractService';
 import { ShieldCheck } from 'lucide-react';
 
-// Helper centralizado para pré-carregamento assíncrono de imagens críticas
-const preloadImages = async (urls: string[]) => {
+// Helper centralizado para pré-carregamento assíncrono de imagens críticas com Timeout de segurança
+const preloadImages = async (urls: string[], timeoutMs = 1500) => {
   const validUrls = urls.filter(url => url && typeof url === 'string' && url.trim() !== '');
   if (validUrls.length === 0) return;
   
   // Guardamos a referência globalmente para evitar que o Garbage Collector cancele o download
   (window as any).__preloaded_images = (window as any).__preloaded_images || [];
   
-  await Promise.allSettled(
+  const preloadPromise = Promise.allSettled(
     validUrls.map(url => new Promise((resolve) => {
       const img = new Image();
       img.src = url;
@@ -54,6 +54,12 @@ const preloadImages = async (urls: string[]) => {
       (window as any).__preloaded_images.push(img);
     }))
   );
+
+  // Adicionamos uma corrida (race) contra um timer. 
+  // Isso garante que NUNCA vamos segurar a tela de loading por mais de X milissegundos
+  const timeoutPromise = new Promise(resolve => setTimeout(resolve, timeoutMs));
+
+  await Promise.race([preloadPromise, timeoutPromise]);
 };
 
 // Helper centralizado para geração de códigos de parceiro únicos
@@ -231,7 +237,7 @@ const App: React.FC = () => {
                 });
               }
               
-              await preloadImages(imageUrls);
+              await preloadImages(imageUrls, isMobile ? 800 : 2500);
             } catch (e) {
               console.warn('[HomeComercial] Erro no preload das imagens:', e);
             }
@@ -941,7 +947,7 @@ const App: React.FC = () => {
             });
           }
 
-          await preloadImages(imageUrls);
+          await preloadImages(imageUrls, isMobile ? 800 : 2500);
         } catch (err) {
           console.warn('[ParallelLoad] Falha no preload do catálogo:', err);
         }
