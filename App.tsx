@@ -760,19 +760,7 @@ const App: React.FC = () => {
       setUsers(data.map((u: any) => formatUserData(u)));
     });
 
-    runFetch('testimonials', supabase.from('testimonials').select('*'), (data) => {
-      setTestimonials(data.map((t: any) => ({
-        id: t.id,
-        name: t.name,
-        role: t.role,
-        content: t.content,
-        rating: t.rating,
-        avatar: t.avatar,
-        status: t.status,
-        userId: t.user_id,
-        productId: t.product_id
-      })));
-    });
+
 
     handleRefreshBlingQueue();
     hasLoadedDeferredRef.current = true;
@@ -869,6 +857,23 @@ const App: React.FC = () => {
       // Cada um tem timeout próprio — nenhum bloqueia o outro.
       const productsWithTimeout = withTimeout(productsPromise);
       const categoriesWithTimeout = withTimeout(categoriesPromise);
+
+      // Busca de depoimentos (pública, não bloqueia o render inicial)
+      supabase.from('testimonials').select('*').then(({ data, error }) => {
+        if (!error && data && isMountedRef.current) {
+          setTestimonials(data.map((t: any) => ({
+            id: t.id,
+            name: t.name,
+            role: t.role,
+            content: t.content,
+            rating: t.rating,
+            avatar: t.avatar,
+            status: t.status,
+            userId: t.user_id,
+            productId: t.product_id
+          })));
+        }
+      });
 
       productsWithTimeout.then((productsRes: any) => {
         if (!isMountedRef.current) return;

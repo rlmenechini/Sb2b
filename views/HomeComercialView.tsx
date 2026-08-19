@@ -682,10 +682,10 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
 
               {/* Cards Grid */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1">
-                {visibleTestimonials.map((testimonial) => (
+                {visibleTestimonials.map((testimonial, idx) => (
                   <div
                     key={testimonial.id}
-                    className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col gap-4"
+                    className={`bg-white p-6 rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-all duration-300 flex-col gap-4 ${idx > 0 ? 'hidden md:flex' : 'flex'}`}
                   >
                     <div className="flex items-center gap-4">
                       <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-100 bg-blue-50 flex items-center justify-center text-[#002b5c] font-black uppercase text-lg">
