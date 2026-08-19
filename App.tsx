@@ -213,10 +213,16 @@ const App: React.FC = () => {
             // Pré-carregamento de imagens críticas para evitar "flashes" ou blocos cinzas após a tela de loading global
             try {
               const imageUrls: string[] = [];
+              const isMobile = window.innerWidth <= 768;
               if (configData.hero?.banners) {
                 configData.hero.banners.forEach((b: any) => {
-                  if (b.imageUrlDesktop) imageUrls.push(b.imageUrlDesktop);
-                  if (b.imageUrlMobile) imageUrls.push(b.imageUrlMobile);
+                  if (isMobile && b.imageUrlMobile) {
+                    imageUrls.push(b.imageUrlMobile);
+                  } else if (b.imageUrlDesktop) {
+                    imageUrls.push(b.imageUrlDesktop);
+                  } else if (b.imageUrlMobile) {
+                    imageUrls.push(b.imageUrlMobile);
+                  }
                 });
               }
               if (configData.lines) {
@@ -908,22 +914,27 @@ const App: React.FC = () => {
         try {
           // Extrair imagens críticas do catálogo para preload (limitado para não travar muito o TTI)
           const imageUrls: string[] = [];
+          const isMobile = window.innerWidth <= 768;
           
           // Imagens de categorias (banners e infos)
           const catRes = results[1] as any;
           if (catRes.status === 'fulfilled' && catRes.value?.data) {
             catRes.value.data.forEach((c: any) => {
-              if (c.banner_url) imageUrls.push(c.banner_url);
-              if (c.banner_url_mobile) imageUrls.push(c.banner_url_mobile);
-              if (c.info_image_url) imageUrls.push(c.info_image_url);
-              if (c.info_image_url_mobile) imageUrls.push(c.info_image_url_mobile);
+              if (isMobile && c.banner_url_mobile) imageUrls.push(c.banner_url_mobile);
+              else if (c.banner_url) imageUrls.push(c.banner_url);
+              else if (c.banner_url_mobile) imageUrls.push(c.banner_url_mobile);
+
+              if (isMobile && c.info_image_url_mobile) imageUrls.push(c.info_image_url_mobile);
+              else if (c.info_image_url) imageUrls.push(c.info_image_url);
+              else if (c.info_image_url_mobile) imageUrls.push(c.info_image_url_mobile);
             });
           }
 
           // Imagem principal dos primeiros produtos
+          const preloadCount = isMobile ? 6 : 15;
           const prodRes = results[0] as any;
           if (prodRes.status === 'fulfilled' && prodRes.value?.data) {
-            prodRes.value.data.slice(0, 15).forEach((p: any) => {
+            prodRes.value.data.slice(0, preloadCount).forEach((p: any) => {
               if (Array.isArray(p.images) && p.images.length > 0) {
                 imageUrls.push(p.images[0]);
               }
@@ -4487,9 +4498,9 @@ const App: React.FC = () => {
 
           {view === 'home-comercial' && (
             <Suspense fallback={
-              <div className="flex-grow flex flex-col items-center justify-center py-20 bg-white">
-                <div className="w-12 h-12 border-4 border-slate-100 border-t-[#002b5c] rounded-full animate-spin"></div>
-                <p className="mt-4 text-xs font-black uppercase text-slate-400 tracking-widest">Carregando Nova Home...</p>
+              <div className="flex-grow flex flex-col items-center justify-center py-20 bg-white min-h-[60vh]">
+                <div className="w-12 h-12 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin"></div>
+                <p className="mt-4 text-slate-500 font-medium">Carregando conteúdo...</p>
               </div>
             }>
               {homeComercialConfig === null ? (
