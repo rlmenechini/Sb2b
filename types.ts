@@ -238,6 +238,7 @@ export interface Order {
   shippingCost?: number;
   discountApplied?: number;
   couponCode?: string;
+  earnedGift?: string;
   status: OrderStatus;
   paymentMethod: PaymentMethod;
   affiliateId?: string;
@@ -376,6 +377,12 @@ export interface CampaignPrize {
   description: string;
 }
 
+export interface CampaignValueTier {
+  minValue: number;
+  message: string;
+  giftDescription: string;
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -383,6 +390,10 @@ export interface Campaign {
   startDate: string; // YYYY-MM-DD
   endDate: string;   // YYYY-MM-DD
   status: CampaignStatus;
+  campaignType?: 'DEFAULT' | 'VALUE_TIERS' | 'BOGO';
+  valueTiers?: CampaignValueTier[];
+  buyQuantity?: number;
+  getQuantity?: number;
   productIds: string[];
   couponId?: string;
   prizeDescription?: string;

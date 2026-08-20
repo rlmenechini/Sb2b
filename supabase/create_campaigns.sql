@@ -10,6 +10,15 @@ CREATE TABLE IF NOT EXISTS public.campaigns (
     coupon_id uuid, -- Opcional: Referência a um cupom de desconto associado
     prize_description text,
     prizes jsonb DEFAULT '[]'::jsonb, -- Armazena posições e prêmios: [{ "position": 1, "description": "TV" }]
+    
+    -- Tipo de Campanha
+    campaign_type text DEFAULT 'DEFAULT',
+    value_tiers jsonb DEFAULT '[]'::jsonb,
+    
+    -- Configuração Leve X Pague Y (BOGO)
+    buy_quantity integer DEFAULT 1,
+    get_quantity integer DEFAULT 1,
+    
     sales_goal numeric,
     revenue_goal numeric,
     sales_achieved numeric DEFAULT 0,
@@ -40,7 +49,7 @@ ON public.campaigns
 FOR ALL
 TO authenticated
 USING (
-    (SELECT role FROM public.users WHERE id = auth.uid()) = 'ADMIN'
+    (SELECT role FROM public.users WHERE id = auth.uid()::text) = 'ADMIN'
 );
 
 -- Função para atualizar automaticamente a coluna updated_at

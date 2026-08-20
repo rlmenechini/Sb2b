@@ -1,6 +1,7 @@
 import React from 'react';
-import { X, Plus, Minus, ShoppingBag, Trash2, ChevronLeft } from 'lucide-react';
+import { X, Plus, Minus, ShoppingBag, Trash2, ChevronLeft, Gift } from 'lucide-react';
 import { CartItem } from '../types';
+import { supabase } from '../src/lib/supabase';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -21,10 +22,37 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 }) => {
   const [shouldRender, setShouldRender] = React.useState(isOpen);
   const [isAnimating, setIsAnimating] = React.useState(false);
+  const [valueCampaign, setValueCampaign] = React.useState<any>(null);
+  const [bogoCampaigns, setBogoCampaigns] = React.useState<any[]>([]);
 
   React.useEffect(() => {
     if (isOpen) {
       setShouldRender(true);
+      
+      const fetchCampaign = async () => {
+        const { data } = await supabase.from('campaigns')
+          .select('*')
+          .eq('status', 'ACTIVE')
+          .eq('campaign_type', 'VALUE_TIERS')
+          .maybeSingle();
+        if (data) {
+          setValueCampaign(data);
+        } else {
+          setValueCampaign(null);
+        }
+        
+        const { data: bogoData } = await supabase.from('campaigns')
+          .select('*')
+          .eq('status', 'ACTIVE')
+          .eq('campaign_type', 'BOGO');
+        if (bogoData) {
+          setBogoCampaigns(bogoData);
+        } else {
+          setBogoCampaigns([]);
+        }
+      };
+      fetchCampaign();
+
       // Retardo de 400ms antes de iniciar a transição de abertura
       const timer = setTimeout(() => {
         setIsAnimating(true);
@@ -68,6 +96,91 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     e.stopPropagation();
   };
 
+  let currentTier = null;
+  let nextTier = null;
+  let progress = 0;
+
+  if (valueCampaign && valueCampaign.value_tiers && valueCampaign.value_tiers.length > 0) {
+    const sortedTiers = [...valueCampaign.value_tiers].sort((a, b) => a.minValue - b.minValue);
+    
+    for (let i = 0; i < sortedTiers.length; i++) {
+      if (cartSubtotal >= sortedTiers[i].minValue) {
+        currentTier = sortedTiers[i];
+      } else {
+        nextTier = sortedTiers[i];
+        break;
+      }
+    }
+    
+    if (nextTier) {
+       progress = (cartSubtotal / nextTier.minValue) * 100; 
+    } else if (currentTier) {
+       progress = 100;
+    }
+  }
+
+  // Calculate BOGO discount and messages
+  let bogoDiscount = 0;
+  const bogoMessages: { type: 'success' | 'warning', text: string }[] = [];
+
+  console.log('[DEBUG BOGO] BOGO Campaigns:', bogoCampaigns);
+  console.log('[DEBUG BOGO] Cart Items:', cart);
+
+  bogoCampaigns.forEach(campaign => {
+    const targetIds = (campaign.target_ids && campaign.target_ids.length > 0) 
+      ? campaign.target_ids 
+      : (campaign.product_ids || []);
+    const targetType = campaign.target_type || 'PRODUCT';
+    
+    // Contar itens elegíveis
+    let eligibleItems = [];
+    if (targetType === 'ALL') {
+      eligibleItems = cart;
+    } else {
+      eligibleItems = cart.filter(item => {
+        if (targetType === 'CATEGORY') return targetIds.includes(item.categoryId);
+        if (targetType === 'SUBCATEGORY') return targetIds.includes(item.subCategoryId);
+        return targetIds.includes(item.id || item.productId);
+      });
+    }
+
+    console.log(`[DEBUG BOGO] Campaign ${campaign.id} | TargetIds: ${targetIds} | EligibleItems:`, eligibleItems);
+
+    const quantitiesByProduct: Record<string, { qty: number, price: number, name: string }> = {};
+    eligibleItems.forEach(item => {
+      let currentPrice = item.price;
+      if (item.discountPrice && item.discountPrice < item.price) {
+        currentPrice = item.discountPrice;
+      }
+      const pId = item.id || item.productId;
+      if (!quantitiesByProduct[pId]) {
+        quantitiesByProduct[pId] = { qty: 0, price: currentPrice, name: item.name };
+      }
+      quantitiesByProduct[pId].qty += item.quantity;
+    });
+
+    const buyQty = campaign.buy_quantity || 1;
+    const getQty = campaign.get_quantity || 1;
+
+    Object.entries(quantitiesByProduct).forEach(([productId, data]) => {
+      const combos = Math.floor(data.qty / buyQty);
+      const freeItems = combos * getQty;
+      
+      if (freeItems > 0) {
+        bogoDiscount += (freeItems * data.price);
+        bogoMessages.push({ type: 'success', text: `Parabéns! ${freeItems}x ${data.name} saíram de graça (Leve ${buyQty} Pague ${buyQty - getQty})!` });
+      }
+      
+      const remainder = data.qty % buyQty;
+      if (remainder > 0 && remainder < buyQty) {
+        const missing = buyQty - remainder;
+        bogoMessages.push({ type: 'warning', text: `Faltam ${missing} unidade(s) de ${data.name} para ganhar ${getQty} de graça!` });
+      }
+    });
+  });
+
+  const cartTotal = cartSubtotal - bogoDiscount;
+
   return (
     <div 
       className={`fixed inset-0 z-[100] flex justify-end bg-black/50 backdrop-blur-sm transition-opacity ease-out duration-400 ${
@@ -96,6 +209,45 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             Carrinho de Compras
           </div>
         </div>
+
+        {valueCampaign && (
+          <div className="p-4 bg-indigo-50 border-b border-indigo-100 shrink-0">
+            {currentTier ? (
+               <div className="text-sm font-bold text-indigo-700 flex items-center gap-2 mb-2">
+                 <Gift size={16} /> {currentTier.message}
+               </div>
+            ) : (
+               <div className="text-sm font-bold text-indigo-700 flex items-center gap-2 mb-2">
+                 <Gift size={16} /> Ganhe brindes nas suas compras!
+               </div>
+            )}
+            
+            {nextTier ? (
+               <>
+                 <div className="text-xs text-indigo-600 mb-2">
+                   Faltam <strong className="font-black">R$ {(nextTier.minValue - cartSubtotal).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong> para ganhar: {nextTier.giftDescription}
+                 </div>
+                 <div className="w-full bg-indigo-200 rounded-full h-1.5 overflow-hidden">
+                   <div className="bg-indigo-600 h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${Math.min(progress, 100)}%` }} />
+                 </div>
+               </>
+            ) : (
+               <div className="text-xs text-indigo-600 mb-1 font-bold flex items-center gap-1">
+                 Você alcançou o nível máximo de brindes desta campanha!
+               </div>
+            )}
+          </div>
+        )}
+
+        {bogoMessages.length > 0 && (
+          <div className="p-4 bg-amber-50 border-b border-amber-100 shrink-0 space-y-2">
+            {bogoMessages.map((msg, idx) => (
+              <div key={idx} className={`text-sm font-bold flex items-center gap-2 ${msg.type === 'success' ? 'text-emerald-600' : 'text-amber-600'}`}>
+                <Gift size={16} /> {msg.text}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Cart Items */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -213,9 +365,25 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         {cart.length > 0 && (
           <div className="p-4 border-t border-slate-100 bg-slate-50/50 space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-slate-500 font-semibold text-sm">Total:</span>
-              <span className="text-2xl font-black text-slate-900">
+              <span className="text-slate-500 font-semibold text-sm">Subtotal:</span>
+              <span className="text-lg font-bold text-slate-800">
                 R$ {cartSubtotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+              </span>
+            </div>
+            
+            {bogoDiscount > 0 && (
+              <div className="flex items-center justify-between text-emerald-600">
+                <span className="font-semibold text-sm">Desconto Promocional:</span>
+                <span className="text-lg font-bold">
+                  - R$ {bogoDiscount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            )}
+            
+            <div className="flex items-center justify-between border-t border-slate-200 pt-3 mt-1">
+              <span className="text-slate-800 font-black text-lg">Total:</span>
+              <span className="text-3xl font-black text-slate-900">
+                R$ {cartTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
               </span>
             </div>
             

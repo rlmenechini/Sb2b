@@ -146,6 +146,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       supabase.removeChannel(channel);
     };
   }, [pixData?.orderId, onCheckoutSuccess]);
+  const [valueCampaign, setValueCampaign] = useState<any>(null);
+  const [bogoCampaigns, setBogoCampaigns] = useState<any[]>([]);
+  useEffect(() => {
+    const fetchCampaigns = async () => {
+      const { data: vData } = await supabase.from('campaigns').select('*').eq('status', 'ACTIVE').eq('campaign_type', 'VALUE_TIERS').maybeSingle();
+      if (vData) setValueCampaign(vData);
+
+      const { data: bData } = await supabase.from('campaigns').select('*').eq('status', 'ACTIVE').eq('campaign_type', 'BOGO');
+      if (bData) setBogoCampaigns(bData);
+    };
+    fetchCampaigns();
+  }, []);
+
   const [shippingError, setShippingError] = useState<string | null>(null);
   const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
   const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
@@ -348,12 +361,72 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return Math.min(safeNum(appliedCoupon.value), sub);
   }, [appliedCoupon, eligibleSubtotal]);
 
+  const bogoDiscountAmount = useMemo(() => {
+    let discount = 0;
+    bogoCampaigns.forEach(campaign => {
+      const targetIds = (campaign.target_ids && campaign.target_ids.length > 0) 
+        ? campaign.target_ids 
+        : (campaign.product_ids || []);
+      const targetType = campaign.target_type || 'PRODUCT';
+      
+      let eligibleItems = [];
+      if (targetType === 'ALL') {
+        eligibleItems = selectedItems;
+      } else {
+        eligibleItems = selectedItems.filter(item => {
+          if (targetType === 'CATEGORY') return targetIds.includes(item.categoryId);
+          if (targetType === 'SUBCATEGORY') return targetIds.includes(item.subCategoryId);
+          return targetIds.includes(item.id || item.productId);
+        });
+      }
+
+      const quantitiesByProduct: Record<string, { qty: number, price: number }> = {};
+      eligibleItems.forEach(item => {
+        let currentPrice = item.price;
+        if (item.discountPrice && item.discountPrice < item.price) {
+          currentPrice = item.discountPrice;
+        }
+        const pId = item.id || item.productId;
+        if (!quantitiesByProduct[pId]) {
+          quantitiesByProduct[pId] = { qty: 0, price: currentPrice };
+        }
+        quantitiesByProduct[pId].qty += item.quantity;
+      });
+
+      const buyQty = campaign.buy_quantity || 1;
+      const getQty = campaign.get_quantity || 1;
+
+      Object.values(quantitiesByProduct).forEach(data => {
+        const combos = Math.floor(data.qty / buyQty);
+        const freeItems = combos * getQty;
+        if (freeItems > 0) {
+          discount += (freeItems * data.price);
+        }
+      });
+    });
+    return discount;
+  }, [bogoCampaigns, selectedItems]);
+
   const orderGrossTotal = useMemo(() => {
     const sub = safeNum(subtotal);
     const ship = safeNum(selectedShipping?.price);
-    const disc = safeNum(discountAmount);
+    const disc = safeNum(discountAmount) + safeNum(bogoDiscountAmount);
     return safeNum(Math.max(0, sub + ship - disc).toFixed(2));
-  }, [subtotal, selectedShipping, discountAmount]);
+  }, [subtotal, selectedShipping, discountAmount, bogoDiscountAmount]);
+
+  const { currentTier } = useMemo(() => {
+    if (!valueCampaign || !valueCampaign.value_tiers || valueCampaign.value_tiers.length === 0) {
+      return { currentTier: null };
+    }
+    const sortedTiers = [...valueCampaign.value_tiers].sort((a: any, b: any) => a.minValue - b.minValue);
+    const sub = subtotal - discountAmount;
+    let reached = null;
+    for (let i = 0; i < sortedTiers.length; i++) {
+      if (sub >= sortedTiers[i].minValue) reached = sortedTiers[i];
+      else break;
+    }
+    return { currentTier: reached };
+  }, [valueCampaign, subtotal, discountAmount]);
 
   const usedBalance = useMemo(() => {
     if (!useCommissionBalance || availableBalance <= 0) return 0;
@@ -363,9 +436,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const total = useMemo(() => {
     const sub = safeNum(subtotal);
     const ship = safeNum(selectedShipping?.price);
-    const disc = safeNum(discountAmount);
+    const disc = safeNum(discountAmount) + safeNum(bogoDiscountAmount);
     return safeNum(Math.max(0, sub + ship - disc - usedBalance).toFixed(2));
-  }, [subtotal, selectedShipping, discountAmount, usedBalance]);
+  }, [subtotal, selectedShipping, discountAmount, bogoDiscountAmount, usedBalance]);
 
   const totalWithInterest = useMemo(() => {
     const isCard = paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.CARD;
@@ -1022,6 +1095,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       items: selectedItems.map(i => ({ productId: i.id, quantity: i.quantity, price: i.discountPrice || i.price, selectedSize: i.selectedSize, selectedVariation: i.selectedVariation })),
       total: orderGrossTotal,
       shippingCost: selectedShipping?.price,
+      earnedGift: currentTier?.giftDescription,
       status: OrderStatus.PENDING,
       paymentMethod,
       createdAt: new Date().toISOString(),
@@ -2042,6 +2116,21 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <ReceiptText className="text-blue-400" size={20} />
               <h3 className="text-lg font-bold text-white">Resumo</h3>
             </div>
+            
+            {currentTier && (
+              <div className="bg-gradient-to-r from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 p-4 rounded-xl -mx-2 my-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <Sparkles className="text-emerald-400" size={16} />
+                  <span className="text-emerald-400 font-bold text-sm">Parabéns!</span>
+                </div>
+                <p className="text-emerald-300 text-xs">{currentTier.message}</p>
+                <div className="mt-3 text-[11px] bg-emerald-500/20 text-emerald-300 py-1.5 px-3 rounded-lg font-semibold inline-flex items-center gap-2 border border-emerald-500/20">
+                  <span className="text-emerald-400">🎁 Brinde:</span>
+                  {currentTier.giftDescription}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-4 text-[11px] font-bold tracking-wider text-slate-400">
               <div className="flex justify-between items-center">
                 <span>Subtotal Real</span>

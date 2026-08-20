@@ -1497,45 +1497,88 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 animate-in slide-in-from-bottom-4 duration-500">
-          <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm text-center">
-            <div className="w-24 h-24 bg-blue-50 text-[#002b5c] rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-inner"><UserIcon size={48} /></div>
-            {isEditing ? (
-              <div className="space-y-3 mb-4">
-                <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} placeholder="Seu Nome" className="w-full bg-slate-50 border border-slate-200 p-4 rounded-2xl font-bold" />
-                <input value={editForm.cpf || ''} onChange={e => setEditForm({ ...editForm, cpf: maskCPF(e.target.value) })} placeholder="CPF ou CNPJ" className="w-full bg-slate-50 border border-slate-200 p-4 rounded-2xl font-bold" />
+        <div className="bg-white p-8 md:p-12 animate-in slide-in-from-bottom-4 duration-500 max-w-4xl mx-auto rounded-[2.5rem] shadow-xl shadow-slate-100">
+          <div className="flex flex-col">
+            
+            {/* Top Section: Profile */}
+            <div className="flex flex-col items-start text-left mb-12">
+              <div className="w-20 h-20 bg-gradient-to-tr from-blue-50 to-indigo-100 text-[#002b5c] rounded-[1.5rem] flex items-center justify-center mb-6 shadow-sm border border-white">
+                <UserIcon size={32} strokeWidth={1.5} />
               </div>
-            ) : (
-              <>
-                <h3 className="text-2xl font-black text-slate-900 leading-tight uppercase italic">{user.name}</h3>
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-2">Documento: {user.cpf || 'Não informado'}</p>
-              </>
-            )}
-            <div className="mt-8 pt-8 border-t border-slate-100 text-left space-y-4 font-bold text-slate-500 text-sm">
-              <div className="flex items-center gap-3"><Mail size={16} className="text-[#002b5c]" /><span className="truncate">{user.email}</span></div>
-              <div className="flex items-center gap-3"><Calendar size={16} className="text-[#002b5c]" /><span>Membro desde 2024</span></div>
+              
+              {isEditing ? (
+                <div className="space-y-4 mb-6 w-full max-w-md">
+                  <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} placeholder="Seu Nome" className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" />
+                  <input value={editForm.cpf || ''} onChange={e => setEditForm({ ...editForm, cpf: maskCPF(e.target.value) })} placeholder="CPF ou CNPJ" className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" />
+                </div>
+              ) : (
+                <div className="w-full mb-6">
+                  <h3 className="text-2xl font-black text-slate-900 leading-tight uppercase italic tracking-tight">{user.name}</h3>
+                  <div className="inline-flex items-center gap-2 mt-2 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Doc: {user.cpf || 'Não informado'}</p>
+                  </div>
+                </div>
+              )}
+              
+              <div className="w-full max-w-md space-y-3 font-bold text-slate-500 text-sm">
+                <div className="flex items-center gap-3 bg-slate-50/50 p-3.5 rounded-xl"><Mail size={16} className="text-[#002b5c]" /><span className="truncate text-xs">{user.email}</span></div>
+                <div className="flex items-center gap-3 bg-slate-50/50 p-3.5 rounded-xl"><Calendar size={16} className="text-[#002b5c]" /><span className="text-xs">Membro desde 2024</span></div>
+              </div>
             </div>
-            <div className="mt-8">{isEditing ? <div className="flex flex-col gap-2"><button onClick={handleSaveProfile} className="bg-emerald-600 text-white w-full py-5 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-emerald-100"><Save size={16} /> Salvar Dados</button><button onClick={() => { setIsEditing(false); setEditForm(user); }} className="text-slate-400 font-black uppercase text-[10px] tracking-widest mt-2">Cancelar</button></div> : <button onClick={() => setIsEditing(true)} className="bg-[#002b5c] text-white w-full py-5 rounded-2xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-blue-900/10"><Edit size={16} /> Editar Perfil</button>}</div>
-          </div>
-          <div className="md:col-span-2 bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm space-y-10">
-            <div className="flex items-center gap-3 border-b border-slate-50 pb-6 mb-8 text-[#002b5c]"><MapPin size={22} /><h4 className="text-sm font-black uppercase tracking-widest">Endereço de Entrega Principal</h4></div>
-            {isEditing ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-12 gap-y-8">
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">Rua / Av</label><input value={editForm.address?.street || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, street: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold" /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">Nº</label><input value={editForm.address?.number || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, number: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold" /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">Bairro</label><input value={editForm.address?.neighborhood || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, neighborhood: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold" /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">CEP</label><input value={editForm.address?.zipCode || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, zipCode: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold" /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">Cidade</label><input value={editForm.address?.city || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, city: e.target.value } })} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold" /></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">UF</label><input value={editForm.address?.state || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, state: e.target.value.toUpperCase() } })} maxLength={2} className="w-full bg-slate-50 border border-slate-100 p-4 rounded-2xl font-bold uppercase" /></div>
+            
+            {/* Middle Section: Address */}
+            <div className="flex flex-col justify-center mb-12">
+              <div className="flex items-center gap-3 border-b border-slate-100 pb-5 mb-8">
+                <div className="w-12 h-12 bg-[#002b5c] text-white rounded-xl flex items-center justify-center shadow-md shadow-blue-900/20">
+                  <MapPin size={20} />
+                </div>
+                <h4 className="text-sm font-black uppercase tracking-widest text-[#002b5c]">Endereço de Entrega Principal</h4>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-12 gap-y-10">
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">Logradouro / Nº</label><p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.street}, {user.address?.number}</p></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">Bairro</label><p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.neighborhood}</p></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">CEP</label><p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.zipCode}</p></div>
-                <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-2">Cidade / UF</label><p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.city} - {user.address?.state}</p></div>
-              </div>
-            )}
+              
+              {isEditing ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Rua / Av</label><input value={editForm.address?.street || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, street: e.target.value } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Nº</label><input value={editForm.address?.number || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, number: e.target.value } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Bairro</label><input value={editForm.address?.neighborhood || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, neighborhood: e.target.value } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">CEP</label><input value={editForm.address?.zipCode || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, zipCode: e.target.value } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Cidade</label><input value={editForm.address?.city || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, city: e.target.value } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">UF</label><input value={editForm.address?.state || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, state: e.target.value.toUpperCase() } })} maxLength={2} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold uppercase outline-none text-sm" /></div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-7">
+                  <div className="group">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Logradouro / Nº</label>
+                    <p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.street || '---'}, {user.address?.number || '---'}</p>
+                  </div>
+                  <div className="group">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Bairro</label>
+                    <p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.neighborhood || '---'}</p>
+                  </div>
+                  <div className="group">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">CEP</label>
+                    <p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.zipCode || '---'}</p>
+                  </div>
+                  <div className="group">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Cidade / UF</label>
+                    <p className="text-xl font-black text-slate-900 tracking-tight italic">{user.address?.city || '---'} {user.address?.state ? `- ${user.address.state}` : ''}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Section: Button */}
+            <div className="w-full sm:w-64">
+              {isEditing ? (
+                <div className="flex flex-col gap-2">
+                  <button onClick={handleSaveProfile} className="bg-emerald-600 text-white w-full py-4 rounded-xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-emerald-100 hover:brightness-110 transition-all"><Save size={16} /> Salvar</button>
+                  <button onClick={() => { setIsEditing(false); setEditForm(user); }} className="text-slate-400 font-black uppercase text-[10px] tracking-widest mt-1 hover:text-slate-600 transition-colors">Cancelar</button>
+                </div>
+              ) : (
+                <button onClick={() => setIsEditing(true)} className="bg-[#002b5c] text-white w-full py-4 rounded-xl font-black uppercase text-xs tracking-widest flex items-center justify-center gap-2 shadow-xl shadow-blue-900/20 hover:brightness-110 hover:-translate-y-0.5 transition-all"><Edit size={16} /> Editar Perfil</button>
+              )}
+            </div>
+
           </div>
         </div>
       )}

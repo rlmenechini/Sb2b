@@ -41,7 +41,11 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     revenueGoal: '',
     discountPercentage: '',
     targetType: 'PRODUCT' as 'CATEGORY' | 'SUBCATEGORY' | 'PRODUCT' | 'ALL',
-    targetIds: [] as string[]
+    targetIds: [] as string[],
+    campaignType: 'DEFAULT' as 'DEFAULT' | 'VALUE_TIERS' | 'BOGO',
+    valueTiers: [] as { minValue: string, message: string, giftDescription: string }[],
+    buyQuantity: '1',
+    getQuantity: '1'
   });
 
   const handleOpenRanking = async (camp: Campaign) => {
@@ -155,13 +159,17 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
         revenueGoal: campaign.revenueGoal?.toString() || '',
         discountPercentage: campaign.discountPercentage !== undefined ? (campaign.discountPercentage * 100).toString() : '',
         targetType: campaign.targetType || 'PRODUCT',
-        targetIds: campaign.targetIds || campaign.productIds || []
+        targetIds: campaign.targetIds || campaign.productIds || [],
+        campaignType: campaign.campaignType || 'DEFAULT',
+        valueTiers: campaign.valueTiers ? campaign.valueTiers.map(t => ({ minValue: t.minValue.toString(), message: t.message, giftDescription: t.giftDescription })) : [],
+        buyQuantity: campaign.buyQuantity?.toString() || '1',
+        getQuantity: campaign.getQuantity?.toString() || '1'
       });
     } else {
       setEditingId(null);
       setFormData({
         name: '', objective: '', startDate: '', startTime: '00:00', endDate: '', endTime: '23:59', status: 'DRAFT', productIds: [], couponId: '', prizeDescription: '', prizes: [], salesGoal: '', revenueGoal: '',
-        discountPercentage: '', targetType: 'PRODUCT', targetIds: []
+        discountPercentage: '', targetType: 'PRODUCT', targetIds: [], campaignType: 'DEFAULT', valueTiers: [], buyQuantity: '1', getQuantity: '1'
       });
     }
     setIsModalOpen(true);
@@ -199,7 +207,11 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       revenueGoal: formData.revenueGoal ? Number(formData.revenueGoal) : undefined,
       discountPercentage: formData.discountPercentage ? parseFloat(formData.discountPercentage) / 100 : undefined,
       targetType: formData.targetType,
-      targetIds: formData.targetIds
+      targetIds: formData.targetIds,
+      campaignType: formData.campaignType,
+      valueTiers: formData.campaignType === 'VALUE_TIERS' ? formData.valueTiers.map(t => ({ minValue: Number(t.minValue), message: t.message, giftDescription: t.giftDescription })) : [],
+      buyQuantity: formData.campaignType === 'BOGO' ? Number(formData.buyQuantity) : undefined,
+      getQuantity: formData.campaignType === 'BOGO' ? Number(formData.getQuantity) : undefined
     };
 
     try {
@@ -416,15 +428,100 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                       <option value="ENDED">Encerrada</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Vincular Cupom (Opcional)</label>
-                    <select value={formData.couponId} onChange={e=>setFormData({...formData, couponId: e.target.value})} className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500">
-                      <option value="">Nenhum cupom</option>
-                      {coupons.map(c => (
-                        <option key={c.id} value={c.id}>{c.code} ({c.type === 'PERCENT' ? `${c.value}%` : `R$ ${c.value.toFixed(2)}`})</option>
-                      ))}
-                    </select>
+                  <div className="col-span-2 grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Vincular Cupom (Opcional)</label>
+                      <select value={formData.couponId} onChange={e=>setFormData({...formData, couponId: e.target.value})} className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500">
+                        <option value="">Nenhum cupom</option>
+                        {coupons.map(c => (
+                          <option key={c.id} value={c.id}>{c.code} ({c.type === 'PERCENT' ? `${c.value}%` : `R$ ${c.value.toFixed(2)}`})</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Tipo de Campanha</label>
+                      <select value={formData.campaignType} onChange={e=>setFormData({...formData, campaignType: e.target.value as 'DEFAULT' | 'VALUE_TIERS' | 'BOGO'})} className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500">
+                        <option value="DEFAULT">Padrão / Descontos</option>
+                        <option value="VALUE_TIERS">Brindes por Valor de Pedido</option>
+                        <option value="BOGO">Leve X, Pague Y (BOGO)</option>
+                      </select>
+                    </div>
                   </div>
+
+                  {formData.campaignType === 'BOGO' && (
+                    <div className="col-span-2 border-t border-slate-100 pt-5 mt-2 grid grid-cols-2 gap-4">
+                      <div className="col-span-2">
+                        <h4 className="text-sm font-bold text-slate-800">Configuração Leve X, Pague Y</h4>
+                        <p className="text-xs text-slate-500 mb-2">Quantos itens o cliente precisa adicionar no carrinho e quantos sairão com 100% de desconto?</p>
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Qtd Total no Carrinho (Ex: Leve 3)</label>
+                        <input value={formData.buyQuantity} onChange={e=>setFormData({...formData, buyQuantity: e.target.value})} type="number" min="1" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" placeholder="Ex: 3" />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Qtd que sai de Graça (Ex: Ganhe 1)</label>
+                        <input value={formData.getQuantity} onChange={e=>setFormData({...formData, getQuantity: e.target.value})} type="number" min="1" className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500" placeholder="Ex: 1" />
+                      </div>
+                    </div>
+                  )}
+
+                  {formData.campaignType === 'VALUE_TIERS' && (
+                    <div className="col-span-2 border-t border-slate-100 pt-5 mt-2">
+                      <div className="flex items-center justify-between mb-3">
+                        <label className="text-xs font-bold text-indigo-600 uppercase tracking-wider block m-0">Níveis de Premiação (Brindes)</label>
+                        {formData.valueTiers.length < 3 && (
+                          <button type="button" onClick={() => setFormData({...formData, valueTiers: [...formData.valueTiers, { minValue: '', message: '', giftDescription: '' }]})} className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 bg-indigo-50 px-3 py-1.5 rounded-lg">
+                            <Plus size={12} /> Adicionar Nível
+                          </button>
+                        )}
+                      </div>
+                      
+                      {formData.valueTiers.length === 0 ? (
+                        <div className="text-xs text-slate-400 italic bg-slate-50 p-4 rounded-xl border border-slate-100 text-center">Nenhum nível cadastrado. Adicione até 3 níveis para exibir mensagens de brinde no carrinho.</div>
+                      ) : (
+                        <div className="space-y-4">
+                          {formData.valueTiers.map((tier, idx) => (
+                            <div key={idx} className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-4 relative group">
+                              <button type="button" onClick={() => {
+                                const newTiers = formData.valueTiers.filter((_, i) => i !== idx);
+                                setFormData({...formData, valueTiers: newTiers});
+                              }} className="absolute top-3 right-3 p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100">
+                                <Trash size={16} />
+                              </button>
+                              
+                              <h4 className="text-xs font-black text-indigo-900 mb-3 uppercase tracking-widest">Nível {idx + 1}</h4>
+                              <div className="grid grid-cols-2 gap-4">
+                                <div className="col-span-2 sm:col-span-1">
+                                  <label className="text-[10px] font-bold text-slate-500 block mb-1">Valor Mínimo (R$)</label>
+                                  <input type="number" step="0.01" min="0" required value={tier.minValue} onChange={e => {
+                                    const newTiers = [...formData.valueTiers];
+                                    newTiers[idx].minValue = e.target.value;
+                                    setFormData({...formData, valueTiers: newTiers});
+                                  }} placeholder="Ex: 100.00" className="w-full border border-slate-200 rounded-lg p-2 text-sm focus:ring-2 focus:ring-indigo-500 bg-white" />
+                                </div>
+                                <div className="col-span-2 sm:col-span-1">
+                                  <label className="text-[10px] font-bold text-slate-500 block mb-1">Descrição do Brinde</label>
+                                  <input type="text" required value={tier.giftDescription} onChange={e => {
+                                    const newTiers = [...formData.valueTiers];
+                                    newTiers[idx].giftDescription = e.target.value;
+                                    setFormData({...formData, valueTiers: newTiers});
+                                  }} placeholder="Ex: Necessaire Exclusiva" className="w-full border border-slate-200 rounded-lg p-2 text-sm focus:ring-2 focus:ring-indigo-500 bg-white" />
+                                </div>
+                                <div className="col-span-2">
+                                  <label className="text-[10px] font-bold text-slate-500 block mb-1">Mensagem de Sucesso no Carrinho</label>
+                                  <input type="text" required value={tier.message} onChange={e => {
+                                    const newTiers = [...formData.valueTiers];
+                                    newTiers[idx].message = e.target.value;
+                                    setFormData({...formData, valueTiers: newTiers});
+                                  }} placeholder="Ex: Parabéns! Você ganhou uma Necessaire Exclusiva." className="w-full border border-slate-200 rounded-lg p-2 text-sm focus:ring-2 focus:ring-indigo-500 bg-white" />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="col-span-2 border-t border-slate-100 pt-5 mt-2">
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 block">Metas de Vendas (Opcional)</label>

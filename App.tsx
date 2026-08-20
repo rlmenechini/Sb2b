@@ -2694,6 +2694,7 @@ const App: React.FC = () => {
           shipping_cost: orderWithAffiliate.shippingCost,
           discount_applied: orderWithAffiliate.discountApplied,
           coupon_code: orderWithAffiliate.couponCode,
+          earned_gift: orderWithAffiliate.earnedGift,
           status: orderWithAffiliate.status,
           payment_method: mapDatabasePaymentMethod(orderWithAffiliate.paymentMethod),
           affiliate_id: orderWithAffiliate.affiliateId,

@@ -230,4 +230,3 @@ CREATE TRIGGER trg_orders_calculate_commissions
 AFTER INSERT OR UPDATE ON public.orders
 FOR EACH ROW
 EXECUTE FUNCTION public.trg_fn_calculate_order_commissions();
-

@@ -145,6 +145,10 @@ export async function getCampaigns(): Promise<Campaign[]> {
     startDate: c.start_date,
     endDate: c.end_date,
     status: c.status as CampaignStatus,
+    campaignType: c.campaign_type || 'DEFAULT',
+    valueTiers: c.value_tiers || [],
+    buyQuantity: c.buy_quantity || 1,
+    getQuantity: c.get_quantity || 1,
     productIds: c.product_ids || [],
     couponId: c.coupon_id,
     prizeDescription: c.prize_description,
@@ -168,6 +172,10 @@ export async function createCampaign(campaign: Omit<Campaign, 'id' | 'createdAt'
     start_date: campaign.startDate,
     end_date: campaign.endDate,
     status: campaign.status,
+    campaign_type: campaign.campaignType || 'DEFAULT',
+    value_tiers: campaign.valueTiers || [],
+    buy_quantity: campaign.buyQuantity || 1,
+    get_quantity: campaign.getQuantity || 1,
     product_ids: campaign.productIds,
     coupon_id: campaign.couponId || null,
     prize_description: campaign.prizeDescription || null,
@@ -190,6 +198,10 @@ export async function updateCampaign(id: string, campaign: Partial<Campaign>): P
   if (campaign.startDate !== undefined) updateData.start_date = campaign.startDate;
   if (campaign.endDate !== undefined) updateData.end_date = campaign.endDate;
   if (campaign.status !== undefined) updateData.status = campaign.status;
+  if (campaign.campaignType !== undefined) updateData.campaign_type = campaign.campaignType;
+  if (campaign.valueTiers !== undefined) updateData.value_tiers = campaign.valueTiers;
+  if (campaign.buyQuantity !== undefined) updateData.buy_quantity = campaign.buyQuantity;
+  if (campaign.getQuantity !== undefined) updateData.get_quantity = campaign.getQuantity;
   if (campaign.productIds !== undefined) updateData.product_ids = campaign.productIds;
   if (campaign.couponId !== undefined) updateData.coupon_id = campaign.couponId;
   if (campaign.prizeDescription !== undefined) updateData.prize_description = campaign.prizeDescription;
