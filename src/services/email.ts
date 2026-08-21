@@ -150,7 +150,7 @@ export const sendWelcomeEmail = async (user: User) => {
 };
 
 export const sendInactivityAlertEmail = async (user: User, daysInactive: number, goal: number) => {
-  console.log([Email Service] Enviando alerta de inatividade (${daysInactive} dias) para ${user.email});
+  console.log(`[Email Service] Enviando alerta de inatividade (${daysInactive} dias) para ${user.email}`);
 
   try {
     const { data: result, error } = await supabaseDirect.functions.invoke('send-notification', {
