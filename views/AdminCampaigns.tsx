@@ -82,20 +82,45 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
 
         if (camp.status === 'ACTIVE' || camp.status === 'ENDED') {
           // Calculate actuals
-          const { data: orders } = await supabase
+          const startDt = new Date(camp.startDate);
+          const endDt = new Date(camp.endDate);
+          endDt.setHours(23, 59, 59, 999); // Garante que cobre até o último segundo do dia final
+
+          const { data: orders, error: ordersErr } = await supabase
             .from('orders')
-            .select('items')
-            .eq('status', 'APPROVED')
-            .gte('created_at', new Date(camp.startDate).toISOString())
-            .lte('created_at', new Date(camp.endDate).toISOString());
+            .select('status, order_items(product_id, quantity, price, products(category_id, sub_category_id))')
+            .in('status', ['APPROVED', 'LABEL_GENERATED', 'PRINT_LABEL', 'DELIVERED', 'PENDING'])
+            .gte('created_at', startDt.toISOString())
+            .lte('created_at', endDt.toISOString());
             
+          if (ordersErr) {
+            console.error('Error fetching orders for campaign', camp.name, ordersErr);
+          }
+
           let sales = 0;
           let rev = 0;
           
           (orders || []).forEach(o => {
-            const items = o.items as any[];
-            items.forEach(item => {
-              if (camp.productIds.includes(item.productId)) {
+            const items = o.order_items as any[];
+            (items || []).forEach(item => {
+              const productId = item.product_id;
+              const categoryId = item.products?.category_id;
+              const subCategoryId = item.products?.sub_category_id;
+
+              let matches = false;
+              if (camp.targetType === 'ALL') {
+                matches = true;
+              } else if (camp.targetType === 'CATEGORY') {
+                matches = (camp.targetIds || []).includes(categoryId);
+              } else if (camp.targetType === 'SUBCATEGORY') {
+                matches = (camp.targetIds || []).includes(subCategoryId);
+              } else if (camp.targetType === 'PRODUCT') {
+                matches = (camp.targetIds || []).includes(productId);
+              } else {
+                matches = (camp.productIds || []).includes(productId);
+              }
+
+              if (matches) {
                 sales += item.quantity;
                 rev += (item.price * item.quantity);
               }
@@ -238,6 +263,8 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     const s = map[status];
     return <span className={`text-[10px] px-2.5 py-1 rounded-full font-black uppercase tracking-wider border ${s.color}`}>{s.label}</span>;
   };
+
+  const isOriginallyEnded = editingId ? campaigns.find(c => c.id === editingId)?.status === 'ENDED' : false;
 
   return (
     <div className="space-y-6">
@@ -394,6 +421,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
             </div>
             <div className="p-6 overflow-y-auto flex-1">
               <form id="campaign-form" onSubmit={handleSubmit} className="space-y-5">
+                <fieldset disabled={isOriginallyEnded}>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="col-span-2">
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Nome da Campanha *</label>
@@ -667,11 +695,14 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                     </div>
                   )}
                 </div>
+                </fieldset>
               </form>
             </div>
             <div className="p-6 border-t border-slate-100 flex justify-end gap-3 bg-slate-50 rounded-b-3xl">
-              <button onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">Cancelar</button>
-              <button type="submit" form="campaign-form" className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-600/20 transition-colors">Salvar Campanha</button>
+              <button onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors">{isOriginallyEnded ? 'Fechar' : 'Cancelar'}</button>
+              {!isOriginallyEnded && (
+                <button type="submit" form="campaign-form" className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-600/20 transition-colors">Salvar Campanha</button>
+              )}
             </div>
           </div>
         </div>

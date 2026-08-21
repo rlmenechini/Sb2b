@@ -21,6 +21,7 @@ import { contractService } from '../src/services/contractService';
 import { DEFAULT_HOME_COMERCIAL_CONFIG, HomeComercialConfig } from './HomeComercialView';
 import { AdminAnalytics } from './AdminAnalytics';
 import { AdminCampaigns } from './AdminCampaigns';
+import { OrderCampaignBadge } from '../components/OrderCampaignBadge';
 import {
   WhatsAppConfig, NotificationRule, NotificationLog,
   getWhatsAppConfig, saveWhatsAppConfig,
@@ -3247,6 +3248,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         <div>
                           <h3 className="text-base font-black text-[#002b5c] italic tracking-tight">Pedido #{selectedOrderForView.id.slice(-8).toUpperCase()}</h3>
                           <p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest">Registrado em {new Date(selectedOrderForView.createdAt).toLocaleString('pt-BR')}</p>
+                          <OrderCampaignBadge order={selectedOrderForView} products={products} />
                         </div>
                       </div>
                       <div className="flex items-center gap-3">

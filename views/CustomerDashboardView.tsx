@@ -9,6 +9,7 @@ import { syncTrackingInfo } from '../src/services/superfrete';
 import { createMercadoPagoPreference } from '../src/services/mercadopago';
 import { generatePixData, getSavedCards, saveCard } from '../src/services/payment';
 import { PaymentMethod, CartItem } from '../types';
+import { PixTimer } from '../src/components/PixTimer';
 
 interface CustomerDashboardViewProps {
   user: User;
@@ -36,7 +37,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   const [selectedCardId, setSelectedCardId] = useState<string>('new');
   const [cardData, setCardData] = useState({ number: '', name: user.name || '', expiry: '', cvv: '' });
   const [shouldSaveCard, setShouldSaveCard] = useState(false);
-  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string } | null>(null);
+  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string; createdAt?: string } | null>(null);
   const [installments, setInstallments] = useState(1);
   const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
   const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
@@ -221,7 +222,6 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   };
   const [showFullTracking, setShowFullTracking] = useState<string | null>(null);
   const processingRef = React.useRef(false);
-  const syncedOrdersRef = React.useRef<string[]>([]);
   
   const maskCPF = (v: string) => {
     v = v.replace(/\D/g, "");
@@ -348,80 +348,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     };
   }, [pixData, showPaymentSelector, onUpdateOrder]);
 
-  React.useEffect(() => {
-    const autoSyncTracking = async () => {
-      if (!logisticsConfig?.superFreteToken || !orders || orders.length === 0) return;
 
-      const activeOrders = orders.filter(o => 
-        o.labelId && 
-        o.status !== 'DELIVERED' && 
-        o.status !== 'CANCELLED' && 
-        o.status !== 'REFUNDED' &&
-        !syncedOrdersRef.current.includes(o.id)
-      );
-
-      if (activeOrders.length === 0) return;
-
-      for (const order of activeOrders) {
-        syncedOrdersRef.current.push(order.id);
-        try {
-          const result = await syncTrackingInfo(
-            order.labelId, 
-            logisticsConfig.superFreteToken, 
-            logisticsConfig.isSandbox,
-            order.createdAt
-          );
-
-          if (result && (result.tracking || result.history.length > 0)) {
-            const hasTrackingChanged = result.tracking !== order.trackingCode;
-            const hasHistoryChanged = result.history.length !== (order.trackingHistory?.length || 0);
-            
-            let newStatus = order.status;
-            if (result.status) {
-              const rStatus = result.status.toLowerCase();
-              if ((rStatus === 'canceled' || rStatus === 'cancelled' || rStatus.includes('cancelado') || rStatus.includes('cancelada')) && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.CANCELLED;
-              } else if ((rStatus === 'delivered' || rStatus.includes('entregue')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.DELIVERED;
-              } else if ((rStatus === 'posted' || rStatus.includes('trânsito') || rStatus === 'in_transit') && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.IN_TRANSIT;
-              }
-            } else {
-              const lastStatus = result.history[0]?.status?.toLowerCase() || '';
-              if ((lastStatus.includes('entregue') || lastStatus.includes('delivered')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.DELIVERED;
-              } else if ((lastStatus.includes('cancelado') || lastStatus.includes('canceled') || lastStatus.includes('cancelled')) && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.CANCELLED;
-              } else if ((lastStatus.includes('postado') || lastStatus.includes('trânsito') || lastStatus.includes('posted')) && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.IN_TRANSIT;
-              }
-            }
-            const hasStatusChanged = newStatus !== order.status;
-
-            if (hasTrackingChanged || hasHistoryChanged || hasStatusChanged) {
-              const updates: Partial<Order> = {
-                trackingCode: result.tracking || order.trackingCode,
-                trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
-                status: newStatus as OrderStatus
-              };
-
-              await supabase.from('orders').update({
-                tracking_code: updates.trackingCode,
-                tracking_history: updates.trackingHistory,
-                status: updates.status === OrderStatus.IN_TRANSIT ? 'SHIPPED' : updates.status
-              }).eq('id', order.id);
-
-              onUpdateOrder(order.id, updates);
-            }
-          }
-        } catch (err) {
-          console.error(`[AutoSync] Error for order ${order.id}:`, err);
-        }
-      }
-    };
-
-    autoSyncTracking();
-  }, [orders, logisticsConfig, onUpdateOrder]);
 
   // Helper function to identify payment method from card BIN
   const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
@@ -489,7 +416,8 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
           setPixData({
             payload: qr_code,
-            qrCodeUrl: `data:image/png;base64,${qr_code_base64}`
+            qrCodeUrl: `data:image/png;base64,${qr_code_base64}`,
+            createdAt: new Date().toISOString()
           });
           isPixGenerated = true;
         } else {
@@ -1134,6 +1062,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                     alt="QR Pix" 
                                     className="w-40 h-40 rounded-xl shadow-sm border border-slate-200 p-2 bg-white" 
                                   />
+                                  <PixTimer createdAt={(showPaymentSelector === order.id && pixData?.createdAt) || order.createdAt} />
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();

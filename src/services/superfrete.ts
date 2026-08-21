@@ -93,10 +93,7 @@ export const calculateFreight = async (
     totalValue?: number
 ): Promise<ShippingQuoteResponse[]> => {
     try {
-        console.log("=== [CHECKOUT] Calculando Frete ===");
-        console.log("Items enviados:", JSON.stringify(items, null, 2));
-        console.log("Origin:", originZip, "Destination:", destinationZip);
-        console.log("Total Value:", totalValue);
+
 
         const data = await invokeEdgeFunction('calculate-shipping', {
                 action: 'calculate',
@@ -150,7 +147,7 @@ export const emitShippingLabel = async (
     isSandbox?: boolean
 ): Promise<{ tracking: string; labelUrl: string; labelId: string }> => {
     try {
-        console.log("=== [SuperFrete] Iniciando geração de etiqueta otimizada ===");
+
 
         const data = await invokeEdgeFunction('calculate-shipping', {
                 action: 'emit-label',
@@ -165,13 +162,9 @@ export const emitShippingLabel = async (
             throw new Error(`${errorMsg} ${details}`);
         }
 
-        console.log("[SuperFrete] Resposta da geração otimizada:", JSON.stringify(data, null, 2));
-
         const labelId = String(data.id || '');
         const tracking = data.tracking || data.tracking_code || data.protocol || '';
         const labelUrl = findLabelUrl(data) || data.print?.url || data.receipt?.url || data.receipt || '';
-
-        console.log(`[SuperFrete] Geração concluída - ID: ${labelId}, Tracking: ${tracking}, URL: ${labelUrl}`);
 
         return {
             tracking,
@@ -200,7 +193,7 @@ export const syncTrackingInfo = async (
                 orderCreatedAt
             });
 
-        console.log("[SuperFrete] syncTrackingInfo response data:", data);
+
 
         if (data.error || data.message) {
             const errorMsg = data.message || data.error || 'Erro desconhecido na sincronização';

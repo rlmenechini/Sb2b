@@ -13,7 +13,7 @@ serve(async (req) => {
 
     try {
         const body = await req.json();
-        console.log(`[SuperFrete] Request received. Method: ${req.method} | Body keys: ${Object.keys(body).join(', ')}`);
+
 
         let { action, token } = body;
 
@@ -33,18 +33,15 @@ serve(async (req) => {
             ? 'https://sandbox.superfrete.com/api/v1'
             : 'https://api.superfrete.com/api/v1';
 
-        console.log(`[SuperFrete] Modo: ${isSandbox ? 'SANDBOX' : 'PRODUÇÃO'} | Action: ${action} | Token valid: ${token.length > 10}`);
+
 
         // Função auxiliar para fazer chamadas à API Super Frete
         const callSuperFrete = async (endpoint: string, method: string, payload: any = null) => {
-            console.log(`[SuperFrete] Calling: ${method} ${endpoint}`);
             if (!endpoint) {
-                console.error("[SuperFrete] ERROR: Empty endpoint passed to callSuperFrete");
                 throw new Error("Endpoint vazio na chamada ao Super Frete");
             }
 
             try {
-                console.log(`[SuperFrete] Fetching: ${endpoint} with token: ${token.substring(0, 10)}...`);
                 const res = await fetch(endpoint, {
                     method: method,
                     headers: {
@@ -75,9 +72,7 @@ serve(async (req) => {
                 }
 
                 if (parseError) {
-                    console.error(`[SuperFrete] JSON_PARSE_ERROR | Status: ${res.status} | Sample: ${data.sample}`);
-                } else {
-                    console.log(`[SuperFrete] Response ${res.status}: ${text.substring(0, 100)}...`);
+                    console.error(`[SuperFrete] JSON_PARSE_ERROR | Status: ${res.status}`);
                 }
 
                 return { status: res.status, ok: res.ok && !parseError, data, text, parseError };
@@ -127,7 +122,7 @@ serve(async (req) => {
                 finalLength = Math.max(maxLength, cubicSide);
             }
 
-            console.log(`[SuperFrete] Optimized Package: ${finalHeight.toFixed(0)}x${finalWidth.toFixed(0)}x${finalLength.toFixed(0)}cm, ${totalWeight.toFixed(3)}kg. Insurance: ${insurance}`);
+
 
             // For the quote, we send a single virtual product that represents the calculated box
             const mappedProducts = [{
@@ -196,8 +191,7 @@ serve(async (req) => {
                             description: h.detalhes
                         }));
                     }
-                } catch (e) {
-                    console.log(`[SuperFrete] External tracking lookup failed for ${trackingCode}`);
+                } catch (_e) {
                 }
             }
 
@@ -237,7 +231,7 @@ serve(async (req) => {
             // FALLBACK PRODUÇÃO: Se a API da Super Frete retornar HTML (parseError), 
             // não quebramos a tela do admin. Retornamos um aviso amigável.
             if (!isSandbox && result.parseError) {
-                console.log(`[SuperFrete] Graceful fallback applied for HTML response on label ${body.labelId}`);
+
                 return new Response(JSON.stringify({
                     id: body.labelId,
                     status: "SISTEMA INDISPONÍVEL",
@@ -259,7 +253,7 @@ serve(async (req) => {
             });
 
         } else if (action === 'emit-label') {
-            console.log("[SuperFrete] Optimized Emit Label started...");
+
 
             if (!body.orderData) throw new Error("Dados do pedido (orderData) não fornecidos.");
 
@@ -286,10 +280,8 @@ serve(async (req) => {
 
             const labelId = cartRes.data.id;
             if (!labelId) {
-                console.error("[SuperFrete] No ID returned from cart");
                 return new Response(JSON.stringify({ error: "ID da etiqueta não retornado pelo Super Frete" }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
             }
-            console.log(`[SuperFrete] Label ID: ${labelId}`);
 
             // 2. Checkout
             const checkoutRes = await callSuperFrete(`${BASE_URL_V0}/checkout`, 'POST', { orders: [labelId] });
@@ -308,13 +300,11 @@ serve(async (req) => {
                 const infoRes = await callSuperFrete(`${BASE_URL_V0}/order/info/${labelId}`, 'GET');
                 if (infoRes.ok && (infoRes.data.print?.url || infoRes.data.receipt?.url || infoRes.data.tracking)) {
                     finalInfo = infoRes.data;
-                    console.log(`[SuperFrete] Success on attempt ${attempts + 1}`);
                     break;
                 }
                 attempts++;
                 if (attempts < maxAttempts) {
-                    const waitTime = attempts * 1000 + 500; // 0.5s, 1.5s
-                    console.log(`[SuperFrete] Waiting ${waitTime}ms for attempt ${attempts + 1}...`);
+                    const waitTime = attempts * 1000 + 500;
                     await new Promise(r => setTimeout(r, waitTime));
                 }
             }

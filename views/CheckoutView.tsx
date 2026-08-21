@@ -13,6 +13,7 @@ import {
 import { generatePixData, getSavedCards, saveCard } from '../src/services/payment';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 import { Alert } from '../components/Alert';
+import { PixTimer } from '../src/components/PixTimer';
 import { supabase } from '../src/lib/supabase';
 
 
@@ -100,7 +101,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [savedCards, setSavedCards] = useState<UserCard[]>([]);
   const [selectedCardId, setSelectedCardId] = useState<string>('new');
   const [shouldSaveCard, setShouldSaveCard] = useState(false);
-  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string; orderId: string } | null>(null);
+  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string; orderId: string; createdAt?: string } | null>(null);
   const [installments, setInstallments] = useState(1);
   const [mercadoPago, setMercadoPago] = useState<any>(null);
   const [lgpdAccepted, setLgpdAccepted] = useState(false);
@@ -361,8 +362,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return Math.min(safeNum(appliedCoupon.value), sub);
   }, [appliedCoupon, eligibleSubtotal]);
 
-  const bogoDiscountAmount = useMemo(() => {
+  const { bogoDiscountAmount, appliedBogoCampaignId } = useMemo(() => {
     let discount = 0;
+    let bestCampaignId: string | undefined = undefined;
+    let maxSingleDiscount = 0;
+
     bogoCampaigns.forEach(campaign => {
       const targetIds = (campaign.target_ids && campaign.target_ids.length > 0) 
         ? campaign.target_ids 
@@ -396,15 +400,24 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       const buyQty = campaign.buy_quantity || 1;
       const getQty = campaign.get_quantity || 1;
 
+      let campDiscount = 0;
       Object.values(quantitiesByProduct).forEach(data => {
         const combos = Math.floor(data.qty / buyQty);
         const freeItems = combos * getQty;
         if (freeItems > 0) {
-          discount += (freeItems * data.price);
+          campDiscount += (freeItems * data.price);
         }
       });
+
+      if (campDiscount > 0) {
+        discount += campDiscount;
+        if (campDiscount > maxSingleDiscount) {
+          maxSingleDiscount = campDiscount;
+          bestCampaignId = campaign.id;
+        }
+      }
     });
-    return discount;
+    return { bogoDiscountAmount: discount, appliedBogoCampaignId: bestCampaignId };
   }, [bogoCampaigns, selectedItems]);
 
   const orderGrossTotal = useMemo(() => {
@@ -1096,6 +1109,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       total: orderGrossTotal,
       shippingCost: selectedShipping?.price,
       earnedGift: currentTier?.giftDescription,
+      campaignId: appliedBogoCampaignId,
       status: OrderStatus.PENDING,
       paymentMethod,
       createdAt: new Date().toISOString(),
@@ -1445,7 +1459,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             setPixData({
               payload: qr_code,
               qrCodeUrl: `data:image/png;base64,${qr_code_base64}`,
-              orderId: finalOrder.id
+              orderId: finalOrder.id,
+              createdAt: new Date().toISOString()
             });
             
             // CLEAR CART IMMEDIATELY (to prevent duplicates) but DO NOT redirect yet
@@ -1558,8 +1573,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <p className="text-slate-500 font-medium text-sm">Abra o aplicativo do seu banco e escaneie o código abaixo para finalizar a compra de forma instantânea.</p>
             </div>
             
-            <div className="bg-slate-50 p-6 rounded-[2rem] border-2 border-dashed border-slate-200 w-full flex justify-center shadow-inner">
+            <div className="bg-slate-50 p-6 rounded-[2rem] border-2 border-dashed border-slate-200 w-full flex flex-col justify-center items-center shadow-inner gap-2">
               <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-56 h-56 object-contain" />
+              <PixTimer createdAt={pixData.createdAt} />
             </div>
             
             <div className="w-full space-y-3">
@@ -2071,9 +2087,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                     <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Pagar com Pix</p>
                   </div>
                   {pixData ? (
-                    <div className="flex flex-col items-center justify-center gap-6">
+                    <div className="flex flex-col items-center justify-center gap-4">
                       <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-48 h-48 border border-slate-200 rounded-xl p-2" />
-                      <p className="text-sm font-black text-slate-700 text-center">Escaneie o QR Code acima com o aplicativo do seu banco.</p>
+                      <PixTimer createdAt={pixData.createdAt} />
+                      <p className="text-sm font-black text-slate-700 text-center mt-2">Escaneie o QR Code acima com o aplicativo do seu banco.</p>
                       <button
                         onClick={() => { navigator.clipboard.writeText(pixData.payload); setSuccessMessage('Código Pix copiado!'); }}
                         className="flex items-center gap-2 bg-[#002b5c] text-white px-6 py-3 rounded-xl font-black text-[11px] uppercase tracking-widest hover:brightness-110 transition-all"

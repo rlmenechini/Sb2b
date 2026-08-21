@@ -248,6 +248,7 @@ export interface Order {
   trackingCode?: string;
   carrier?: string;
   estimatedDelivery?: string;
+  campaignId?: string;
   shippingAddress?: UserAddress;
   shippingLabelUrl?: string;
   labelId?: string; // ID da etiqueta no Super Frete

@@ -17,6 +17,7 @@ import {
 } from 'recharts';
 import { syncTrackingInfo } from '../src/services/superfrete';
 import { getSavedCards, saveCard } from '../src/services/payment';
+import { PixTimer } from '../src/components/PixTimer';
 import { Alert } from '../components/Alert';
 
 // Statuses that represent a valid, counted sale
@@ -180,7 +181,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedCardId, setSelectedCardId] = useState<string>('new');
   const [cardData, setCardData] = useState({ number: '', name: user.name || '', expiry: '', cvv: '' });
   const [shouldSaveCard, setShouldSaveCard] = useState(false);
-  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string } | null>(null);
+  const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string; createdAt?: string } | null>(null);
   const [installments, setInstallments] = useState(1);
   const [installmentOptions, setInstallmentOptions] = useState<any[]>([]);
   const [isFetchingInstallments, setIsFetchingInstallments] = useState(false);
@@ -201,6 +202,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [salesPage, setSalesPage] = useState(1);
   const [withdrawalsPage, setWithdrawalsPage] = useState(1);
   const [networkPage, setNetworkPage] = useState(1);
+
+  // Estados de Ordenação das Tabelas
+  type SortColumn = 'customer' | 'purchaseDate' | 'orderTotal' | 'commissionAmount' | 'releaseDate' | 'status';
+  type SortColumnNetwork = 'affiliate' | 'code' | 'role' | 'createdAt' | 'volume' | 'commission';
+  type SortDirection = 'asc' | 'desc';
+  const [salesSort, setSalesSort] = useState<{ column: SortColumn, direction: SortDirection }>({ column: 'releaseDate', direction: 'desc' });
+  const [directSalesSort, setDirectSalesSort] = useState<{ column: SortColumn, direction: SortDirection }>({ column: 'releaseDate', direction: 'desc' });
+  const [networkSort, setNetworkSort] = useState<{ column: SortColumnNetwork, direction: SortDirection }>({ column: 'createdAt', direction: 'desc' });
 
   useEffect(() => {
     setDirectSalesPage(1);
@@ -259,7 +268,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     fetchInstallments();
   }, [cardData.number, showPaymentSelector, tempPaymentMethod, paymentConfig?.mercadopagoPublicKey, orders]);
   const processingRef = React.useRef(false);
-  const syncedOrdersRef = React.useRef<string[]>([]);
 
   useEffect(() => {
     let intervalId: any;
@@ -624,81 +632,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [commissions, orders, tiers, user.id, user.teamGoal, team, withdrawalRequests, filterMonth, filterYear]);
 
-  // Auto-sync de rastreio para compras pessoais
-  useEffect(() => {
-    const autoSyncTracking = async () => {
-      if (!logisticsConfig?.superFreteToken || !orders || orders.length === 0) return;
 
-      const activeOrders = orders.filter(o => 
-        o.labelId && 
-        o.status !== 'DELIVERED' && 
-        o.status !== 'CANCELLED' && 
-        o.status !== 'REFUNDED' &&
-        !syncedOrdersRef.current.includes(o.id)
-      );
-
-      if (activeOrders.length === 0) return;
-
-      for (const order of activeOrders) {
-        syncedOrdersRef.current.push(order.id);
-        try {
-          const result = await syncTrackingInfo(
-            order.labelId, 
-            logisticsConfig.superFreteToken, 
-            logisticsConfig.isSandbox,
-            order.createdAt
-          );
-
-          if (result && (result.tracking || result.history.length > 0)) {
-            const hasTrackingChanged = result.tracking !== order.trackingCode;
-            const hasHistoryChanged = result.history.length !== (order.trackingHistory?.length || 0);
-            
-            let newStatus = order.status;
-            if (result.status) {
-              const rStatus = String(result.status).toLowerCase();
-              if ((rStatus === 'canceled' || rStatus === 'cancelled' || rStatus.includes('cancelado') || rStatus.includes('cancelada')) && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.CANCELLED;
-              } else if ((rStatus === 'delivered' || rStatus.includes('entregue')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.DELIVERED;
-              } else if ((rStatus === 'posted' || rStatus.includes('trânsito') || rStatus === 'in_transit') && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.IN_TRANSIT;
-              }
-            } else {
-              const lastStatus = result.history[0]?.status?.toLowerCase() || '';
-              if ((lastStatus.includes('entregue') || lastStatus.includes('delivered')) && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.DELIVERED;
-              } else if ((lastStatus.includes('cancelado') || lastStatus.includes('canceled') || lastStatus.includes('cancelled')) && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.CANCELLED;
-              } else if ((lastStatus.includes('postado') || lastStatus.includes('trânsito') || lastStatus.includes('posted')) && newStatus !== OrderStatus.IN_TRANSIT && newStatus !== OrderStatus.DELIVERED && newStatus !== OrderStatus.CANCELLED) {
-                newStatus = OrderStatus.IN_TRANSIT;
-              }
-            }
-            const hasStatusChanged = newStatus !== order.status;
-
-            if (hasTrackingChanged || hasHistoryChanged || hasStatusChanged) {
-              const updates: Partial<Order> = {
-                trackingCode: result.tracking || order.trackingCode,
-                trackingHistory: result.history.length > 0 ? result.history : order.trackingHistory,
-                status: newStatus as OrderStatus
-              };
-
-              await supabase.from('orders').update({
-                tracking_code: updates.trackingCode,
-                tracking_history: updates.trackingHistory,
-                status: updates.status === OrderStatus.IN_TRANSIT ? 'SHIPPED' : updates.status
-              }).eq('id', order.id);
-
-              onUpdateOrder(order.id, updates);
-            }
-          }
-        } catch (err) {
-          console.error(`[AutoSync] Error for order ${order.id}:`, err);
-        }
-      }
-    };
-
-    autoSyncTracking();
-  }, [orders, logisticsConfig, onUpdateOrder]);
 
   // Sincronizar valor do saque quando o modal abre
   useEffect(() => {
@@ -803,7 +737,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     setTimeout(() => setSuccessMessage(null), 3000);
   };
 
-  const mySalesHistory = useMemo(() => {
+  const mySalesHistoryBase = useMemo(() => {
     return commissions
       .filter(c => c.userId === user.id)
       .map(comm => {
@@ -827,15 +761,60 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             (salesYearFilter === -1 || commDate.getFullYear() === salesYearFilter);
 
         return matchesClient && matchesStatus && matchesDate;
-      })
-      .sort((a, b) => {
-        return new Date(b.commission.releaseDate).getTime() - new Date(a.commission.releaseDate).getTime();
       });
   }, [commissions, orders, allUsers, searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter, user.id]);
 
+  const sortItems = (items: any[], config: { column: SortColumn, direction: SortDirection }) => {
+    return [...items].sort((a, b) => {
+      let aVal: any, bVal: any;
+      switch (config.column) {
+        case 'customer':
+          aVal = a.customer?.name || 'Venda Direta';
+          bVal = b.customer?.name || 'Venda Direta';
+          break;
+        case 'purchaseDate':
+          aVal = a.order?.createdAt ? new Date(a.order.createdAt).getTime() : 0;
+          bVal = b.order?.createdAt ? new Date(b.order.createdAt).getTime() : 0;
+          break;
+        case 'orderTotal':
+          aVal = (a.order?.total || 0) - (a.order?.shippingCost || 0);
+          bVal = (b.order?.total || 0) - (b.order?.shippingCost || 0);
+          break;
+        case 'commissionAmount':
+          aVal = a.commission.amount;
+          bVal = b.commission.amount;
+          break;
+        case 'releaseDate':
+          aVal = new Date(a.commission.releaseDate).getTime();
+          bVal = new Date(b.commission.releaseDate).getTime();
+          break;
+        case 'status':
+          const getStatusWeight = (item: any) => {
+            const isAvailable = new Date(item.commission.releaseDate) <= new Date() && item.commission.status === 'PENDING';
+            if (item.commission.status === 'RELEASED') return 3;
+            if (isAvailable) return 2;
+            return 1;
+          };
+          aVal = getStatusWeight(a);
+          bVal = getStatusWeight(b);
+          break;
+        default:
+          return 0;
+      }
+      
+      if (aVal < bVal) return config.direction === 'asc' ? -1 : 1;
+      if (aVal > bVal) return config.direction === 'asc' ? 1 : -1;
+      return 0;
+    });
+  };
+
+  const mySalesHistory = useMemo(() => {
+    return sortItems(mySalesHistoryBase, salesSort);
+  }, [mySalesHistoryBase, salesSort]);
+
   const directSalesHistory = useMemo(() => {
-    return mySalesHistory.filter(item => item.commission.type === 'DIRECT');
-  }, [mySalesHistory]);
+    return sortItems(mySalesHistoryBase.filter(item => item.commission.type === 'DIRECT'), directSalesSort);
+  }, [mySalesHistoryBase, directSalesSort]);
 
   // Volume individual de compras do próprio usuário
   const myPurchases = useMemo(() => {
@@ -887,7 +866,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
         if (paymentResult?.point_of_interaction?.transaction_data) {
           const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
-          setPixData({ payload: qr_code, qrCodeUrl: `data:image/png;base64,${qr_code_base64}` });
+          setPixData({ payload: qr_code, qrCodeUrl: `data:image/png;base64,${qr_code_base64}`, createdAt: new Date().toISOString() });
           isPixGenerated = true;
         } else {
           throw new Error("Não foi possível gerar o QR Code do Pix.");
@@ -1085,6 +1064,29 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           orderDate.getFullYear() === filterYear;
       })
       .reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
+  };
+
+  const renderSortHeader = <T extends string>(label: string, column: T, currentSort: { column: T, direction: SortDirection }, setSort: React.Dispatch<React.SetStateAction<{ column: T, direction: SortDirection }>>, alignRight = false) => {
+    return (
+      <th 
+        className={`px-4 py-3 cursor-pointer hover:bg-slate-200 transition-colors select-none ${alignRight ? 'text-right' : ''}`}
+        onClick={() => {
+          setSort(prev => ({
+            column,
+            direction: prev.column === column && prev.direction === 'desc' ? 'asc' : 'desc'
+          }));
+        }}
+      >
+        <div className={`flex items-center gap-1.5 ${alignRight ? 'justify-end' : ''}`}>
+          {label}
+          {currentSort.column === column && (
+            <span className="text-slate-600 font-black">
+              {currentSort.direction === 'desc' ? '↓' : '↑'}
+            </span>
+          )}
+        </div>
+      </th>
+    );
   };
 
   return (
@@ -1781,11 +1783,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <table className="w-full text-left">
             <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
               <tr>
-                <th className="px-4 py-3">Cliente / Pedido</th>
-                <th className="px-4 py-3">Valor Pedido</th>
-                <th className="px-4 py-3">Sua Comissão</th>
-                <th className="px-4 py-3">Data Liberação</th>
-                <th className="px-4 py-3 text-right">Status</th>
+                {renderSortHeader('Cliente / Pedido', 'customer', directSalesSort, setDirectSalesSort)}
+                {renderSortHeader('Data Compra', 'purchaseDate', directSalesSort, setDirectSalesSort)}
+                {renderSortHeader('Valor Pedido', 'orderTotal', directSalesSort, setDirectSalesSort)}
+                {renderSortHeader('Sua Comissão', 'commissionAmount', directSalesSort, setDirectSalesSort)}
+                {renderSortHeader('Data Liberação', 'releaseDate', directSalesSort, setDirectSalesSort)}
+                {renderSortHeader('Status', 'status', directSalesSort, setDirectSalesSort, true)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1799,6 +1802,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       <td className="px-4 py-3">
                         <p className="font-black text-slate-900 text-sm">{item.customer?.name || 'Venda Direta'}</p>
                         <p className="text-[9px] font-mono text-slate-400 mt-1">#ORD-{item.order?.id.slice(-6).toUpperCase()}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <ShoppingBag size={12} className="text-slate-400 shrink-0" />
+                          <p className="text-xs font-bold text-slate-600">
+                            {item.order?.createdAt ? new Date(item.order.createdAt).toLocaleDateString('pt-BR') : '—'}
+                          </p>
+                        </div>
                       </td>
                       <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
                       <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
@@ -1821,7 +1832,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 });
               })()}
               {directSalesHistory.length === 0 && (
-                <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda direta registrada.</td></tr>
+                <tr><td colSpan={6} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda direta registrada.</td></tr>
               )}
             </tbody>
           </table>
@@ -1920,11 +1931,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <table className="min-w-[760px] w-full text-left whitespace-nowrap">
               <thead className="sticky top-0 z-10 bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                 <tr>
-                  <th className="px-4 py-3">Pedido / Cliente</th>
-                  <th className="px-4 py-3">Valor Pedido</th>
-                  <th className="px-4 py-3">Sua Comissão</th>
-                  <th className="px-4 py-3">Data Liberação</th>
-                  <th className="px-4 py-3 text-right">Status</th>
+                  {renderSortHeader('Pedido / Cliente', 'customer', salesSort, setSalesSort)}
+                  {renderSortHeader('Data Compra', 'purchaseDate', salesSort, setSalesSort)}
+                  {renderSortHeader('Valor Pedido', 'orderTotal', salesSort, setSalesSort)}
+                  {renderSortHeader('Sua Comissão', 'commissionAmount', salesSort, setSalesSort)}
+                  {renderSortHeader('Data Liberação', 'releaseDate', salesSort, setSalesSort)}
+                  {renderSortHeader('Status', 'status', salesSort, setSalesSort, true)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1949,6 +1961,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             )}
                           </div>
                         </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1.5">
+                            <ShoppingBag size={12} className="text-slate-400 shrink-0" />
+                            <p className="text-xs font-bold text-slate-600">
+                              {item.order?.createdAt ? new Date(item.order.createdAt).toLocaleDateString('pt-BR') : '—'}
+                            </p>
+                          </div>
+                        </td>
                         <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
                         <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
                         <td className="px-4 py-3">
@@ -1970,7 +1990,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   });
                 })()}
                 {mySalesHistory.length === 0 && (
-                  <tr><td colSpan={5} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda registrada.</td></tr>
+                  <tr><td colSpan={6} className="py-20 text-center text-slate-300 font-black uppercase text-xs tracking-widest">Nenhuma venda registrada.</td></tr>
                 )}
               </tbody>
             </table>
@@ -2107,12 +2127,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <table className="w-full text-left">
               <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                 <tr>
-                  <th className="px-4 py-3 text-left">Afiliado</th>
-                  <th className="px-4 py-3 text-left">Código</th>
-                  <th className="px-4 py-3 text-left">Função (Comissão)</th>
-                  <th className="px-4 py-3 text-left">Cadastro</th>
-                  <th className="px-4 py-3 text-right">Volume Vendas ({months[filterMonth].slice(0, 3)})</th>
-                  <th className="px-4 py-3 text-right">Sua Comissão (Gerada)</th>
+                  {renderSortHeader('Afiliado', 'affiliate', networkSort, setNetworkSort as any)}
+                  {renderSortHeader('Código', 'code', networkSort, setNetworkSort as any)}
+                  {renderSortHeader('Função (Comissão)', 'role', networkSort, setNetworkSort as any)}
+                  {renderSortHeader('Cadastro', 'createdAt', networkSort, setNetworkSort as any)}
+                  {renderSortHeader(`Volume Vendas (${months[filterMonth].slice(0, 3)})`, 'volume', networkSort, setNetworkSort as any, true)}
+                  {renderSortHeader('Sua Comissão (Gerada)', 'commission', networkSort, setNetworkSort as any, true)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -2122,10 +2142,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     return <tr><td colSpan={6} className="py-10 text-center text-slate-300 font-black text-[10px] tracking-widest">Nenhum membro encontrado.</td></tr>;
                   }
 
-                  const startIndex = (networkPage - 1) * 10;
-                  const paginatedTeam = filteredTeam.slice(startIndex, startIndex + 10);
-
-                  return paginatedTeam.map(member => {
+                  const teamWithStats = filteredTeam.map(member => {
                     const memberVolume = getMemberVolume(member.id);
                     const managerCommission = commissions
                       .filter(c => c.type === 'INDIRECT' && c.userId === user.id)
@@ -2137,6 +2154,49 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                orderDate?.getFullYear() === filterYear;
                       })
                       .reduce((acc, c) => acc + c.amount, 0);
+                    return { ...member, memberVolume, managerCommission };
+                  });
+
+                  const sortedTeam = teamWithStats.sort((a, b) => {
+                    let aVal: any, bVal: any;
+                    switch (networkSort.column) {
+                      case 'affiliate':
+                        aVal = a.name.toLowerCase();
+                        bVal = b.name.toLowerCase();
+                        break;
+                      case 'code':
+                        aVal = a.affiliateCode || '';
+                        bVal = b.affiliateCode || '';
+                        break;
+                      case 'role':
+                        aVal = Object.values(UserRole).indexOf(a.role as any);
+                        bVal = Object.values(UserRole).indexOf(b.role as any);
+                        break;
+                      case 'createdAt':
+                        aVal = new Date(a.joinedAt || a.createdAt).getTime();
+                        bVal = new Date(b.joinedAt || b.createdAt).getTime();
+                        break;
+                      case 'volume':
+                        aVal = a.memberVolume;
+                        bVal = b.memberVolume;
+                        break;
+                      case 'commission':
+                        aVal = a.managerCommission;
+                        bVal = b.managerCommission;
+                        break;
+                      default:
+                        return 0;
+                    }
+                    if (aVal < bVal) return networkSort.direction === 'asc' ? -1 : 1;
+                    if (aVal > bVal) return networkSort.direction === 'asc' ? 1 : -1;
+                    return 0;
+                  });
+
+                  const startIndex = (networkPage - 1) * 10;
+                  const paginatedTeam = sortedTeam.slice(startIndex, startIndex + 10);
+
+                  return paginatedTeam.map(member => {
+                    const { memberVolume, managerCommission } = member;
 
                     return (
                       <tr key={member.id} className="hover:bg-slate-50 transition-colors group">
@@ -2526,6 +2586,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             {pixData && showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.PIX && (
                               <div className="bg-blue-50 border border-blue-100 p-8 rounded-3xl flex flex-col items-center gap-5 shadow-inner">
                                 <img src={pixData.qrCodeUrl} alt="QR Pix" className="w-44 h-44 rounded-2xl shadow-xl border-4 border-white p-2 bg-white" />
+                                <PixTimer createdAt={pixData.createdAt || order.createdAt} />
                                 <button
                                   onClick={() => {
                                     navigator.clipboard.writeText(pixData.payload);

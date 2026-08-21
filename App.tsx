@@ -706,6 +706,7 @@ const App: React.FC = () => {
         invoiceUrl: o.invoice_url, platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
         shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : 0,
         customerName: o.customer_name, customerEmail: o.customer_email,
+        campaignId: o.campaign_id,
         labelId: o.superfrete_label_id,
         trackingHistory: o.tracking_history,
         shippingServiceId: o.shipping_service_id
@@ -1535,6 +1536,7 @@ const App: React.FC = () => {
               affiliateId: o.affiliate_id,
               managerId: o.manager_id,
               createdAt: o.created_at,
+              campaignId: o.campaign_id,
               commissionCalculated: o.commission_calculated,
               trackingCode: o.tracking_code,
               carrier: o.carrier,
@@ -2695,6 +2697,7 @@ const App: React.FC = () => {
           discount_applied: orderWithAffiliate.discountApplied,
           coupon_code: orderWithAffiliate.couponCode,
           earned_gift: orderWithAffiliate.earnedGift,
+          campaign_id: orderWithAffiliate.campaignId,
           status: orderWithAffiliate.status,
           payment_method: mapDatabasePaymentMethod(orderWithAffiliate.paymentMethod),
           affiliate_id: orderWithAffiliate.affiliateId,
@@ -3431,7 +3434,7 @@ const App: React.FC = () => {
 
 
   const handleNavbarLogin = (role: UserRole) => {
-    if (view === 'store' || view === 'product-detail' || view === 'checkout') {
+    if (view === 'store' || view === 'product-detail' || view === 'checkout' || view === 'home-comercial') {
       setRedirectAfterLogin(view);
     } else {
       setRedirectAfterLogin(null);
@@ -3508,7 +3511,7 @@ const App: React.FC = () => {
     isResettingPasswordRef.current = false;
     setForcePasswordReset(false);
 
-    const targetView = u.deletedAt ? 'deactivated-dashboard' : (u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'store' : 'dashboard'));
+    const targetView = u.deletedAt ? 'deactivated-dashboard' : (u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'home-comercial' : 'dashboard'));
     console.log('[Auth] Redirecionamento final após login:', targetView);
 
     if (redirectAfterLogin) {
@@ -4207,6 +4210,7 @@ const App: React.FC = () => {
           affiliateId: o.affiliate_id,
           managerId: o.manager_id,
           createdAt: o.created_at,
+          campaignId: o.campaign_id,
           commissionCalculated: o.commission_calculated,
           trackingCode: o.tracking_code,
           carrier: o.carrier,
@@ -4657,31 +4661,88 @@ const App: React.FC = () => {
             </Suspense>
           )}
 
-          {view === 'dashboard' && currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole) || currentUser.role === UserRole.ADMIN) && (
-            <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
-              <DashboardView
-                user={currentUser}
-                orders={orders}
-                commissions={commissions}
-                allUsers={users}
-                onUpdateProfile={handleUpdateUser}
-                onRequestAffiliate={handleRequestAffiliate}
-                onWithdrawalRequest={handleWithdrawalRequest}
-                withdrawalRequests={withdrawalRequests}
-                team={users.filter(u => u.managerId === currentUser.id)}
-                tiers={tiers}
-                rules={rules}
-                onDeleteUser={handleDeleteUser}
-                products={productsWithDiscounts}
-                categories={categories}
-                onUpdateOrder={handleUpdateOrder}
-                logisticsConfig={logisticsConfig}
-                paymentConfig={paymentConfig}
-                onSubmitTestimonial={handleAddTestimonial}
-                onGoToStore={() => { setView('store'); window.scrollTo(0, 0); }}
-              />
-            </Suspense>
-          )}
+          {view === 'dashboard' && currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole) || currentUser.role === UserRole.ADMIN) && (() => {
+            // --- CAMADA 1 DE SEGURANÇA: filtrar dados antes de expor ao painel do afiliado/gestor ---
+
+            // Função auxiliar de hierarquia (downline check)
+            const isInDownline = (affiliateId: string | undefined, leaderId: string): boolean => {
+              if (!affiliateId) return false;
+              if (affiliateId === leaderId) return true;
+              const node = users.find(u => u.id === affiliateId);
+              if (!node || !node.managerId) return false;
+              return isInDownline(node.managerId, leaderId);
+            };
+
+            // Pedidos visíveis: próprios (como cliente) + sua rede (como afiliado/gestor) + sem dados sensíveis de clientes
+            const dashboardOrders = currentUser.role === UserRole.ADMIN
+              ? orders
+              : orders.filter(o =>
+                  o.customerId === currentUser.id ||           // compras pessoais
+                  o.affiliateId === currentUser.id ||          // suas vendas diretas
+                  isInDownline(o.affiliateId, currentUser.id)  // vendas da equipe
+                ).map(o => ({
+                  ...o,
+                  // Remover dados sensíveis de clientes de outros usuários
+                  customerEmail: o.customerId === currentUser.id ? o.customerEmail : undefined,
+                  shippingAddress: o.customerId === currentUser.id ? o.shippingAddress : undefined,
+                }));
+
+            // Comissões visíveis: apenas as próprias
+            const dashboardCommissions = currentUser.role === UserRole.ADMIN
+              ? commissions
+              : commissions.filter(c => c.userId === currentUser.id);
+
+            // Saques visíveis: apenas os próprios
+            const dashboardWithdrawals = currentUser.role === UserRole.ADMIN
+              ? withdrawalRequests
+              : withdrawalRequests.filter(w => w.userId === currentUser.id);
+
+            // allUsers: apenas campos de navegação hierárquica (sem dados pessoais sensíveis)
+            const dashboardUsers = currentUser.role === UserRole.ADMIN
+              ? users
+              : users.map(u => ({
+                  id: u.id,
+                  name: u.name,
+                  role: u.role,
+                  managerId: u.managerId,
+                  affiliateCode: u.affiliateCode,
+                  teamGoal: u.teamGoal,
+                  deletedAt: u.deletedAt,
+                  createdAt: u.createdAt,
+                  // Dados pessoais só do próprio usuário
+                  cpf: u.id === currentUser.id ? u.cpf : undefined,
+                  phone: u.id === currentUser.id ? u.phone : undefined,
+                  email: u.id === currentUser.id ? u.email : undefined,
+                  address: u.id === currentUser.id ? u.address : undefined,
+                  bankAccount: u.id === currentUser.id ? u.bankAccount : undefined,
+                } as any));
+
+            return (
+              <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
+                <DashboardView
+                  user={currentUser}
+                  orders={dashboardOrders}
+                  commissions={dashboardCommissions}
+                  allUsers={dashboardUsers}
+                  onUpdateProfile={handleUpdateUser}
+                  onRequestAffiliate={handleRequestAffiliate}
+                  onWithdrawalRequest={handleWithdrawalRequest}
+                  withdrawalRequests={dashboardWithdrawals}
+                  team={users.filter(u => u.managerId === currentUser.id)}
+                  tiers={tiers}
+                  rules={rules}
+                  onDeleteUser={handleDeleteUser}
+                  products={productsWithDiscounts}
+                  categories={categories}
+                  onUpdateOrder={handleUpdateOrder}
+                  logisticsConfig={logisticsConfig}
+                  paymentConfig={paymentConfig}
+                  onSubmitTestimonial={handleAddTestimonial}
+                  onGoToStore={() => { setView('store'); window.scrollTo(0, 0); }}
+                />
+              </Suspense>
+            );
+          })()}
 
           {view === 'admin' && currentUser?.role === UserRole.ADMIN && (
             <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>

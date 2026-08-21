@@ -121,7 +121,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   // Calculate BOGO discount and messages
   let bogoDiscount = 0;
-  const bogoMessages: { type: 'success' | 'warning', text: string }[] = [];
+  type BogoMessageType = { type: 'success', text: string } | { type: 'warning', text: string, missing: number, name: string, getQty: number, progress: number };
+  const bogoMessages: BogoMessageType[] = [];
 
   console.log('[DEBUG BOGO] BOGO Campaigns:', bogoCampaigns);
   console.log('[DEBUG BOGO] Cart Items:', cart);
@@ -174,7 +175,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       const remainder = data.qty % buyQty;
       if (remainder > 0 && remainder < buyQty) {
         const missing = buyQty - remainder;
-        bogoMessages.push({ type: 'warning', text: `Faltam ${missing} unidade(s) de ${data.name} para ganhar ${getQty} de graça!` });
+        const progress = (remainder / buyQty) * 100;
+        bogoMessages.push({ 
+          type: 'warning', 
+          text: `Faltam ${missing} unidade(s) de ${data.name} para ganhar ${getQty} de graça!`,
+          missing,
+          name: data.name,
+          getQty,
+          progress
+        });
       }
     });
   });
@@ -239,10 +248,28 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
         )}
 
-        {bogoMessages.length > 0 && (
-          <div className="p-4 bg-amber-50 border-b border-amber-100 shrink-0 space-y-2">
-            {bogoMessages.map((msg, idx) => (
-              <div key={idx} className={`text-sm font-bold flex items-center gap-2 ${msg.type === 'success' ? 'text-emerald-600' : 'text-amber-600'}`}>
+        {bogoMessages.filter(m => m.type === 'warning').length > 0 && (
+          <div className="flex flex-col">
+            {bogoMessages.filter(m => m.type === 'warning').map((msg: any, idx) => (
+              <div key={`warn-${idx}`} className="p-4 bg-indigo-50 border-b border-indigo-100 shrink-0">
+                <div className="text-sm font-bold text-indigo-700 flex items-center gap-2 mb-2">
+                  <Gift size={16} /> Ganhe brindes nas suas compras!
+                </div>
+                <div className="text-xs text-indigo-600 mb-2">
+                  Faltam <strong className="font-black">{msg.missing} unidade(s)</strong> de {msg.name} para ganhar: {msg.getQty} de graça
+                </div>
+                <div className="w-full bg-indigo-200 rounded-full h-1.5 overflow-hidden">
+                  <div className="bg-indigo-600 h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${Math.min(msg.progress, 100)}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {bogoMessages.filter(m => m.type === 'success').length > 0 && (
+          <div className="p-4 bg-emerald-50 border-b border-emerald-100 shrink-0 space-y-2">
+            {bogoMessages.filter(m => m.type === 'success').map((msg, idx) => (
+              <div key={`succ-${idx}`} className="text-sm font-bold flex items-center gap-2 text-emerald-700">
                 <Gift size={16} /> {msg.text}
               </div>
             ))}
