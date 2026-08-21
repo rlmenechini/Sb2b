@@ -565,6 +565,8 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [selectedCommissionIds, setSelectedCommissionIds] = useState<Set<string>>(new Set());
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [productStatusFilter, setProductStatusFilter] = useState('ALL');
+  const [productCategoryFilter, setProductCategoryFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'RELEASED' | 'BLOCKED'>('PENDING');
   const [dateFilterStart, setDateFilterStart] = useState<string>('');
   const [dateFilterEnd, setDateFilterEnd] = useState<string>('');
@@ -4713,15 +4715,36 @@ const AdminView: React.FC<AdminViewProps> = ({
               {/* Filtros */}
               {showProductFilters && (
                 <div className="bg-white p-3.5 rounded-xl border border-slate-100 shadow-sm animate-in slide-in-from-top-2 duration-200">
-                  <div className="relative w-full max-w-md">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-                    <input
-                      type="text"
-                      placeholder="Pesquisar produtos..."
-                      value={searchTerm}
-                      onChange={e => setSearchTerm(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-medium outline-none focus:border-[#002b5c] transition-all"
-                    />
+                  <div className="flex flex-col md:flex-row gap-3">
+                    <div className="relative flex-1">
+                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                      <input
+                        type="text"
+                        placeholder="Pesquisar produtos..."
+                        value={searchTerm}
+                        onChange={e => setSearchTerm(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 pl-10 pr-4 py-2.5 rounded-xl font-medium outline-none focus:border-[#002b5c] transition-all"
+                      />
+                    </div>
+                    <select
+                      value={productStatusFilter}
+                      onChange={e => setProductStatusFilter(e.target.value)}
+                      className="bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-medium text-slate-700 outline-none focus:border-[#002b5c] transition-all min-w-[150px]"
+                    >
+                      <option value="ALL">Todos os Status</option>
+                      <option value="ACTIVE">Ativos</option>
+                      <option value="INACTIVE">Inativos</option>
+                    </select>
+                    <select
+                      value={productCategoryFilter}
+                      onChange={e => setProductCategoryFilter(e.target.value)}
+                      className="bg-slate-50 border border-slate-100 px-4 py-2.5 rounded-xl font-medium text-slate-700 outline-none focus:border-[#002b5c] transition-all min-w-[150px]"
+                    >
+                      <option value="ALL">Todas as Categorias</option>
+                      {categories.map(c => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               )}
@@ -5039,7 +5062,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
-                      const filtered = products.filter(p => (p.name || '').toLowerCase().includes((searchTerm || '').toLowerCase()));
+                      const filtered = products.filter(p => {
+                        const matchSearch = (p.name || '').toLowerCase().includes((searchTerm || '').toLowerCase());
+                        const matchStatus = productStatusFilter === 'ALL' ? true : productStatusFilter === 'ACTIVE' ? p.is_enabled !== false : p.is_enabled === false;
+                        const matchCategory = productCategoryFilter === 'ALL' ? true : p.categoryId === productCategoryFilter;
+                        return matchSearch && matchStatus && matchCategory;
+                      });
                       const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
                       const paginated = filtered.slice((productsPage - 1) * ITEMS_PER_PAGE, productsPage * ITEMS_PER_PAGE);
 
