@@ -4768,6 +4768,7 @@ const App: React.FC = () => {
                 onUpdateRules={handleUpdateRules}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
                 tiers={tiers}
+                campaigns={campaigns}
                 onUpdateTiers={handleUpdateTiers}
                 globalPaymentDays={globalPaymentDays}
                 onUpdateGlobalPaymentDays={handleUpdateGlobalPaymentDays}

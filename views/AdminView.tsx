@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
-import { User, Order, OrderStatus, Category, Commission, Product, UserRole, CommissionTier, SiteCustomization, Coupon, UserAddress, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, TrackingEvent, PaymentConfig, BlingConfig, BlingOrderQueue } from '../types';
+import { User, Order, OrderStatus, Category, Commission, Product, UserRole, CommissionTier, SiteCustomization, Coupon, UserAddress, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, TrackingEvent, PaymentConfig, BlingConfig, BlingOrderQueue, Campaign } from '../types';
 import {
   Users, TrendingUp, XCircle, DollarSign, Settings, LayoutGrid, Trash2, PlusCircle,
   LayoutList, Package, Edit, X, Trophy, Wallet, CheckCircle, Ticket,
@@ -58,6 +58,7 @@ interface AdminViewProps {
   globalPaymentDays: number;
   onUpdateGlobalPaymentDays: (days: number) => void;
   customization: SiteCustomization;
+  campaigns?: Campaign[];
   onUpdateCustomization: (config: SiteCustomization) => void;
   affiliateRequests: AffiliateRequest[];
   onApproveAffiliate: (id: string) => void;
@@ -182,6 +183,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Filtros de Pedidos
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
+  const [orderCampaignFilter, setOrderCampaignFilter] = useState<string>('ALL');
 
   // Filtro de Afiliações
   const [affiliateFilter, setAffiliateFilter] = useState<'ALL' | 'PENDING_PAYMENT' | 'PENDING'>('ALL');
@@ -2135,10 +2137,11 @@ const AdminView: React.FC<AdminViewProps> = ({
 
       const matchesAffiliate = orderAffiliateFilter === 'ALL' || o.affiliateId === orderAffiliateFilter;
       const matchesManager = orderManagerFilter === 'ALL' || o.managerId === orderManagerFilter;
+      const matchesCampaign = orderCampaignFilter === 'ALL' || o.campaignId === orderCampaignFilter;
 
-      return matchesSearch && matchesStatus && matchesStart && matchesEnd && matchesMonth && matchesAffiliate && matchesManager;
+      return matchesSearch && matchesStatus && matchesStart && matchesEnd && matchesMonth && matchesAffiliate && matchesManager && matchesCampaign;
     }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [orders, users, orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd, orderMonthFilter, orderAffiliateFilter, orderManagerFilter]);
+  }, [orders, users, orderSearchTerm, orderStatusFilter, orderDateStart, orderDateEnd, orderMonthFilter, orderAffiliateFilter, orderManagerFilter, orderCampaignFilter]);
 
   const handleBulkPayment = () => {
     const ids = Array.from(selectedCommissionIds);
@@ -2793,6 +2796,23 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <div className="relative">
                       <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" size={16} />
                       <input type="month" value={orderMonthFilter} onChange={e => setOrderMonthFilter(e.target.value)} className="w-full bg-slate-50 border border-slate-100 pl-10 pr-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Campanha</label>
+                    <div className="relative">
+                      <select
+                        value={orderCampaignFilter}
+                        onChange={e => setOrderCampaignFilter(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
+                      >
+                        <option value="ALL">Todas as Campanhas</option>
+                        {props.campaigns?.map(c => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                      <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
                     </div>
                   </div>
                 </div>
