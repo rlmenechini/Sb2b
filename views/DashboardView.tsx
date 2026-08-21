@@ -1094,6 +1094,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const isAffiliateOrManager = user.role === UserRole.AFFILIATE || isLeader;
   let inactivityDays = 0;
   let inactivityGoal = 0;
+  let amountMissingRef = 0;
 
   if (isAffiliateOrManager) {
     if (user.role === UserRole.AFFILIATE) inactivityGoal = rules?.GOAL_AFFILIATE || 0;
@@ -1116,6 +1117,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       .reduce((sum, o) => sum + o.total, 0);
 
     const amountMissing = inactivityGoal - sum30Days;
+    amountMissingRef = amountMissing;
 
     if (amountMissing > 0) {
       let lastHitGoalDate = fallbackDate;
@@ -1147,10 +1149,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       inactivityDays = 0; // Meta atingida
     }
   }
-
-  // --- Hack temporário para UI ler o amountMissing ---
-  // Já que let amountMissing está no escopo do if, vamos definir fora
-  const amountMissingRef = isAffiliateOrManager ? Math.max(0, inactivityGoal - validOrders.filter(o => new Date(o.createdAt) >= new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)).reduce((sum, o) => sum + o.total, 0)) : 0;
 
   useEffect(() => {
     if (!isAffiliateOrManager || inactivityDays < 30) return;
