@@ -175,7 +175,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers,
   blingConfig, onUpdateBlingConfig, blingQueue, onRefreshBlingQueue,
   onReprocessBlingOrder, onForceSyncBling,
-  currentUser, onWithdrawalRequest
+  currentUser, onWithdrawalRequest, campaigns
 }) => {
   const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns' | 'performance'>('orders');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -2808,7 +2808,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         className="w-full bg-slate-50 border border-slate-100 px-4 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] appearance-none cursor-pointer"
                       >
                         <option value="ALL">Todas as Campanhas</option>
-                        {props.campaigns?.map(c => (
+                        {campaigns?.map(c => (
                           <option key={c.id} value={c.id}>{c.name}</option>
                         ))}
                       </select>
