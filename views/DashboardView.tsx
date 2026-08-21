@@ -1103,18 +1103,54 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     else if (user.role === UserRole.DIRETORA_EXECUTIVA) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0;
 
     const validOrders = orders.filter(o => 
-      (o.affiliateId === user.id || o.customerId === user.id) && o.total >= inactivityGoal
+      o.affiliateId === user.id || o.customerId === user.id
     );
 
     const joinedAtDate = user.joinedAt ? new Date(user.joinedAt) : new Date();
     const fallbackDate = isNaN(joinedAtDate.getTime()) ? new Date() : joinedAtDate;
 
-    const lastActionDate = validOrders.length > 0 
-      ? new Date(Math.max(...validOrders.map(o => new Date(o.createdAt).getTime()))) 
-      : fallbackDate;
+    // Calcular soma dos últimos 30 dias a partir de hoje
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const sum30Days = validOrders
+      .filter(o => new Date(o.createdAt) >= thirtyDaysAgo)
+      .reduce((sum, o) => sum + o.total, 0);
 
-    inactivityDays = Math.floor((Date.now() - lastActionDate.getTime()) / (1000 * 60 * 60 * 24));
+    const amountMissing = inactivityGoal - sum30Days;
+
+    if (amountMissing > 0) {
+      let lastHitGoalDate = fallbackDate;
+      const sortedValid = [...validOrders].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      
+      // Procura de trás pra frente, dia a dia, quando foi a última vez que a janela de 30 dias bateu a meta
+      let foundDate = null;
+      for (let i = 0; i <= 100; i++) {
+        const checkDate = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
+        const windowStart = new Date(checkDate.getTime() - 30 * 24 * 60 * 60 * 1000);
+        
+        const sumInWindow = sortedValid.filter(o => {
+          const od = new Date(o.createdAt);
+          return od >= windowStart && od <= checkDate;
+        }).reduce((acc, o) => acc + o.total, 0);
+
+        if (sumInWindow >= inactivityGoal) {
+          foundDate = checkDate;
+          break;
+        }
+      }
+      
+      if (foundDate) {
+        lastHitGoalDate = foundDate;
+      }
+
+      inactivityDays = Math.floor((Date.now() - lastHitGoalDate.getTime()) / (1000 * 60 * 60 * 24));
+    } else {
+      inactivityDays = 0; // Meta atingida
+    }
   }
+
+  // --- Hack temporário para UI ler o amountMissing ---
+  // Já que let amountMissing está no escopo do if, vamos definir fora
+  const amountMissingRef = isAffiliateOrManager ? Math.max(0, inactivityGoal - validOrders.filter(o => new Date(o.createdAt) >= new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)).reduce((sum, o) => sum + o.total, 0)) : 0;
 
   useEffect(() => {
     if (!isAffiliateOrManager || inactivityDays < 30) return;
@@ -1513,9 +1549,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             </h3>
             <p className={`text-xs mt-1 font-medium ${inactivityDays >= 85 ? 'text-red-800' : 'text-orange-800'}`}>
               {inactivityDays >= 85 ? (
-                <>Identificamos que você está há <strong>quase 3 meses ({inactivityDays} dias)</strong> sem atingir a sua meta. Realize pelo menos uma venda ou uma compra no valor mínimo de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong> nos próximos dias para evitar a suspensão do seu acesso e links.</>
+                <>Faltam apenas <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(amountMissingRef)}</strong> em volume (últimos 30 dias) para atingir sua meta de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>. Sua conta atingiu <strong>quase 3 meses ({inactivityDays} dias)</strong> sem bater a meta. Realize vendas ou compras nos próximos dias para evitar a suspensão do seu acesso e links.</>
               ) : (
-                <>Identificamos que você está há <strong>{inactivityDays} dias</strong> sem atingir a sua meta. Lembre-se: contas sem atingir a meta por 90 dias são suspensas automaticamente pelo sistema. Ainda dá tempo de evitar o bloqueio! Realize uma venda ou uma compra no valor mínimo de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>.</>
+                <>Faltam <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(amountMissingRef)}</strong> em volume (últimos 30 dias) para atingir sua meta de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>. Identificamos que você está há <strong>{inactivityDays} dias</strong> sem bater a meta acumulada. Lembre-se: contas inativas por 90 dias são suspensas. Ainda dá tempo de evitar o bloqueio!</>
               )}
             </p>
           </div>
