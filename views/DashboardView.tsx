@@ -19,6 +19,7 @@ import { syncTrackingInfo } from '../src/services/superfrete';
 import { getSavedCards, saveCard } from '../src/services/payment';
 import { PixTimer } from '../src/components/PixTimer';
 import { Alert } from '../components/Alert';
+import { sendInactivityAlertEmail } from '../src/services/email';
 
 // Statuses that represent a valid, counted sale
 const VALID_SALE_STATUSES = [
@@ -1089,6 +1090,53 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     );
   };
 
+  // --- Inactivity Alert Logic ---
+  const isAffiliateOrManager = user.role === UserRole.AFFILIATE || isLeader;
+  let inactivityDays = 0;
+  let inactivityGoal = 0;
+
+  if (isAffiliateOrManager) {
+    if (user.role === UserRole.AFFILIATE) inactivityGoal = rules?.GOAL_AFFILIATE || 0;
+    else if (user.role === UserRole.MANAGER) inactivityGoal = rules?.GOAL_MANAGER_PERSONAL || 0;
+    else if (user.role === UserRole.SUPERVISOR) inactivityGoal = rules?.GOAL_SUPERVISOR_PERSONAL || 0;
+    else if (user.role === UserRole.AMBASSADOR) inactivityGoal = rules?.GOAL_AMBASSADOR_PERSONAL || 0;
+    else if (user.role === UserRole.EXECUTIVE_DIRECTOR) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0;
+
+    const validOrders = orders.filter(o => 
+      (o.affiliateId === user.id || o.customerId === user.id) && o.total >= inactivityGoal
+    );
+
+    const joinedAtDate = user.joinedAt ? new Date(user.joinedAt) : new Date();
+    const fallbackDate = isNaN(joinedAtDate.getTime()) ? new Date() : joinedAtDate;
+
+    const lastActionDate = validOrders.length > 0 
+      ? new Date(Math.max(...validOrders.map(o => new Date(o.createdAt).getTime()))) 
+      : fallbackDate;
+
+    inactivityDays = Math.floor((Date.now() - lastActionDate.getTime()) / (1000 * 60 * 60 * 24));
+  }
+
+  useEffect(() => {
+    if (!isAffiliateOrManager || inactivityDays < 30) return;
+
+    let milestone = 30;
+    if (inactivityDays >= 85) milestone = 85;
+    else if (inactivityDays >= 60) milestone = 60;
+
+    const storageKey = `inactivity_email_${user.id}_${milestone}`;
+    const alreadySent = localStorage.getItem(storageKey);
+
+    if (!alreadySent) {
+      sendInactivityAlertEmail(user, inactivityDays, inactivityGoal)
+        .then(() => {
+          localStorage.setItem(storageKey, 'true');
+        })
+        .catch(err => {
+          console.error("Failed to send inactivity email:", err);
+        });
+    }
+  }, [isAffiliateOrManager, inactivityDays, inactivityGoal, user]);
+
   return (
     <div className="space-y-8 pb-20 animate-in fade-in">
       {/* Banner Informativo de Pagamentos */}
@@ -1451,6 +1499,25 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Alerta de Inatividade */}
+      {isAffiliateOrManager && inactivityDays >= 30 && (
+        <div className={`p-4 rounded-2xl shadow-sm border ${inactivityDays >= 85 ? 'bg-red-50 border-red-200' : 'bg-orange-50 border-orange-200'} mb-6 flex items-start gap-3 animate-in fade-in slide-in-from-top-4`}>
+          <AlertCircle className={`mt-0.5 shrink-0 ${inactivityDays >= 85 ? 'text-red-500' : 'text-orange-500'}`} size={20} />
+          <div>
+            <h3 className={`text-sm font-black tracking-tight ${inactivityDays >= 85 ? 'text-red-900' : 'text-orange-900'}`}>
+              Aviso Importante: Inatividade da Conta
+            </h3>
+            <p className={`text-xs mt-1 font-medium ${inactivityDays >= 85 ? 'text-red-800' : 'text-orange-800'}`}>
+              {inactivityDays >= 85 ? (
+                <>Sua conta atingiu <strong>quase 3 meses de inatividade</strong> ({inactivityDays} dias). Realize pelo menos uma venda ou uma compra de no mínimo <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong> nos próximos dias para manter seu acesso e seus links ativos.</>
+              ) : (
+                <>Identificamos que você está há <strong>{inactivityDays} dias</strong> sem vendas. Lembre-se: contas inativas por 90 dias são suspensas automaticamente pelo sistema. Ainda dá tempo de evitar o bloqueio! Realize uma venda ou uma compra de no mínimo <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>.</>
+              )}
+            </p>
           </div>
         </div>
       )}
