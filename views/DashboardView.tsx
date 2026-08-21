@@ -1102,6 +1102,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     else if (user.role === UserRole.SUPERVISORA) inactivityGoal = rules?.GOAL_SUPERVISOR_PERSONAL || 0;
     else if (user.role === UserRole.EMBAIXADORA) inactivityGoal = rules?.GOAL_AMBASSADOR_PERSONAL || 0;
     else if (user.role === UserRole.DIRETORA_EXECUTIVA) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0;
+    else if (user.role === UserRole.ADMIN) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0; // Fallback para permitir que o ADMIN consiga testar o painel visualmente
 
     const validOrders = orders.filter(o => 
       o.affiliateId === user.id || o.customerId === user.id
