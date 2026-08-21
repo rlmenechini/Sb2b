@@ -1098,9 +1098,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   if (isAffiliateOrManager) {
     if (user.role === UserRole.AFFILIATE) inactivityGoal = rules?.GOAL_AFFILIATE || 0;
     else if (user.role === UserRole.MANAGER) inactivityGoal = rules?.GOAL_MANAGER_PERSONAL || 0;
-    else if (user.role === UserRole.SUPERVISOR) inactivityGoal = rules?.GOAL_SUPERVISOR_PERSONAL || 0;
-    else if (user.role === UserRole.AMBASSADOR) inactivityGoal = rules?.GOAL_AMBASSADOR_PERSONAL || 0;
-    else if (user.role === UserRole.EXECUTIVE_DIRECTOR) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0;
+    else if (user.role === UserRole.SUPERVISORA) inactivityGoal = rules?.GOAL_SUPERVISOR_PERSONAL || 0;
+    else if (user.role === UserRole.EMBAIXADORA) inactivityGoal = rules?.GOAL_AMBASSADOR_PERSONAL || 0;
+    else if (user.role === UserRole.DIRETORA_EXECUTIVA) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0;
 
     const validOrders = orders.filter(o => 
       (o.affiliateId === user.id || o.customerId === user.id) && o.total >= inactivityGoal
