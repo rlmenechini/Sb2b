@@ -1509,13 +1509,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <AlertCircle className={`mt-0.5 shrink-0 ${inactivityDays >= 85 ? 'text-red-500' : 'text-orange-500'}`} size={20} />
           <div>
             <h3 className={`text-sm font-black tracking-tight ${inactivityDays >= 85 ? 'text-red-900' : 'text-orange-900'}`}>
-              Aviso Importante: Inatividade da Conta
+              Aviso Importante: Meta de Desempenho
             </h3>
             <p className={`text-xs mt-1 font-medium ${inactivityDays >= 85 ? 'text-red-800' : 'text-orange-800'}`}>
               {inactivityDays >= 85 ? (
-                <>Sua conta atingiu <strong>quase 3 meses de inatividade</strong> ({inactivityDays} dias). Realize pelo menos uma venda ou uma compra de no mínimo <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong> nos próximos dias para manter seu acesso e seus links ativos.</>
+                <>Identificamos que você está há <strong>quase 3 meses ({inactivityDays} dias)</strong> sem atingir a sua meta. Realize pelo menos uma venda ou uma compra no valor mínimo de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong> nos próximos dias para evitar a suspensão do seu acesso e links.</>
               ) : (
-                <>Identificamos que você está há <strong>{inactivityDays} dias</strong> sem vendas. Lembre-se: contas inativas por 90 dias são suspensas automaticamente pelo sistema. Ainda dá tempo de evitar o bloqueio! Realize uma venda ou uma compra de no mínimo <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>.</>
+                <>Identificamos que você está há <strong>{inactivityDays} dias</strong> sem atingir a sua meta. Lembre-se: contas sem atingir a meta por 90 dias são suspensas automaticamente pelo sistema. Ainda dá tempo de evitar o bloqueio! Realize uma venda ou uma compra no valor mínimo de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>.</>
               )}
             </p>
           </div>
