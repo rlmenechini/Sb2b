@@ -1537,19 +1537,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Alerta de Inatividade */}
-      {isAffiliateOrManager && inactivityDays >= 30 && (
-        <div className={`p-4 rounded-2xl shadow-sm border ${inactivityDays >= 85 ? 'bg-red-50 border-red-200' : 'bg-orange-50 border-orange-200'} mb-6 flex items-start gap-3 animate-in fade-in slide-in-from-top-4`}>
-          <AlertCircle className={`mt-0.5 shrink-0 ${inactivityDays >= 85 ? 'text-red-500' : 'text-orange-500'}`} size={20} />
+      {/* Alerta de Inatividade / Meta */}
+      {isAffiliateOrManager && amountMissingRef > 0 && (
+        <div className={`p-4 rounded-2xl shadow-sm border ${inactivityDays >= 85 ? 'bg-red-50 border-red-200' : inactivityDays >= 30 ? 'bg-orange-50 border-orange-200' : 'bg-blue-50 border-blue-200'} mb-6 flex items-start gap-3 animate-in fade-in slide-in-from-top-4`}>
+          <AlertCircle className={`mt-0.5 shrink-0 ${inactivityDays >= 85 ? 'text-red-500' : inactivityDays >= 30 ? 'text-orange-500' : 'text-blue-500'}`} size={20} />
           <div>
-            <h3 className={`text-sm font-black tracking-tight ${inactivityDays >= 85 ? 'text-red-900' : 'text-orange-900'}`}>
-              Aviso Importante: Meta de Desempenho
+            <h3 className={`text-sm font-black tracking-tight ${inactivityDays >= 85 ? 'text-red-900' : inactivityDays >= 30 ? 'text-orange-900' : 'text-blue-900'}`}>
+              {inactivityDays >= 30 ? 'Aviso Importante: Meta de Desempenho' : 'Acompanhamento de Meta'}
             </h3>
-            <p className={`text-xs mt-1 font-medium ${inactivityDays >= 85 ? 'text-red-800' : 'text-orange-800'}`}>
+            <p className={`text-xs mt-1 font-medium ${inactivityDays >= 85 ? 'text-red-800' : inactivityDays >= 30 ? 'text-orange-800' : 'text-blue-800'}`}>
               {inactivityDays >= 85 ? (
                 <>Faltam apenas <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(amountMissingRef)}</strong> em volume (últimos 30 dias) para atingir sua meta de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>. Sua conta atingiu <strong>quase 3 meses ({inactivityDays} dias)</strong> sem bater a meta. Realize vendas ou compras nos próximos dias para evitar a suspensão do seu acesso e links.</>
-              ) : (
+              ) : inactivityDays >= 30 ? (
                 <>Faltam <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(amountMissingRef)}</strong> em volume (últimos 30 dias) para atingir sua meta de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>. Identificamos que você está há <strong>{inactivityDays} dias</strong> sem bater a meta acumulada. Lembre-se: contas inativas por 90 dias são suspensas. Ainda dá tempo de evitar o bloqueio!</>
+              ) : (
+                <>Faltam <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(amountMissingRef)}</strong> em volume (últimos 30 dias) para atingir sua meta de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(inactivityGoal)}</strong>. Mantenha seu volume de vendas ativo!</>
               )}
             </p>
           </div>
