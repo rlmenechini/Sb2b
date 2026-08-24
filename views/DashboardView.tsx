@@ -1921,7 +1921,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="flex items-center gap-1.5">
                           <ShoppingBag size={12} className="text-slate-400 shrink-0" />
                           <p className="text-xs font-bold text-slate-600">
-                            {item.order?.createdAt ? new Date(item.order.createdAt).toLocaleDateString('pt-BR') : '—'}
+                            {item.order?.createdAt ? (
+                              <>{new Date(item.order.createdAt).toLocaleDateString('pt-BR')} <span className="text-[10px] text-slate-400 font-normal tracking-wide">às {new Date(item.order.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span></>
+                            ) : '—'}
                           </p>
                         </div>
                       </td>
@@ -2079,7 +2081,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           <div className="flex items-center gap-1.5">
                             <ShoppingBag size={12} className="text-slate-400 shrink-0" />
                             <p className="text-xs font-bold text-slate-600">
-                              {item.order?.createdAt ? new Date(item.order.createdAt).toLocaleDateString('pt-BR') : '—'}
+                              {item.order?.createdAt ? (
+                                <>{new Date(item.order.createdAt).toLocaleDateString('pt-BR')} <span className="text-[10px] text-slate-400 font-normal tracking-wide">às {new Date(item.order.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span></>
+                              ) : '—'}
                             </p>
                           </div>
                         </td>
