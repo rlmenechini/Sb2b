@@ -6418,7 +6418,9 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <tr key={order.id} className="hover:bg-slate-50/50 transition-colors group">
                               <td className="px-4 py-2.5 font-black text-[#002b5c] italic text-xs">#{order.id.slice(-6).toUpperCase()}</td>
                               <td className="px-4 py-2.5 text-[10px] font-bold text-slate-500">
-                                {order.createdAt ? new Date(order.createdAt).toLocaleDateString('pt-BR') : '---'}
+                                {order.createdAt ? (
+                                  <>{new Date(order.createdAt).toLocaleDateString('pt-BR')} <span className="text-[9px] text-slate-400 font-normal">às {new Date(order.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span></>
+                                ) : '---'}
                               </td>
                               <td className="px-4 py-2.5">
                                 <p className="text-[10px] font-black text-slate-700 leading-none">{order.customerName?.split(' ')[0]}</p>
