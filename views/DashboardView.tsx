@@ -1108,8 +1108,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       o.affiliateId === user.id || o.customerId === user.id
     );
 
-    const joinedAtDate = user.joinedAt ? new Date(user.joinedAt) : new Date();
-    const fallbackDate = isNaN(joinedAtDate.getTime()) ? new Date() : joinedAtDate;
+    let parsedJoinedAt = new Date();
+    if (user.joinedAt) {
+      if (user.joinedAt.includes('/')) {
+        const parts = user.joinedAt.split(' ')[0].split('/'); // Pega DD/MM/YYYY ignorando horas
+        if (parts.length === 3) {
+          parsedJoinedAt = new Date(`${parts[2]}-${parts[1]}-${parts[0]}T12:00:00`);
+        }
+      } else {
+        parsedJoinedAt = new Date(user.joinedAt);
+      }
+    }
+    const fallbackDate = isNaN(parsedJoinedAt.getTime()) ? new Date() : parsedJoinedAt;
 
     // Calcular soma dos últimos 30 dias a partir de hoje
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
