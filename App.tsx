@@ -739,14 +739,14 @@ const App: React.FC = () => {
       })));
     });
 
-    runFetch('commissions', supabase.from('commissions').select('*'), (data) => {
+    runFetch('commissions', supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type'), (data) => {
       setCommissions(data.map((c: any) => ({
         id: c.id, orderId: c.order_id, userId: c.user_id, amount: parseFloat(c.amount),
         type: c.type, status: c.status, releaseDate: c.release_date, paymentDate: c.payment_date
       })));
     });
 
-    runFetch('withdrawals', supabase.from('withdrawal_requests').select('*'), (data) => {
+    runFetch('withdrawals', supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url'), (data) => {
       setWithdrawalRequests(data.map((w: any) => ({
         id: w.id, userId: w.user_id, amount: parseFloat(w.amount), status: w.status,
         pixKey: w.pix_key, bankName: w.bank_name, createdAt: w.created_at,
@@ -757,7 +757,7 @@ const App: React.FC = () => {
       })));
     });
 
-    runFetch('users', supabase.from('users').select('*'), (data) => {
+    runFetch('users', supabase.from('users').select('id, name, email, role, cpf, gender, birth_date, phone, affiliate_code, manager_id, address, bank_account, password, must_reset_password, joined_at, auth_id, team_goal, marketing_opt_in, deleted_at'), (data) => {
       setUsers(data.map((u: any) => formatUserData(u)));
     });
 
@@ -1451,8 +1451,8 @@ const App: React.FC = () => {
         try {
           // 1. Carregar Comissões e Saques (Sempre necessário para Afiliados e Gestores)
           const [commRes, withRes] = await Promise.all([
-            supabase.from('commissions').select('*'),
-            supabase.from('withdrawal_requests').select('*')
+            supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type'),
+            supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url')
           ]);
 
           if (commRes.data) {
@@ -1956,7 +1956,7 @@ const App: React.FC = () => {
       if (updates.labelId !== undefined) dbUpdates.superfrete_label_id = updates.labelId;
       if (updates.shippingServiceId !== undefined) dbUpdates.shipping_service_id = updates.shippingServiceId;
       // Status já é tratado em handleUpdateOrderStatus, mas se vier aqui, atualiza tbm
-      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.status !== undefined) dbUpdates.status = updates.status === OrderStatus.IN_TRANSIT ? 'SHIPPED' : updates.status;
       if (updates.paymentMethod !== undefined) dbUpdates.payment_method = updates.paymentMethod;
 
       if (Object.keys(dbUpdates).length > 0) {
@@ -1972,7 +1972,7 @@ const App: React.FC = () => {
           }
         }
 
-        console.log('[handleUpdateOrder] Updating order:', id, 'with:', dbUpdates);
+        
         const { data, error } = await supabase.from('orders').update(dbUpdates).eq('id', id).select();
         if (error) throw error;
         if (data && data.length > 0) {
@@ -3014,7 +3014,7 @@ const App: React.FC = () => {
 
       // 2. Atualizar no banco de dados
       const platformPercentage = rules.PLATFORM_COMMISSION_PERCENTAGE || 0.03;
-      const dbUpdates: any = { status };
+      const dbUpdates: any = { status: status === OrderStatus.IN_TRANSIT ? 'SHIPPED' : status };
       
       if (status === OrderStatus.APPROVED && !order.platform_commission) {
         const total = order.total || 0;
@@ -4122,7 +4122,7 @@ const App: React.FC = () => {
     }
 
     // Carregar comissões via RPC (agora protegido por RLS)
-    const { data: commData } = await supabase.from('commissions').select('*');
+    const { data: commData } = await supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type');
     if (commData) {
       setCommissions(commData.map((c: any) => ({
         id: c.id,
@@ -4169,10 +4169,10 @@ const App: React.FC = () => {
 
     try {
       const [commissionsRes, ordersRes, withdrawalsRes, usersRes] = await Promise.all([
-        supabase.from('commissions').select('*'),
+        supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type'),
         supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(1000),
-        supabase.from('withdrawal_requests').select('*').eq('user_id', currentUser.id),
-        supabase.from('users').select('*')
+        supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url').eq('user_id', currentUser.id),
+        supabase.from('users').select('id, name, email, role, cpf, gender, birth_date, phone, affiliate_code, manager_id, address, bank_account, password, must_reset_password, joined_at, auth_id, team_goal, marketing_opt_in, deleted_at')
       ]);
 
       if (commissionsRes.data) {
@@ -4373,7 +4373,7 @@ const App: React.FC = () => {
               onLookupUser={async (email) => {
                 console.log('[Auth] onLookupUser executando para:', email);
                 try {
-                  const { data, error } = await supabase.from('users').select('*').eq('email', email).limit(1);
+                  const { data, error } = await supabase.from('users').select('id, name, email, role, cpf, gender, birth_date, phone, affiliate_code, manager_id, address, bank_account, password, must_reset_password, joined_at, auth_id, team_goal, marketing_opt_in, deleted_at').eq('email', email).limit(1);
                   if (error) {
                     console.error('[Auth] Erro no onLookupUser query:', error.message);
                     return null;

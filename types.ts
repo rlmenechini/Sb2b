@@ -221,6 +221,7 @@ export interface WithdrawalRequest {
   declarationCommissions: boolean;
   declarationTaxes: boolean;
   declarationNoEmployment: boolean;
+  rejectReason?: string;
   invoiceUrl?: string;
 }
 

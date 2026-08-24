@@ -486,7 +486,21 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                     } else if (line.buttonLink === '#pre-cadastro') {
                       onNavigate('pre-cadastro');
                     } else {
-                      window.location.href = line.buttonLink;
+                      // MED-03 fix: Validate URL before redirecting to prevent open redirect attacks
+                      const allowedDomains = ['onbio.eco.br', 'www.onbio.eco.br'];
+                      try {
+                        const url = new URL(line.buttonLink);
+                        if (allowedDomains.includes(url.hostname)) {
+                          window.location.href = line.buttonLink;
+                        } else {
+                          console.warn('[Security] Blocked redirect to untrusted domain:', url.hostname);
+                        }
+                      } catch {
+                        // Relative path — safe to use
+                        if (line.buttonLink.startsWith('/')) {
+                          window.location.href = line.buttonLink;
+                        }
+                      }
                     }
                   } else {
                     onNavigate('store');

@@ -81,12 +81,12 @@ serve(async (req) => {
 
         let body: any = {};
         const rawBody = await req.text();
-        console.log('[LOG] Webhook Raw Body:', rawBody);
+        // MED-01 fix: Do not log raw body to avoid exposing sensitive payment data in logs
 
         if (rawBody) {
             try {
                 body = JSON.parse(rawBody);
-                console.log('[LOG] Webhook Parsed JSON:', JSON.stringify(body));
+                console.log('[LOG] Webhook parsed successfully, type:', body.type || body.action || 'unknown');
             } catch (e) {
                 console.warn('[WARN] Failed to parse JSON body:', e.message);
             }
@@ -118,19 +118,33 @@ serve(async (req) => {
             });
         }
 
-        // 2. Verify Signature (if secret is configured and headers are present)
-        let signatureValid = true;
+        // 2. Verify Signature — MANDATORY (HIGH-01 fix)
+        // If webhook_secret is configured, signature headers must be present and valid.
+        // If webhook_secret is not configured yet, we still require the MP API double-check.
+        let signatureValid = false;
         const hasSignatureHeaders = req.headers.has('x-signature') && req.headers.has('x-request-id');
+
         if (config.mercadopago_webhook_secret && hasSignatureHeaders) {
             const isValid = await verifySignature(req, body, config.mercadopago_webhook_secret);
             if (!isValid) {
-                console.warn('[WARN] Webhook Signature verification failed. Falling back to direct MP API verification.');
-                signatureValid = false;
-            } else {
-                console.log('[LOG] Signature verified successfully');
+                console.warn('[SECURITY] Webhook signature verification FAILED — rejecting request.');
+                return new Response(JSON.stringify({ error: 'Invalid signature' }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 401
+                });
             }
+            console.log('[LOG] Signature verified successfully');
+            signatureValid = true;
+        } else if (config.mercadopago_webhook_secret && !hasSignatureHeaders) {
+            // Secret is configured but headers are missing — reject (likely a forged request)
+            console.warn('[SECURITY] Webhook secret configured but signature headers missing — rejecting.');
+            return new Response(JSON.stringify({ error: 'Missing signature headers' }), {
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                status: 401
+            });
         } else {
-            console.log('[LOG] Webhook Signature headers missing or secret not configured. Falling back to direct MP API verification.');
+            // No secret configured: proceed with MP API double-verification only
+            console.warn('[SECURITY] No webhook_secret configured. Using MP API verification only. Configure a secret for stronger security.');
             signatureValid = false;
         }
 

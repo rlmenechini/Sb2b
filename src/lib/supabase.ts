@@ -19,19 +19,9 @@ console.log('[Supabase] Init:', isProd ? 'Production (Proxy)' : 'Development', {
 const customFetch = async (url: RequestInfo | URL, options?: RequestInit) => {
     let fetchUrl = url.toString();
     
-    if (isProd) {
-        try {
-            const role = window.localStorage.getItem('onbio_role');
-            
-            // OTIMIZAÇÃO: Apenas Administradores ignoram o proxy. 
-            // Afiliados e Gestores DEVEM usar o proxy para evitar bloqueios de operadoras (Vivo/Claro) em mobile.
-            if (role === 'ADMIN') {
-                fetchUrl = fetchUrl.replace(proxyUrl, rawUrl);
-            }
-        } catch (e) {
-            console.error('Erro ao ler role no proxy:', e);
-        }
-    }
+    // CRIT-02 fix: Do NOT read role from localStorage for routing decisions.
+    // All users go through the proxy. Supabase RLS enforces actual access control.
+    // Previously, this read `localStorage.getItem('onbio_role')` which users could manipulate.
     
     return fetch(fetchUrl, options);
 };

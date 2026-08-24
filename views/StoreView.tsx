@@ -96,7 +96,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       if (selectedSize && product.variationImages && product.variationImages[selectedSize]) {
         return product.variationImages[selectedSize];
       }
-      return product.images[0] || 'https://via.placeholder.com/400';
+      return product.images[0] || 'https://placehold.co/400';
     }, [selectedSize, product.variationImages, product.images]);
 
     const getBuyButtonColor = () => {
@@ -436,7 +436,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                   <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-6">
                     {videos.map((vid) => {
                       const ytId = getYouTubeId(vid.url);
-                      const thumbUrl = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : 'https://via.placeholder.com/480x360';
+                      const thumbUrl = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : 'https://placehold.co/480x360';
                       return (
                         <div
                           key={vid.id}

@@ -52,10 +52,7 @@ serve(async (req) => {
             Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
         )
 
-        // Log all incoming requests for debugging
-        const headers: Record<string, string> = {};
-        req.headers.forEach((value, key) => { headers[key] = value; });
-        console.log(`[${requestId}] Method: ${req.method} | Headers: ${JSON.stringify(headers)}`);
+        // MED-01 fix: Do not log full headers (may contain authorization tokens)
 
         // 0. Check if auto-tracking is enabled
         const { data: config } = await supabaseClient
@@ -73,7 +70,7 @@ serve(async (req) => {
         }
 
         const rawBody = await req.text();
-        console.log(`[${requestId}] Payload (${rawBody.length} bytes): ${rawBody.substring(0, 2000)}`);
+        console.log(`[${requestId}] Payload received (${rawBody.length} bytes)`);
 
         if (!rawBody || rawBody.trim() === '') {
             return new Response(JSON.stringify({ received: true, info: 'Empty body' }), {

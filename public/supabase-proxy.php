@@ -8,16 +8,29 @@
 // 1. CONFIGURATION
 $SUPABASE_URL = 'https://kvidtdqphevzxbpbkadq.supabase.co';
 
-// 2. CORS HEADERS
-header("Access-Control-Allow-Origin: *");
+// 2. CORS HEADERS — Only allow known origins (CRIT-01 fix)
+$allowedOrigins = [
+    'https://onbio.eco.br',
+    'https://www.onbio.eco.br',
+    'http://localhost:5173',
+    'http://localhost:3000',
+];
+$origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
+if (in_array($origin, $allowedOrigins)) {
+    header("Access-Control-Allow-Origin: $origin");
+    header("Vary: Origin");
+} else {
+    // Block unknown origins silently
+    http_response_code(403);
+    echo json_encode(['error' => 'Forbidden']);
+    exit;
+}
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS");
+header("Access-Control-Allow-Credentials: true");
 header("Access-Control-Max-Age: 86400");
 
-if (isset($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'])) {
-    header("Access-Control-Allow-Headers: {$_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS']}");
-} else {
-    header("Access-Control-Allow-Headers: Content-Type, Authorization, apikey, X-Client-Info, Prefer, accept-profile, x-supabase-api-version");
-}
+// Fixed allowed headers — do NOT reflect client-supplied headers (MED-02 fix)
+header("Access-Control-Allow-Headers: Content-Type, Authorization, apikey, X-Client-Info, Prefer, accept-profile, x-supabase-api-version");
 
 if ($_SERVER['REQUEST_METHOD'] == 'OPTIONS') {
     exit;
