@@ -3051,7 +3051,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               </td>
                               <td className="px-4 py-2.5">
                                 <p className={`font-mono text-xs italic ${(o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)) ? 'font-black text-[#002b5c]' : 'font-medium text-slate-900'} group-hover:text-[#002b5c]`}>#{o.id.slice(-8).toUpperCase()}</p>
-                                <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')}</p>
+                                <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">{new Date(o.createdAt).toLocaleDateString('pt-BR')} às {new Date(o.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
                               </td>
                               <td className="px-4 py-2.5">
                                 <p className={`${(o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)) ? 'font-black text-[#002b5c]' : 'font-bold text-slate-900'} group-hover:text-[#002b5c] transition-colors`}>{customer?.name || o.customerName || 'Visitante'}</p>
