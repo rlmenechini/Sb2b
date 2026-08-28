@@ -757,7 +757,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           (salesStatusFilter === 'PENDING' && item.commission.status === 'PENDING' && !isAvailable) ||
           (salesStatusFilter === 'AVAILABLE' && isAvailable);
 
-        const commDate = new Date(item.commission.releaseDate);
+        const commDate = item.order?.createdAt ? new Date(item.order.createdAt) : new Date(item.commission.releaseDate);
         const matchesDate = (salesMonthFilter === -1 || commDate.getMonth() === salesMonthFilter) && 
                             (salesYearFilter === -1 || commDate.getFullYear() === salesYearFilter);
 

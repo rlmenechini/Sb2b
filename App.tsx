@@ -692,7 +692,7 @@ const App: React.FC = () => {
       }
     };
 
-    runFetch('orders', supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(1000), (data) => {
+    runFetch('orders', supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(5000), (data) => {
       setOrders(data.map((o: any) => ({
         id: o.id, customerId: o.customer_id,
         items: (o.order_items || []).map((item: any) => ({
@@ -739,7 +739,7 @@ const App: React.FC = () => {
       })));
     });
 
-    runFetch('commissions', supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type'), (data) => {
+    runFetch('commissions', supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type').order('created_at', { ascending: false }).limit(5000), (data) => {
       setCommissions(data.map((c: any) => ({
         id: c.id, orderId: c.order_id, userId: c.user_id, amount: parseFloat(c.amount),
         type: c.type, status: c.status, releaseDate: c.release_date, paymentDate: c.payment_date
