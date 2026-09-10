@@ -9,7 +9,7 @@ import { Box as BoxIcon } from 'lucide-react';
 import { OrderCampaignBadge } from '../../components/OrderCampaignBadge';
 
 const formatCurrency = (value: number) => {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+  return Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 const formatDate = (date: Date) => {
@@ -1144,8 +1144,9 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                               </td>
                               <td className="px-4 py-2.5">
                                 {(() => {
-                                  const isBalance = o.paymentMethod === 'COMMISSION_BALANCE';
+                                  const rawMethod = String(o.paymentMethod || (o as any).payment_method || '').toUpperCase();
                                   const balanceUsed = o.payment_data?.commissionBalanceUsed;
+                                  const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!o.paymentMethod || (o.paymentMethod === 'MERCADO_PAGO' && (!o.paymentId || o.total === 0))));
                                   const hasPartBalance = balanceUsed && balanceUsed > 0;
                                   
                                   let label = o.paymentMethod === 'PIX' ? 'PIX' :
@@ -1155,9 +1156,10 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
 
                                   return (
                                     <div className="space-y-0.5">
-                                      <span className={`inline-block text-[9px] font-black uppercase px-2 py-0.5 rounded ${
-                                        isBalance ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-slate-50 text-slate-700 border border-slate-200/60'
+                                      <span className={`inline-flex items-center gap-1 text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                                        isBalance ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-sm' : 'bg-slate-50 text-slate-700 border border-slate-200/60'
                                       }`}>
+                                        {isBalance && <Wallet size={10} />}
                                         {label}
                                       </span>
                                       {hasPartBalance && !isBalance && (
@@ -1363,7 +1365,7 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                         { id: 'logistics', label: 'Logística & Envio', icon: <Truck size={12} /> },
                         { id: 'items', label: 'Produtos', icon: <BoxIcon size={12} /> },
                         { id: 'buyer', label: 'Cliente & Rede', icon: <UserIcon size={12} /> },
-                        ...(selectedOrderForView.paymentId ? [{ id: 'payment', label: 'Pagamento', icon: <CreditCard size={12} /> }] : []),
+                        { id: 'payment', label: 'Pagamento', icon: <CreditCard size={12} /> },
                         { id: 'actions', label: 'Ações Administrativas', icon: <Settings size={12} /> }
                       ].map(tab => (
                         <button
@@ -1546,40 +1548,97 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                                 <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Resumo de Valores</p>
                               </div>
                               <div className="p-4 space-y-2">
-                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex justify-between items-center">
-                                  <span className="text-[9px] font-black text-slate-400 uppercase">Subtotal Produtos</span>
-                                  <span className="text-xs font-black text-slate-700">R$ {formatCurrency(selectedOrderForView.total - (selectedOrderForView.shippingCost || 0))}</span>
-                                </div>
-                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex justify-between items-center">
-                                  <span className="text-[9px] font-black text-slate-400 uppercase">Frete Real</span>
-                                  <span className="text-xs font-black text-slate-700">R$ {formatCurrency(selectedOrderForView.shippingCost || 0)}</span>
-                                </div>
-                                {selectedOrderForView.payment_data?.commissionBalanceUsed && selectedOrderForView.payment_data.commissionBalanceUsed > 0 && (
-                                  <div className="bg-emerald-50 rounded-xl px-3 py-2 border border-emerald-100 flex justify-between items-center">
-                                    <span className="text-[9px] font-black text-emerald-600 uppercase flex items-center gap-1"><Wallet size={10}/> Saldo Usado</span>
-                                    <span className="text-xs font-black text-emerald-700">- R$ {formatCurrency(selectedOrderForView.payment_data.commissionBalanceUsed)}</span>
-                                  </div>
-                                )}
-                                <div className="bg-[#002b5c] rounded-xl px-3 py-3 flex justify-between items-center mt-1">
-                                  <span className="text-[9px] font-black text-blue-200 uppercase">Total do Pedido</span>
-                                  <span className="text-xl font-black text-white tracking-tighter leading-none">R$ {formatCurrency(selectedOrderForView.total)}</span>
-                                </div>
-                                <div className="flex items-center gap-1.5 px-1 pt-1">
-                                  <Wallet size={10} className="text-slate-400" />
-                                  <span className="text-[8px] uppercase tracking-widest font-black text-slate-400">
-                                    {(() => {
-                                      const isBalance = selectedOrderForView.paymentMethod === 'COMMISSION_BALANCE';
-                                      const balanceUsed = selectedOrderForView.payment_data?.commissionBalanceUsed;
-                                      const hasPartBalance = balanceUsed && balanceUsed > 0;
-                                      let label = selectedOrderForView.paymentMethod === 'PIX' ? 'PIX' :
-                                                  (selectedOrderForView.paymentMethod === 'MERCADO_PAGO' || selectedOrderForView.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
-                                                  selectedOrderForView.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
-                                                  isBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || '---';
-                                      if (hasPartBalance && !isBalance) return `${label} + Saldo`;
-                                      return label;
-                                    })()}
-                                  </span>
-                                </div>
+                                {(() => {
+                                  const balanceUsed = Number(selectedOrderForView.payment_data?.commissionBalanceUsed || 0);
+                                  let gatewayAmount = 0;
+                                  if (selectedOrderForView.payment_data?.transaction_amount != null) {
+                                    gatewayAmount = Number(selectedOrderForView.payment_data.transaction_amount);
+                                  } else if (balanceUsed > 0 && Number(selectedOrderForView.total || 0) >= balanceUsed) {
+                                    gatewayAmount = Number(selectedOrderForView.total) - balanceUsed;
+                                  } else {
+                                    gatewayAmount = Number(selectedOrderForView.total || 0);
+                                  }
+
+                                  let grossTotal = Number(selectedOrderForView.total || 0);
+                                  if (grossTotal === 0 || (gatewayAmount > 0 && grossTotal === gatewayAmount && balanceUsed > 0)) {
+                                    grossTotal = gatewayAmount + balanceUsed;
+                                  } else if (grossTotal < balanceUsed) {
+                                    grossTotal = gatewayAmount + balanceUsed;
+                                  }
+
+                                  const shippingCost = Number(selectedOrderForView.shippingCost || 0);
+                                  const itemsSum = (selectedOrderForView.items || []).reduce((acc: number, it: any) => acc + ((it.price || 0) * (it.quantity || 1)), 0);
+                                  const discount = Number(selectedOrderForView.discountApplied || 0);
+                                  const productsSubtotal = itemsSum > 0 ? itemsSum : Math.max(0, grossTotal - shippingCost + discount);
+
+                                  const rawMethod = String(selectedOrderForView.paymentMethod || (selectedOrderForView as any).payment_method || '').toUpperCase();
+                                  const isFullBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed > 0 && gatewayAmount === 0);
+                                  const isSplit = balanceUsed > 0 && gatewayAmount > 0;
+
+                                  let gatewayLabel = selectedOrderForView.paymentMethod === 'PIX' ? 'PIX' :
+                                                     (selectedOrderForView.paymentMethod === 'MERCADO_PAGO' || selectedOrderForView.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
+                                                     selectedOrderForView.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
+                                                     isFullBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || 'Outro';
+
+                                  return (
+                                    <>
+                                      <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex justify-between items-center">
+                                        <span className="text-[9px] font-black text-slate-400 uppercase">Subtotal Produtos</span>
+                                        <span className="text-xs font-black text-slate-700">R$ {formatCurrency(productsSubtotal)}</span>
+                                      </div>
+                                      <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex justify-between items-center">
+                                        <span className="text-[9px] font-black text-slate-400 uppercase">Frete Real</span>
+                                        <span className="text-xs font-black text-slate-700">R$ {formatCurrency(shippingCost)}</span>
+                                      </div>
+                                      {discount > 0 && (
+                                        <div className="bg-rose-50 rounded-xl px-3 py-2 border border-rose-100 flex justify-between items-center">
+                                          <span className="text-[9px] font-black text-rose-500 uppercase">Descontos</span>
+                                          <span className="text-xs font-black text-rose-600">- R$ {formatCurrency(discount)}</span>
+                                        </div>
+                                      )}
+                                      <div className="bg-[#002b5c] rounded-xl px-3 py-3 flex justify-between items-center mt-1">
+                                        <span className="text-[9px] font-black text-blue-200 uppercase">Total Geral do Pedido</span>
+                                        <span className="text-xl font-black text-white tracking-tighter leading-none">R$ {formatCurrency(grossTotal)}</span>
+                                      </div>
+
+                                      {/* Detalhamento das Formas de Pagamento no Resumo */}
+                                      <div className="pt-2 border-t border-slate-100 space-y-1.5 mt-2">
+                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest px-1">Composição do Pagamento</p>
+                                        
+                                        {isFullBalance ? (
+                                          <div className="bg-emerald-50 rounded-xl px-3 py-2 border border-emerald-200 flex justify-between items-center">
+                                            <span className="text-[9px] font-black text-emerald-700 uppercase flex items-center gap-1">
+                                              <Wallet size={10} /> Saldo de Comissões (100%)
+                                            </span>
+                                            <span className="text-xs font-black text-emerald-800">R$ {formatCurrency(balanceUsed || grossTotal)}</span>
+                                          </div>
+                                        ) : isSplit ? (
+                                          <div className="space-y-1.5">
+                                            <div className="bg-emerald-50 rounded-xl px-3 py-2 border border-emerald-200 flex justify-between items-center shadow-sm">
+                                              <span className="text-[9px] font-black text-emerald-700 uppercase flex items-center gap-1">
+                                                <Wallet size={10} /> Saldo de Comissões
+                                              </span>
+                                              <span className="text-xs font-black text-emerald-800">R$ {formatCurrency(balanceUsed)}</span>
+                                            </div>
+                                            <div className="bg-blue-50 rounded-xl px-3 py-2 border border-blue-200 flex justify-between items-center shadow-sm">
+                                              <span className="text-[9px] font-black text-[#002b5c] uppercase flex items-center gap-1">
+                                                <CreditCard size={10} /> {gatewayLabel}
+                                              </span>
+                                              <span className="text-xs font-black text-[#002b5c]">R$ {formatCurrency(gatewayAmount)}</span>
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-200 flex justify-between items-center">
+                                            <span className="text-[9px] font-black text-slate-600 uppercase flex items-center gap-1">
+                                              <CreditCard size={10} /> {gatewayLabel} (100%)
+                                            </span>
+                                            <span className="text-xs font-black text-slate-900">R$ {formatCurrency(gatewayAmount || grossTotal)}</span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </>
+                                  );
+                                })()}
                               </div>
                             </section>
                           </div>
@@ -1754,35 +1813,301 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                               </section>
                             );
                           })()}
+                          {/* Row 3: Comissões Geradas da Venda */}
+                          {(() => {
+                            const orderComms = commissions.filter(c => c.orderId === selectedOrderForView.id);
+                            const manager = users.find(u => u.id === selectedOrderForView.managerId);
+                            const affiliate = users.find(u => u.id === selectedOrderForView.affiliateId);
+                            const hasAffiliate = !!(affiliate || manager);
+                            const netSales = Math.max(0, selectedOrderForView.total - (selectedOrderForView.shippingCost || 0));
+
+                            return (
+                              <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
+                                <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <div className="w-6 h-6 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center">
+                                      <DollarSign size={12} className="text-emerald-600" />
+                                    </div>
+                                    <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Cálculo de Comissões da Venda</p>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[9px] font-bold text-slate-400">Base Líquida: R$ {formatCurrency(netSales)}</span>
+                                    <span className={`px-2 py-0.5 rounded text-[8px] font-black uppercase ${
+                                      orderComms.length > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500'
+                                    }`}>
+                                      {orderComms.length} {orderComms.length === 1 ? 'comissão' : 'comissões'}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="p-4 space-y-3">
+                                  {orderComms.length > 0 ? (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                      {orderComms.map((comm) => {
+                                        const commUser = users.find(u => u.id === comm.userId);
+                                        const isDirect = comm.type === 'DIRECT';
+                                        return (
+                                          <div key={comm.id} className="p-3 bg-slate-50/70 rounded-xl border border-slate-100 flex items-center justify-between gap-3">
+                                            <div className="min-w-0 flex-1">
+                                              <div className="flex items-center gap-1.5 mb-1">
+                                                <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${
+                                                  isDirect ? 'bg-blue-50 text-blue-700 border border-blue-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'
+                                                }`}>
+                                                  {isDirect ? 'Comissão Direta' : 'Comissão de Equipe'}
+                                                </span>
+                                                <span className={`text-[8px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                                                  comm.status === 'RELEASED' ? 'bg-emerald-50 text-emerald-700' :
+                                                  comm.status === 'BLOCKED' ? 'bg-rose-50 text-rose-700' :
+                                                  'bg-amber-50 text-amber-700'
+                                                }`}>
+                                                  {comm.status === 'RELEASED' ? 'Liberado' : comm.status === 'BLOCKED' ? 'Bloqueado' : 'Pendente'}
+                                                </span>
+                                              </div>
+                                              <p className="font-extrabold text-xs text-slate-900 uppercase truncate leading-tight">
+                                                {commUser?.name || 'Afiliado'}
+                                              </p>
+                                              <p className="text-[8px] text-slate-400 font-medium truncate">{commUser?.email}</p>
+                                              {comm.releaseDate && (
+                                                <p className="text-[8px] text-slate-400 font-medium mt-0.5">
+                                                  Liberação: {new Date(comm.releaseDate).toLocaleDateString('pt-BR')}
+                                                </p>
+                                              )}
+                                            </div>
+                                            <div className="text-right flex-shrink-0">
+                                              <p className="text-[8px] font-bold text-slate-400 uppercase">Valor</p>
+                                              <p className="text-base font-black text-emerald-600">R$ {formatCurrency(comm.amount)}</p>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : hasAffiliate ? (
+                                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-amber-50/50 rounded-xl border border-amber-200/60">
+                                      <div className="space-y-0.5 text-center sm:text-left">
+                                        <p className="text-xs font-black text-amber-900 uppercase">Comissões aguardando processamento</p>
+                                        <p className="text-[10px] text-amber-700">Este pedido possui indicação, mas as comissões ainda não constam no banco de dados.</p>
+                                      </div>
+                                      <button
+                                        onClick={() => {
+                                          if (confirm('Deseja disparar o recálculo de comissões para este pedido agora?')) {
+                                            onUpdateOrderStatus(selectedOrderForView.id, selectedOrderForView.status);
+                                            setSuccessMessage('Comando de recálculo disparado!');
+                                            setTimeout(() => setSuccessMessage(null), 5000);
+                                          }
+                                        }}
+                                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[9px] font-black uppercase tracking-wider transition-all whitespace-nowrap shadow-sm"
+                                      >
+                                        Processar Comissões
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="text-center py-3 text-slate-400">
+                                      <p className="text-[10px] font-bold uppercase tracking-wider">Venda direta sem afiliado vinculado (sem comissões geradas).</p>
+                                    </div>
+                                  )}
+                                </div>
+                              </section>
+                            );
+                          })()}
                         </div>
                       )}
 
-                      {orderViewTab === 'payment' && selectedOrderForView.paymentId && (
-                        <div className="max-w-lg mx-auto">
-                          <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
-                              <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
-                                <CreditCard size={12} className="text-[#002b5c]" />
-                              </div>
-                              <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Dados do Pagamento</p>
-                            </div>
-                            <div className="p-4 space-y-2">
-                              <div className="bg-[#002b5c] rounded-xl px-3 py-3">
-                                <p className="text-[8px] font-black text-blue-300 uppercase tracking-widest mb-1">Gateway / ID Transação</p>
-                                <p className="font-mono text-sm font-black text-white break-all">Mercado Pago • {selectedOrderForView.paymentId}</p>
-                              </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
-                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Status Pagto</p>
-                                  <p className="font-black text-xs uppercase tracking-widest text-slate-900">{selectedOrderForView.paymentStatus}</p>
-                                </div>
-                                <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
-                                  <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Detalhe</p>
-                                  <p className="font-bold text-[9px] uppercase text-slate-700 truncate">{selectedOrderForView.paymentStatusDetail?.replace(/_/g, ' ')}</p>
-                                </div>
-                              </div>
-                            </div>
-                          </section>
+                      {orderViewTab === 'payment' && (
+                        <div className="max-w-lg mx-auto space-y-4">
+                          {(() => {
+                            const balanceUsed = Number(selectedOrderForView.payment_data?.commissionBalanceUsed || 0);
+                            let gatewayAmount = 0;
+                            if (selectedOrderForView.payment_data?.transaction_amount != null) {
+                              gatewayAmount = Number(selectedOrderForView.payment_data.transaction_amount);
+                            } else if (balanceUsed > 0 && Number(selectedOrderForView.total || 0) >= balanceUsed) {
+                              gatewayAmount = Number(selectedOrderForView.total) - balanceUsed;
+                            } else {
+                              gatewayAmount = Number(selectedOrderForView.total || 0);
+                            }
+
+                            let grossTotal = Number(selectedOrderForView.total || 0);
+                            if (grossTotal === 0 || (gatewayAmount > 0 && grossTotal === gatewayAmount && balanceUsed > 0)) {
+                              grossTotal = gatewayAmount + balanceUsed;
+                            } else if (grossTotal < balanceUsed) {
+                              grossTotal = gatewayAmount + balanceUsed;
+                            }
+
+                            const rawMethod = String(selectedOrderForView.paymentMethod || (selectedOrderForView as any).payment_method || '').toUpperCase();
+                            const isFullBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed > 0 && gatewayAmount === 0);
+                            const isSplit = balanceUsed > 0 && gatewayAmount > 0;
+                            const hasBalance = isFullBalance || balanceUsed > 0;
+                            const hasGateway = gatewayAmount > 0 || !!selectedOrderForView.paymentId || !isFullBalance;
+
+                            let gatewayLabel = selectedOrderForView.paymentMethod === 'PIX' ? 'PIX' :
+                                               (selectedOrderForView.paymentMethod === 'MERCADO_PAGO' || selectedOrderForView.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
+                                               selectedOrderForView.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
+                                               isFullBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || 'Gateway';
+
+                            const isApproved = selectedOrderForView.status === OrderStatus.APPROVED ||
+                                               selectedOrderForView.status === OrderStatus.LABEL_GENERATED ||
+                                               selectedOrderForView.status === OrderStatus.PRINT_LABEL ||
+                                               selectedOrderForView.status === OrderStatus.IN_TRANSIT ||
+                                               selectedOrderForView.status === OrderStatus.DELIVERED;
+                            const isCancelled = selectedOrderForView.status === OrderStatus.CANCELLED;
+                            const isRefunded = selectedOrderForView.status === OrderStatus.REFUNDED;
+
+                            const effectiveStatusText = isRefunded ? 'Estornado' :
+                                                        isCancelled ? 'Cancelado' :
+                                                        (isApproved || selectedOrderForView.paymentStatus === 'approved') ? 'Aprovado' :
+                                                        (selectedOrderForView.paymentStatus === 'in_process' || selectedOrderForView.paymentStatus === 'processing') ? 'Em Processamento' :
+                                                        'Pendente';
+
+                            const effectiveStatusColor = isRefunded ? 'bg-slate-100 text-slate-700 border-slate-200' :
+                                                         isCancelled ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                                                         (isApproved || selectedOrderForView.paymentStatus === 'approved') ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                                         'bg-amber-50 text-amber-700 border-amber-200';
+
+                            return (
+                              <>
+                                {/* Card Principal: Composição do Pagamento */}
+                                <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                                  <div className="bg-[#002b5c] px-4 py-3 text-white flex justify-between items-center">
+                                    <div className="flex items-center gap-2">
+                                      <Wallet size={16} className="text-blue-200" />
+                                      <p className="text-[10px] font-black uppercase tracking-widest text-white">Composição do Pagamento</p>
+                                    </div>
+                                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded bg-white/20 text-white tracking-widest">
+                                      {isSplit ? 'Pagamento Dividido (Split)' : isFullBalance ? '100% Saldo' : '100% ' + gatewayLabel}
+                                    </span>
+                                  </div>
+
+                                  <div className="p-4 space-y-3">
+                                    <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 flex justify-between items-center">
+                                      <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider">Total Geral do Pedido</span>
+                                      <span className="text-xl font-black text-[#002b5c] tracking-tight">R$ {formatCurrency(grossTotal)}</span>
+                                    </div>
+
+                                    {/* Grid de divisão de valores */}
+                                    <div className={`grid gap-2.5 ${isSplit ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                                      {hasBalance && (
+                                        <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3 flex flex-col justify-between">
+                                          <div className="flex items-center justify-between mb-1">
+                                            <span className="text-[8px] font-black uppercase tracking-widest text-emerald-700 flex items-center gap-1">
+                                              <Wallet size={10} /> Saldo de Comissões
+                                            </span>
+                                            <span className="text-[8px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 uppercase">
+                                              {isSplit ? `${Math.round((balanceUsed / grossTotal) * 100)}%` : '100%'}
+                                            </span>
+                                          </div>
+                                          <p className="text-lg font-black text-emerald-800">R$ {formatCurrency(balanceUsed || grossTotal)}</p>
+                                          <p className="text-[8px] text-emerald-600 mt-1">Débito interno na carteira</p>
+                                        </div>
+                                      )}
+
+                                      {hasGateway && (
+                                        <div className="bg-blue-50/90 border border-blue-200 rounded-xl p-3 flex flex-col justify-between">
+                                          <div className="flex items-center justify-between mb-1">
+                                            <span className="text-[8px] font-black uppercase tracking-widest text-[#002b5c] flex items-center gap-1">
+                                              <CreditCard size={10} /> {gatewayLabel}
+                                            </span>
+                                            <span className="text-[8px] font-bold px-1.5 py-0.2 rounded bg-blue-100 text-[#002b5c] uppercase">
+                                              {isSplit ? `${Math.round((gatewayAmount / grossTotal) * 100)}%` : '100%'}
+                                            </span>
+                                          </div>
+                                          <p className="text-lg font-black text-[#002b5c]">R$ {formatCurrency(gatewayAmount)}</p>
+                                          <p className="text-[8px] text-blue-600 mt-1">Mercado Pago {selectedOrderForView.installments && selectedOrderForView.installments > 1 ? `(${selectedOrderForView.installments}x)` : ''}</p>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </section>
+
+                                {/* Bloco Detalhado: Saldo de Comissões */}
+                                {hasBalance && (
+                                  <section className="bg-white border border-emerald-200 rounded-2xl shadow-sm overflow-hidden">
+                                    <div className="bg-emerald-50/80 border-b border-emerald-100 px-4 py-3 flex items-center justify-between">
+                                      <div className="flex items-center gap-2">
+                                        <div className="w-6 h-6 rounded-lg bg-emerald-100 border border-emerald-200 flex items-center justify-center">
+                                          <Wallet size={12} className="text-emerald-700" />
+                                        </div>
+                                        <p className="text-[9px] font-black uppercase text-emerald-900 tracking-widest">
+                                          {isSplit ? '1. Pagamento com Saldo de Comissões' : 'Pagamento com Saldo de Comissões'}
+                                        </p>
+                                      </div>
+                                      <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-emerald-100 text-emerald-800 border-emerald-200">
+                                        <CheckCircle size={10} /> Debitado
+                                      </span>
+                                    </div>
+                                    <div className="p-4 space-y-2">
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <div className="bg-emerald-50/50 rounded-xl px-3 py-2 border border-emerald-100">
+                                          <p className="text-[8px] font-black text-emerald-600 uppercase tracking-widest mb-0.5">Valor Pago com Saldo</p>
+                                          <p className="font-black text-base text-emerald-800">R$ {formatCurrency(balanceUsed || grossTotal)}</p>
+                                        </div>
+                                        <div className="bg-emerald-50/50 rounded-xl px-3 py-2 border border-emerald-100">
+                                          <p className="text-[8px] font-black text-emerald-600 uppercase tracking-widest mb-0.5">Status do Débito</p>
+                                          <p className="font-black text-xs uppercase tracking-widest text-emerald-700">Aprovado / Deduzido</p>
+                                        </div>
+                                      </div>
+                                      <div className="bg-slate-50 rounded-xl px-3 py-2.5 border border-slate-100 space-y-1">
+                                        <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Registro Interno de Débito (PIX Key)</p>
+                                        <p className="font-mono text-xs font-bold text-slate-700 break-all">PAGAMENTO_PEDIDO_{selectedOrderForView.id}</p>
+                                        <p className="text-[9px] text-slate-500">Este valor foi debitado diretamente da carteira digital do comprador.</p>
+                                      </div>
+                                    </div>
+                                  </section>
+                                )}
+
+                                {/* Bloco Detalhado: Gateway Mercado Pago (PIX / Cartão) */}
+                                {hasGateway && (
+                                  <section className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                                    <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between">
+                                      <div className="flex items-center gap-2">
+                                        <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                          <CreditCard size={12} className="text-[#002b5c]" />
+                                        </div>
+                                        <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">
+                                          {isSplit ? `2. Pagamento via ${gatewayLabel}` : `Dados do Pagamento via ${gatewayLabel}`}
+                                        </p>
+                                      </div>
+                                      <span className={`inline-flex items-center gap-1 text-[9px] font-black uppercase px-2 py-0.5 rounded border ${effectiveStatusColor}`}>
+                                        {effectiveStatusText === 'Aprovado' && <CheckCircle size={10} />}
+                                        {effectiveStatusText}
+                                      </span>
+                                    </div>
+                                    <div className="p-4 space-y-2">
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Valor Pago via {gatewayLabel}</p>
+                                          <p className="font-black text-base text-[#002b5c]">R$ {formatCurrency(gatewayAmount)}</p>
+                                        </div>
+                                        <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Forma / Parcelas</p>
+                                          <p className="font-black text-xs text-slate-800 uppercase">
+                                            {gatewayLabel} {selectedOrderForView.installments && selectedOrderForView.installments > 1 ? `• ${selectedOrderForView.installments}x` : '• À vista'}
+                                          </p>
+                                        </div>
+                                      </div>
+
+                                      {selectedOrderForView.paymentId ? (
+                                        <div className="bg-[#002b5c] rounded-xl px-3 py-2.5 text-white">
+                                          <p className="text-[8px] font-black text-blue-200 uppercase tracking-widest mb-0.5">ID Transação Mercado Pago</p>
+                                          <p className="font-mono text-xs font-black break-all">{selectedOrderForView.paymentId}</p>
+                                        </div>
+                                      ) : null}
+
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Status Gateway</p>
+                                          <p className="font-black text-xs uppercase tracking-widest text-slate-900">{effectiveStatusText}</p>
+                                        </div>
+                                        <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                                          <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Detalhes do Gateway</p>
+                                          <p className="font-bold text-[9px] uppercase text-slate-700 truncate">
+                                            {selectedOrderForView.paymentStatusDetail?.replace(/_/g, ' ') || 'Processado via Mercado Pago'}
+                                          </p>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </section>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                       )}
 

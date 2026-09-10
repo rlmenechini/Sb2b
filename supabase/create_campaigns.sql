@@ -49,7 +49,11 @@ ON public.campaigns
 FOR ALL
 TO authenticated
 USING (
-    (SELECT role FROM public.users WHERE id = auth.uid()::text) = 'ADMIN'
+    EXISTS (
+        SELECT 1 FROM public.users 
+        WHERE users.auth_id = auth.uid() 
+        AND users.role = 'ADMIN'
+    )
 );
 
 -- Função para atualizar automaticamente a coluna updated_at

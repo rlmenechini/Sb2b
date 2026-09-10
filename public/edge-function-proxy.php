@@ -9,19 +9,25 @@
 $allowedOrigins = [
     'https://onbio.eco.br',
     'https://www.onbio.eco.br',
+    'http://onbio.eco.br',
+    'http://www.onbio.eco.br',
     'http://localhost:5173',
     'http://localhost:3000',
+    'http://localhost',
 ];
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
-if (in_array($origin, $allowedOrigins)) {
-    header("Access-Control-Allow-Origin: $origin");
-    header("Vary: Origin");
-    header("Access-Control-Allow-Credentials: true");
-} else {
-    http_response_code(403);
-    echo json_encode(['error' => 'Forbidden']);
-    exit;
+if (!empty($origin)) {
+    if (in_array($origin, $allowedOrigins)) {
+        header("Access-Control-Allow-Origin: $origin");
+        header("Vary: Origin");
+        header("Access-Control-Allow-Credentials: true");
+    } else {
+        http_response_code(403);
+        echo json_encode(['error' => 'Forbidden']);
+        exit;
+    }
 }
+
 header("Access-Control-Allow-Methods: POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, apikey, X-Client-Info");
 header("Content-Type: application/json");

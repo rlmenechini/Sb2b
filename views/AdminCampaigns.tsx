@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { getCampaigns, createCampaign, updateCampaign, deleteCampaign, getCampaignRanking } from '../src/services/analytics';
 import { Campaign, CampaignStatus, Product, Coupon, CampaignPrize } from '../types';
-import { Megaphone, Plus, Edit, Trash2, Calendar, Target, CheckCircle, Activity, Search, X, Ticket, Trophy, Trash } from 'lucide-react';
+import { Megaphone, Plus, Edit, Trash2, Calendar, Target, CheckCircle, Activity, Search, X, Ticket, Trophy, Trash, ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
 
 interface AdminCampaignsProps {
@@ -23,8 +23,8 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
 
   // Form State
   const [editingId, setEditingId] = useState<string | null>(null);
-  
-
+  const [productSearch, setProductSearch] = useState('');
+  const [expandedProducts, setExpandedProducts] = useState<Record<string, boolean>>({});
   const [formData, setFormData] = useState({
     name: '',
     objective: '',
@@ -88,7 +88,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
 
           const { data: orders, error: ordersErr } = await supabase
             .from('orders')
-            .select('status, order_items(product_id, quantity, price, products(category_id, sub_category_id))')
+            .select('status, order_items(product_id, quantity, price, selected_size, selected_variation, products(category_id, sub_category_id))')
             .in('status', ['APPROVED', 'LABEL_GENERATED', 'PRINT_LABEL', 'DELIVERED', 'PENDING'])
             .gte('created_at', startDt.toISOString())
             .lte('created_at', endDt.toISOString());
@@ -115,7 +115,18 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
               } else if (camp.targetType === 'SUBCATEGORY') {
                 matches = (camp.targetIds || []).includes(subCategoryId);
               } else if (camp.targetType === 'PRODUCT') {
-                matches = (camp.targetIds || []).includes(productId);
+                const targetList = (camp.targetIds && camp.targetIds.length > 0) ? camp.targetIds : (camp.productIds || []);
+                if (targetList.includes(productId)) {
+                  matches = true;
+                } else {
+                  const size = item.selected_size;
+                  const variation = item.selected_variation;
+                  if (size && targetList.includes(`${productId}:::${size}`)) {
+                    matches = true;
+                  } else if (variation && targetList.includes(`${productId}:::${variation}`)) {
+                    matches = true;
+                  }
+                }
               } else {
                 matches = (camp.productIds || []).includes(productId);
               }
@@ -168,6 +179,17 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
         }
       }
 
+      const initialTargetIds = campaign.targetIds || campaign.productIds || [];
+      const initialExpanded: Record<string, boolean> = {};
+      initialTargetIds.forEach(id => {
+        if (id.includes(':::')) {
+          const pId = id.split(':::')[0];
+          initialExpanded[pId] = true;
+        }
+      });
+      setExpandedProducts(initialExpanded);
+      setProductSearch('');
+
       setFormData({
         name: campaign.name,
         objective: campaign.objective,
@@ -184,7 +206,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
         revenueGoal: campaign.revenueGoal?.toString() || '',
         discountPercentage: campaign.discountPercentage !== undefined ? (campaign.discountPercentage * 100).toString() : '',
         targetType: campaign.targetType || 'PRODUCT',
-        targetIds: campaign.targetIds || campaign.productIds || [],
+        targetIds: initialTargetIds,
         campaignType: campaign.campaignType || 'DEFAULT',
         valueTiers: campaign.valueTiers ? campaign.valueTiers.map(t => ({ minValue: t.minValue.toString(), message: t.message, giftDescription: t.giftDescription })) : [],
         buyQuantity: campaign.buyQuantity?.toString() || '1',
@@ -192,6 +214,8 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       });
     } else {
       setEditingId(null);
+      setExpandedProducts({});
+      setProductSearch('');
       setFormData({
         name: '', objective: '', startDate: '', startTime: '00:00', endDate: '', endTime: '23:59', status: 'DRAFT', productIds: [], couponId: '', prizeDescription: '', prizes: [], salesGoal: '', revenueGoal: '',
         discountPercentage: '', targetType: 'PRODUCT', targetIds: [], campaignType: 'DEFAULT', valueTiers: [], buyQuantity: '1', getQuantity: '1'
@@ -218,13 +242,17 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       endDateTime = localDate.toISOString();
     }
     
+    const baseProductIds = formData.targetType === 'PRODUCT'
+      ? Array.from(new Set(formData.targetIds.map(id => id.split(':::')[0])))
+      : [];
+
     const payload = {
       name: formData.name,
       objective: formData.objective,
       startDate: startDateTime,
       endDate: endDateTime,
       status: formData.status,
-      productIds: formData.targetType === 'PRODUCT' ? formData.targetIds : [],
+      productIds: baseProductIds,
       couponId: formData.couponId || undefined,
       prizeDescription: formData.prizeDescription || undefined,
       prizes: formData.prizes,
@@ -338,7 +366,13 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                       <td className="p-4 align-top">
                         <div className="space-y-1">
                           <div className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full inline-block">
-                            {camp.productIds.length} produto(s)
+                            {camp.targetType === 'ALL'
+                              ? 'Loja toda'
+                              : camp.targetType === 'CATEGORY'
+                                ? `${camp.targetIds?.length || 0} categoria(s)`
+                                : camp.targetType === 'SUBCATEGORY'
+                                  ? `${camp.targetIds?.length || 0} subcategoria(s)`
+                                  : `${(camp.targetIds && camp.targetIds.length > 0) ? camp.targetIds.length : camp.productIds.length} ${(camp.targetIds || []).some(id => id.includes(':::')) ? 'item(s)/variação(ões)' : 'produto(s)'}`}
                           </div>
                           {linkedCoupon && (
                             <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full inline-flex border border-emerald-100">
@@ -641,27 +675,197 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
 
                   {formData.targetType !== 'ALL' && (
                     <div className="col-span-2 border-t border-slate-100 pt-5 mt-2">
-                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 block">
-                        {formData.targetType === 'PRODUCT' && 'Produtos Participantes'}
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 block">
+                        {formData.targetType === 'PRODUCT' && 'Produtos e Variações Participantes'}
                         {formData.targetType === 'CATEGORY' && 'Categorias Participantes'}
                         {formData.targetType === 'SUBCATEGORY' && 'Subcategorias Participantes'}
                       </label>
-                      <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1">
-                        {formData.targetType === 'PRODUCT' && products.map(p => (
-                          <label key={p.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
-                            <input 
-                              type="checkbox" 
-                              checked={formData.targetIds.includes(p.id)}
-                              onChange={(e) => {
-                                if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, p.id]});
-                                else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== p.id)});
-                              }}
-                              className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+
+                      {formData.targetType === 'PRODUCT' && (
+                        <div className="space-y-2 mb-2">
+                          <div className="relative">
+                            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                            <input
+                              type="text"
+                              placeholder="Buscar produto por nome, SKU ou variação..."
+                              value={productSearch}
+                              onChange={e => setProductSearch(e.target.value)}
+                              className="w-full bg-slate-50 border border-slate-200 pl-9 pr-8 py-2 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
                             />
-                            <span className="text-sm font-medium text-slate-700">{p.name}</span>
-                          </label>
-                        ))}
-                        {formData.targetType === 'CATEGORY' && categories.map(c => (
+                            {productSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setProductSearch('')}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                              >
+                                <X size={13} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 px-1">
+                            <span>
+                              {formData.targetIds.length} seleção(ões) ativa(s)
+                            </span>
+                            {formData.targetIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setFormData({ ...formData, targetIds: [] })}
+                                className="text-red-500 hover:text-red-700 text-[10px] font-bold hover:underline"
+                              >
+                                Limpar seleção
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1.5">
+                        {formData.targetType === 'PRODUCT' && products
+                          .filter(p => {
+                            if (p.is_enabled === false || p.id === 'p_kit_adesao') return false;
+                            if (!productSearch.trim()) return true;
+                            const term = productSearch.toLowerCase().trim();
+                            const nameMatch = p.name?.toLowerCase().includes(term);
+                            const skuMatch = p.sku?.toLowerCase().includes(term);
+                            const sizeMatch = (p.sizes || []).some(s => s.toLowerCase().includes(term));
+                            const varMatch = (p.variations || []).some(v => v.toLowerCase().includes(term));
+                            return nameMatch || skuMatch || sizeMatch || varMatch;
+                          })
+                          .map(p => {
+                            const variations = (p.sizes && p.sizes.length > 0) ? p.sizes : (p.variations || []);
+                            const hasVariations = variations.length > 0;
+                            const isWholeProductSelected = formData.targetIds.includes(p.id);
+                            const selectedVariationsCount = isWholeProductSelected
+                              ? variations.length
+                              : variations.filter(v => formData.targetIds.includes(`${p.id}:::${v}`)).length;
+                            const isPartiallySelected = !isWholeProductSelected && selectedVariationsCount > 0 && selectedVariationsCount < variations.length;
+                            const isAllVariationsSelected = isWholeProductSelected || (hasVariations && selectedVariationsCount === variations.length);
+                            const isExpanded = !!expandedProducts[p.id];
+
+                            return (
+                              <div key={p.id} className="border border-slate-200/80 rounded-xl overflow-hidden bg-white hover:border-indigo-200 transition-all">
+                                <div className="flex items-center justify-between p-2.5 hover:bg-slate-50/80 transition-colors">
+                                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={isAllVariationsSelected}
+                                      ref={el => {
+                                        if (el) el.indeterminate = isPartiallySelected;
+                                      }}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          const toAdd = [p.id, ...variations.map(v => `${p.id}:::${v}`)];
+                                          const newTargetIds = Array.from(new Set([...formData.targetIds, ...toAdd]));
+                                          setFormData({ ...formData, targetIds: newTargetIds });
+                                        } else {
+                                          const newTargetIds = formData.targetIds.filter(id => id !== p.id && !id.startsWith(`${p.id}:::`));
+                                          setFormData({ ...formData, targetIds: newTargetIds });
+                                        }
+                                      }}
+                                      className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-4 h-4 cursor-pointer shrink-0"
+                                    />
+                                    {p.images?.[0] && (
+                                      <img src={p.images[0]} alt="" className="w-8 h-8 rounded-lg object-contain bg-slate-50 border border-slate-100 shrink-0" />
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-xs font-bold text-slate-800 truncate">{p.name}</span>
+                                        {hasVariations && (
+                                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                                            isAllVariationsSelected
+                                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                              : isPartiallySelected
+                                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                                : 'bg-slate-100 text-slate-500'
+                                          }`}>
+                                            {isAllVariationsSelected
+                                              ? 'Todas as variações'
+                                              : isPartiallySelected
+                                                ? `${selectedVariationsCount} de ${variations.length} variações`
+                                                : `${variations.length} variações`}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-[10px] text-slate-400 font-medium">
+                                        {p.sku ? `SKU: ${p.sku} • ` : ''}R$ {p.price?.toFixed(2)}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  {hasVariations && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedProducts(prev => ({ ...prev, [p.id]: !prev[p.id] }))}
+                                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors flex items-center gap-1 text-[11px] font-bold"
+                                      title="Ver variações"
+                                    >
+                                      <span className="hidden sm:inline text-[10px]">Variações</span>
+                                      {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                    </button>
+                                  )}
+                                </div>
+
+                                {hasVariations && isExpanded && (
+                                  <div className="bg-slate-50/80 border-t border-slate-100 p-2.5 pl-6 sm:pl-9 space-y-1.5 animate-in slide-in-from-top-1 duration-150">
+                                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center gap-1">
+                                      <Layers size={11} /> Selecione as variações participantes:
+                                    </div>
+                                    {variations.map((v, vIdx) => {
+                                      const varId = `${p.id}:::${v}`;
+                                      const isVarChecked = isWholeProductSelected || formData.targetIds.includes(varId);
+                                      const varPrice = p.sizePrices?.[vIdx];
+                                      const varSku = p.variationSkus?.[v];
+                                      const varImg = p.variationImages?.[v];
+
+                                      return (
+                                        <label
+                                          key={varId}
+                                          className={`flex items-center justify-between p-2 rounded-lg cursor-pointer border transition-colors ${
+                                            isVarChecked ? 'bg-indigo-50/70 border-indigo-200 shadow-xs' : 'bg-white border-slate-200/60 hover:bg-slate-50'
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-2.5">
+                                            <input
+                                              type="checkbox"
+                                              checked={isVarChecked}
+                                              onChange={(e) => {
+                                                if (e.target.checked) {
+                                                  const updated = Array.from(new Set([...formData.targetIds, varId]));
+                                                  const allSelected = variations.every(otherV => otherV === v || updated.includes(`${p.id}:::${otherV}`));
+                                                  if (allSelected) {
+                                                    updated.push(p.id);
+                                                  }
+                                                  setFormData({ ...formData, targetIds: updated });
+                                                } else {
+                                                  let updated = formData.targetIds.filter(id => id !== p.id && id !== varId);
+                                                  if (isWholeProductSelected) {
+                                                    const otherVarIds = variations.filter(otherV => otherV !== v).map(otherV => `${p.id}:::${otherV}`);
+                                                    updated = Array.from(new Set([...updated, ...otherVarIds]));
+                                                  }
+                                                  setFormData({ ...formData, targetIds: updated });
+                                                }
+                                              }}
+                                              className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 w-3.5 h-3.5 cursor-pointer"
+                                            />
+                                            {varImg && (
+                                              <img src={varImg} alt="" className="w-6 h-6 rounded object-contain bg-white border border-slate-100 shrink-0" />
+                                            )}
+                                            <span className="text-xs font-bold text-slate-700">{v}</span>
+                                          </div>
+
+                                          <div className="flex items-center gap-3 text-[10px] text-slate-500 font-medium">
+                                            {varSku && <span className="text-slate-400">SKU: {varSku}</span>}
+                                            {varPrice !== undefined && <span className="font-bold text-slate-700">R$ {Number(varPrice).toFixed(2)}</span>}
+                                          </div>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        {formData.targetType === 'CATEGORY' && categories.filter(c => c.is_enabled !== false).map(c => (
                           <label key={c.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
                             <input 
                               type="checkbox" 
@@ -675,8 +879,8 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                             <span className="text-sm font-medium text-slate-700">{c.name}</span>
                           </label>
                         ))}
-                        {formData.targetType === 'SUBCATEGORY' && categories.map(c => 
-                          (c.subCategories || []).map((sc) => (
+                        {formData.targetType === 'SUBCATEGORY' && categories.filter(c => c.is_enabled !== false).map(c => 
+                          (c.subCategories || []).filter((sc: any) => sc.is_enabled !== false).map((sc) => (
                             <label key={sc.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
                               <input 
                                 type="checkbox" 

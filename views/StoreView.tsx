@@ -100,6 +100,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     }, [selectedSize, product.variationImages, product.images]);
 
     const getBuyButtonColor = () => {
+      if (product.stock <= 0) return 'bg-slate-300 pointer-events-none text-slate-500';
       const name = product.name.toLowerCase();
       if (name.includes('lavanda')) return 'bg-indigo-700 hover:bg-indigo-850';
       if (name.includes('algas') || name.includes('azul')) return 'bg-[#0052a3] hover:bg-[#003d7a]';
@@ -274,10 +275,11 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
         <button
           type="button"
+          disabled={product.stock <= 0}
           onClick={handleBuyClick}
-          className={`w-full py-2.5 sm:py-4 rounded-xl sm:rounded-2xl text-white font-black text-[9px] sm:text-[10px] uppercase tracking-widest transition-all ${getBuyButtonColor()} active:scale-98 shadow-md`}
+          className={`w-full py-2.5 sm:py-4 rounded-xl sm:rounded-2xl text-white font-black text-[9px] sm:text-[10px] uppercase tracking-widest transition-all ${getBuyButtonColor()} ${product.stock > 0 ? 'active:scale-98 shadow-md' : 'opacity-80'}`}
         >
-          COMPRAR
+          {product.stock <= 0 ? 'ESGOTADO' : 'COMPRAR'}
         </button>
       </div>
     );
@@ -363,7 +365,16 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 if (!cat) return null;
 
                 const subCategories = cat.subCategories ? [...cat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
-                const catProducts = products.filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false);
+                const catProducts = products
+                  .filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false)
+                  .sort((a, b) => {
+                    // Prioridade: Em estoque primeiro
+                    const aOut = a.stock <= 0;
+                    const bOut = b.stock <= 0;
+                    if (aOut !== bOut) return aOut ? 1 : -1;
+                    // Secundário: Preço (menor para maior) ou ordem desejada
+                    return (a.discountPrice || a.price) - (b.discountPrice || b.price);
+                  });
 
                 if (subCategories.length === 0) {
                   return (
@@ -422,7 +433,8 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               if (videos.length === 0) return null;
 
               const getYouTubeId = (url: string) => {
-                const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+                if (!url) return null;
+                const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=|shorts\/)([^#\&\?]*).*/;
                 const match = url.match(regExp);
                 return (match && match[2].length === 11) ? match[2] : null;
               };

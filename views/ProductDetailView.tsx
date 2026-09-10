@@ -26,9 +26,30 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     if (initialSize && product.sizes?.includes(initialSize)) {
       return initialSize;
     }
+    if (product.sizes && product.sizes.length === 1) {
+      return product.sizes[0];
+    }
     return '';
   });
-  const [mainImage, setMainImage] = useState(product.images[0]);
+  
+  const [mainImage, setMainImage] = useState(() => {
+    let initialImg = product.images[0];
+    let activeSize = '';
+    
+    if (initialSize && product.sizes?.includes(initialSize)) {
+      activeSize = initialSize;
+    } else if (product.sizes && product.sizes.length === 1) {
+      activeSize = product.sizes[0];
+    }
+
+    if (activeSize && product.sizes && product.variationImages) {
+      const idx = product.sizes.indexOf(activeSize);
+      if (idx !== -1 && product.variationImages[idx]) {
+        initialImg = product.variationImages[idx];
+      }
+    }
+    return initialImg;
+  });
   const [openSection, setOpenSection] = useState<'eval' | null>(null);
   const [sizeError, setSizeError] = useState(false);
   const [openInfoSections, setOpenInfoSections] = useState<Record<string, boolean>>({});
@@ -263,7 +284,13 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       setSelectedSize(size); 
                       setSizeError(false);
                       setQuantity(1); 
-                      if (targetImg) setMainImage(targetImg);
+                      
+                      const varImage = product.variationImages?.[size];
+                      if (varImage) {
+                        setMainImage(varImage);
+                      } else if (targetImg) {
+                        setMainImage(targetImg);
+                      }
                     }}
                     className={`px-4 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all border shadow-sm ${
                       selectedSize === size

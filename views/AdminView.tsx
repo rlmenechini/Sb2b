@@ -536,6 +536,8 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Estados para Paginação
   const ITEMS_PER_PAGE = 10;
   const [commissionsPage, setCommissionsPage] = useState(1);
+  const [commissionSortKey, setCommissionSortKey] = useState<'name' | 'totalSales' | 'actualPending' | 'availableBalance' | 'nextReleaseDate'>('availableBalance');
+  const [commissionSortDir, setCommissionSortDir] = useState<'asc' | 'desc'>('desc');
 
   // Estados para Gestão de Contratos
   const [contracts, setContracts] = useState<any[]>([]);
@@ -826,10 +828,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   const TRIGGER_LABELS: Record<string, string> = { goal_miss: 'Meta não atingida', no_sales: 'Sem vendas há N dias', monthly: 'Mensal (dia fixo)', weekly: 'Semanal (dia da semana)' };
   const ROLE_OPTIONS = [
     { value: 'AFFILIATE', label: 'Afiliado' },
-    { value: 'MANAGER', label: 'Gestor' },
-    { value: 'SUPERVISORA', label: 'Supervisor' },
-    { value: 'EMBAIXADORA', label: 'Embaixador' },
-    { value: 'DIRETORA_EXECUTIVA', label: 'Diretor Executivo' },
+    { value: 'MANAGER', label: '1º Nível' },
+    { value: 'SUPERVISORA', label: '2º Nível' },
+    { value: 'EMBAIXADORA', label: '3º Nível' },
+    { value: 'DIRETORA_EXECUTIVA', label: '4º Nível' },
   ];
 
   // Estados para Config Mercado Pago
@@ -1171,18 +1173,39 @@ const AdminView: React.FC<AdminViewProps> = ({
   }, [commissions, users, orders, statusFilter, dateFilterStart, dateFilterEnd, commissionAffiliateSearch, commissionManagerFilter, commissionMonthFilter]);
 
   // Totais das Comissões Filtradas
+  // Totais de comissões: "em aberto" = PENDING + RELEASED; "a pagar" = apenas PENDING
   const commissionTotals = useMemo(() => {
     const userMap = new Map<string, User>(users.map(u => [u.id, u] as [string, User]));
-    return filteredCommissions.reduce((acc, c) => {
+    const managerRoles = [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA];
+
+    const openTotals = { affiliateTotal: 0, managerTotal: 0, grandTotal: 0 };
+    const pendingTotals = { affiliateTotal: 0, managerTotal: 0, grandTotal: 0 };
+
+    filteredCommissions.forEach(c => {
       const recipient = userMap.get(c.userId);
-      if (recipient?.role === UserRole.MANAGER) {
-        acc.managerTotal += c.amount;
-      } else if (recipient?.role === UserRole.AFFILIATE) {
-        acc.affiliateTotal += c.amount;
+      const isOpen = c.status === 'PENDING' || c.status === 'RELEASED';
+      const isPending = c.status === 'PENDING';
+
+      if (isOpen) {
+        if (managerRoles.includes(recipient?.role as UserRole)) {
+          openTotals.managerTotal += c.amount;
+        } else if (recipient?.role === UserRole.AFFILIATE) {
+          openTotals.affiliateTotal += c.amount;
+        }
+        openTotals.grandTotal += c.amount;
       }
-      acc.grandTotal += c.amount;
-      return acc;
-    }, { affiliateTotal: 0, managerTotal: 0, grandTotal: 0 });
+
+      if (isPending) {
+        if (managerRoles.includes(recipient?.role as UserRole)) {
+          pendingTotals.managerTotal += c.amount;
+        } else if (recipient?.role === UserRole.AFFILIATE) {
+          pendingTotals.affiliateTotal += c.amount;
+        }
+        pendingTotals.grandTotal += c.amount;
+      }
+    });
+
+    return { openTotals, pendingTotals };
   }, [filteredCommissions, users]);
 
   // Filtragem de Pedidos
@@ -1590,7 +1613,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 campaigns={campaigns}
                 commissions={commissions}
                 onUpdateOrder={onUpdateOrder}
-                onUpdateOrderStatus={(id, status) => onUpdateOrder(id, { status })}
+                onUpdateOrderStatus={onUpdateOrderStatus}
                 onLoadUsers={onLoadUsers}
                 setErrorMessage={setErrorMessage}
                 setSuccessMessage={setSuccessMessage}
@@ -1625,12 +1648,58 @@ const AdminView: React.FC<AdminViewProps> = ({
                   <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Controle de Comissões</h3>
                   <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Acompanhamento de saldo, repasses e faturamento de afiliados</p>
                 </div>
-                <button
-                  onClick={() => setShowCommissionFilters(!showCommissionFilters)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showCommissionFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
-                >
-                  <Filter size={14} /> Filtrar
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      // Monta todos os dados para CSV
+                      const today = new Date();
+                      const csvRows: string[][] = [['Afiliado', 'Função', 'Gestor', 'Total de Vendas', 'Comissões Pendentes', 'Disponível p/ Saque', 'Próxima Liberação']];
+                      const userMapCsv = new Map<string, any>();
+                      filteredCommissions.forEach(comm => {
+                        if (!userMapCsv.has(comm.userId)) userMapCsv.set(comm.userId, { userId: comm.userId, myCommissions: [] });
+                        userMapCsv.get(comm.userId).myCommissions.push(comm);
+                      });
+                      Array.from(userMapCsv.values()).forEach(userStats => {
+                        const usr = users.find(u => u.id === userStats.userId);
+                        const manager = usr?.managerId ? users.find(u => u.id === usr.managerId) : null;
+                        const roleLabel = usr?.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' : usr?.role === UserRole.EMBAIXADORA ? '3º Nível' : usr?.role === UserRole.SUPERVISORA ? '2º Nível' : usr?.role === UserRole.MANAGER ? '1º Nível' : 'Afiliada';
+                        const uniqueOrderIds = Array.from(new Set<string>(userStats.myCommissions.map((c: any) => c.orderId)));
+                        const totalSales = uniqueOrderIds.reduce((acc: number, id: string) => {
+                          const order = orders.find(o => o.id === id);
+                          if (order && [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL, OrderStatus.IN_TRANSIT, OrderStatus.DELIVERED, 'SHIPPED'].includes(order.status as any)) return acc + (order.total - (order.shippingCost || 0));
+                          return acc;
+                        }, 0);
+                        const pendingComms = userStats.myCommissions.filter((c: any) => c.status === 'PENDING');
+                        const actualPending = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).reduce((acc: number, c: any) => acc + c.amount, 0);
+                        const rawAvailable = pendingComms.filter((c: any) => new Date(c.releaseDate) <= today).reduce((acc: number, c: any) => acc + c.amount, 0);
+                        const myW = withdrawalRequests.filter(w => w.userId === userStats.userId);
+                        const totalWithdrawn = myW.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + w.amount, 0);
+                        const totalWithdrawalPending = myW.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
+                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawn - totalWithdrawalPending);
+                        const futureDates = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).map((c: any) => new Date(c.releaseDate).getTime());
+                        const nextRelease = futureDates.length > 0 ? new Date(Math.min(...futureDates)).toLocaleDateString('pt-BR') : '';
+                        csvRows.push([usr?.name || 'Parceiro', roleLabel, manager?.name || '', totalSales.toFixed(2).replace('.', ','), actualPending.toFixed(2).replace('.', ','), availableBalance.toFixed(2).replace('.', ','), nextRelease]);
+                      });
+                      const csvContent = csvRows.map(r => r.map(v => `"${v}"`).join(';')).join('\n');
+                      const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+                      const link = document.createElement('a');
+                      link.href = URL.createObjectURL(blob);
+                      link.download = `comissoes_${new Date().toISOString().split('T')[0]}.csv`;
+                      link.click();
+                      URL.revokeObjectURL(link.href);
+                    }}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest bg-emerald-50 text-emerald-700 border border-emerald-100 hover:bg-emerald-100 transition-all"
+                    title="Exportar CSV"
+                  >
+                    <FileText size={14} /> Exportar CSV
+                  </button>
+                  <button
+                    onClick={() => setShowCommissionFilters(!showCommissionFilters)}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${showCommissionFilters ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-500 border border-slate-100 hover:bg-slate-100'}`}
+                  >
+                    <Filter size={14} /> Filtrar
+                  </button>
+                </div>
               </div>
 
               {/* Filtros */}
@@ -1715,38 +1784,73 @@ const AdminView: React.FC<AdminViewProps> = ({
 
               {/* Cards de Resumo de Comissões */}
               <div className="flex flex-wrap items-center gap-4">
+                {/* Card: Total Afiliados — Em Aberto (PENDING + RELEASED) */}
                 <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-blue-100 transition-all flex-1 min-w-[240px]">
                   <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
                     <UserPlus size={20} />
                   </div>
                   <div>
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Total Afiliados</p>
-                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.affiliateTotal)}</p>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-0.5">Total Afiliados</p>
+                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.openTotals.affiliateTotal)}</p>
+                    <p className="text-[8px] font-bold text-orange-400 uppercase tracking-widest mt-0.5">A pagar: R$ {formatCurrency(commissionTotals.pendingTotals.affiliateTotal)}</p>
                   </div>
                 </div>
+                {/* Card: Total Gestores — Em Aberto (PENDING + RELEASED) */}
                 <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-purple-100 transition-all flex-1 min-w-[240px]">
                   <div className="w-10 h-10 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
                     <Building2 size={20} />
                   </div>
                   <div>
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Total Gestores</p>
-                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.managerTotal)}</p>
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-0.5">Total Gestores</p>
+                    <p className="text-xl font-black text-slate-900 tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.openTotals.managerTotal)}</p>
+                    <p className="text-[8px] font-bold text-orange-400 uppercase tracking-widest mt-0.5">A pagar: R$ {formatCurrency(commissionTotals.pendingTotals.managerTotal)}</p>
                   </div>
                 </div>
+                {/* Card: Total Geral — Em Aberto */}
                 <div className="bg-[#002b5c] p-4 rounded-xl shadow-xl shadow-blue-900/10 flex items-center gap-4 group transition-all flex-1 min-w-[240px]">
                   <div className="w-10 h-10 bg-white/10 text-white rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform shrink-0">
                     <TrendingUp size={20} />
                   </div>
                   <div>
-                    <p className="text-[9px] font-black text-blue-200 uppercase tracking-widest leading-none mb-1">Total Geral (Filtrado)</p>
-                    <p className="text-xl font-black text-white tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.grandTotal)}</p>
+                    <p className="text-[9px] font-black text-blue-200 uppercase tracking-widest leading-none mb-0.5">Total Geral (Filtrado)</p>
+                    <p className="text-xl font-black text-white tracking-tighter leading-none">R$ {formatCurrency(commissionTotals.openTotals.grandTotal)}</p>
+                    <p className="text-[8px] font-bold text-blue-300 uppercase tracking-widest mt-0.5">A pagar: R$ {formatCurrency(commissionTotals.pendingTotals.grandTotal)}</p>
                   </div>
                 </div>
               </div>
               <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-sm">
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
-                    <tr><th className="px-4 py-1.5">Afiliado / Gestor</th><th className="px-4 py-1.5">Total de Vendas</th><th className="px-4 py-1.5">Comissões Pendentes</th><th className="px-4 py-1.5">Disponível p/ Saque</th><th className="px-4 py-1.5">Próxima Liberação</th></tr>
+                    <tr>
+                      {([
+                        { key: 'name', label: 'Afiliado / Gestor' },
+                        { key: 'totalSales', label: 'Total de Vendas' },
+                        { key: 'actualPending', label: 'Comissões Pendentes' },
+                        { key: 'availableBalance', label: 'Disponível p/ Saque' },
+                        { key: 'nextReleaseDate', label: 'Próxima Liberação' },
+                      ] as const).map(col => (
+                        <th
+                          key={col.key}
+                          className="px-4 py-1.5 cursor-pointer select-none hover:text-[#002b5c] transition-colors group"
+                          onClick={() => {
+                            if (commissionSortKey === col.key) {
+                              setCommissionSortDir(d => d === 'asc' ? 'desc' : 'asc');
+                            } else {
+                              setCommissionSortKey(col.key);
+                              setCommissionSortDir('desc');
+                            }
+                            setCommissionsPage(1);
+                          }}
+                        >
+                          <span className="flex items-center gap-1">
+                            {col.label}
+                            <span className={`transition-opacity ${commissionSortKey === col.key ? 'opacity-100 text-[#002b5c]' : 'opacity-0 group-hover:opacity-40'}`}>
+                              {commissionSortKey === col.key && commissionSortDir === 'asc' ? '▲' : '▼'}
+                            </span>
+                          </span>
+                        </th>
+                      ))}
+                    </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {(() => {
@@ -1788,7 +1892,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const totalWithdrawn = myWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + w.amount, 0);
                         const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
 
-                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawalPending);
+                        // Descontar saques aprovados E pendentes do saldo disponível
+                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawn - totalWithdrawalPending);
 
                         const futureDates = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).map((c: any) => new Date(c.releaseDate).getTime());
                         const nextReleaseDate = futureDates.length > 0 ? new Date(Math.min(...futureDates)) : null;
@@ -1801,7 +1906,20 @@ const AdminView: React.FC<AdminViewProps> = ({
                           availableBalance,
                           nextReleaseDate
                         };
-                      }).sort((a, b) => b.availableBalance - a.availableBalance);
+                      }).sort((a, b) => {
+                        const dir = commissionSortDir === 'asc' ? 1 : -1;
+                        switch (commissionSortKey) {
+                          case 'name': return dir * (a.usr?.name || '').localeCompare(b.usr?.name || '', 'pt-BR');
+                          case 'totalSales': return dir * (a.totalSales - b.totalSales);
+                          case 'actualPending': return dir * (a.actualPending - b.actualPending);
+                          case 'nextReleaseDate': {
+                            const aT = a.nextReleaseDate?.getTime() ?? 0;
+                            const bT = b.nextReleaseDate?.getTime() ?? 0;
+                            return dir * (aT - bT);
+                          }
+                          default: return dir * (a.availableBalance - b.availableBalance);
+                        }
+                      });
 
                       const totalPages = Math.ceil(aggregatedData.length / ITEMS_PER_PAGE);
                       const paginated = aggregatedData.slice((commissionsPage - 1) * ITEMS_PER_PAGE, commissionsPage * ITEMS_PER_PAGE);
@@ -1823,18 +1941,18 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     data.usr?.role === UserRole.SUPERVISORA ? 'bg-teal-50 text-teal-600 border-teal-100' :
                                     data.usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'
                                   }`}>
-                                    {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'DE' :
-                                     data.usr?.role === UserRole.EMBAIXADORA ? 'E' :
-                                     data.usr?.role === UserRole.SUPERVISORA ? 'S' :
-                                     data.usr?.role === UserRole.MANAGER ? 'G' : 'A'}
+                                    {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? '4N' :
+                                     data.usr?.role === UserRole.EMBAIXADORA ? '3N' :
+                                     data.usr?.role === UserRole.SUPERVISORA ? '2N' :
+                                     data.usr?.role === UserRole.MANAGER ? '1N' : 'A'}
                                   </div>
                                   <div>
                                     <p className="font-black text-slate-900 leading-none mb-0.5 group-hover:text-[#002b5c] transition-colors text-xs">{data.usr?.name || 'Parceiro'}</p>
                                     <p className="text-[8px] font-bold text-slate-400 tracking-widest uppercase">
-                                      {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Executivo' :
-                                       data.usr?.role === UserRole.EMBAIXADORA ? 'Embaixador' :
-                                       data.usr?.role === UserRole.SUPERVISORA ? 'Supervisor' :
-                                       data.usr?.role === UserRole.MANAGER ? 'Gestor' : 'Afiliado'}
+                                      {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
+                                       data.usr?.role === UserRole.EMBAIXADORA ? '3º Nível' :
+                                       data.usr?.role === UserRole.SUPERVISORA ? '2º Nível' :
+                                       data.usr?.role === UserRole.MANAGER ? '1º Nível' : 'Afiliado'}
                                     </p>
                                   </div>
                                 </div>
@@ -1900,10 +2018,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <Suspense fallback={<div className="flex justify-center p-8"><RefreshCw className="animate-spin text-[#002b5c]" size={32} /></div>}>
               <AdminCategories 
                 categories={categories}
-                onUpdateCategory={onUpdateCategory}
-                onDeleteCategory={onDeleteCategory}
-                setErrorMessage={setErrorMessage}
-                setSuccessMessage={setSuccessMessage}
+                onUpdateCategories={onUpdateCategories}
               />
             </Suspense>
           )}
@@ -1912,10 +2027,7 @@ const AdminView: React.FC<AdminViewProps> = ({
             <Suspense fallback={<div className="flex justify-center p-8"><RefreshCw className="animate-spin text-[#002b5c]" size={32} /></div>}>
               <AdminCoupons 
                 coupons={coupons}
-                onUpdateCoupon={onUpdateCoupon}
-                onDeleteCoupon={onDeleteCoupon}
-                setErrorMessage={setErrorMessage}
-                setSuccessMessage={setSuccessMessage}
+                onUpdateCoupons={onUpdateCoupons}
               />
             </Suspense>
           )}
@@ -1924,10 +2036,10 @@ const AdminView: React.FC<AdminViewProps> = ({
             <Suspense fallback={<div className="flex justify-center p-8"><RefreshCw className="animate-spin text-[#002b5c]" size={32} /></div>}>
               <AdminTestimonials 
                 testimonials={testimonials}
-                onUpdateTestimonial={onUpdateTestimonial}
-                onDeleteTestimonial={onDeleteTestimonial}
+                products={products}
+                onUpdateTestimonials={onUpdateTestimonials}
+                onUpdateTestimonialStatus={onUpdateTestimonialStatus}
                 setErrorMessage={setErrorMessage}
-                setSuccessMessage={setSuccessMessage}
               />
             </Suspense>
           )}
@@ -2276,11 +2388,11 @@ const AdminView: React.FC<AdminViewProps> = ({
           {activeTab === 'withdrawals' && (
             <Suspense fallback={<div className="flex justify-center p-8"><RefreshCw className="animate-spin text-[#002b5c]" size={32} /></div>}>
               <AdminWithdrawals 
-                withdrawals={withdrawals}
+                withdrawalRequests={withdrawalRequests || withdrawals}
                 users={users}
-                onUpdateWithdrawal={onUpdateWithdrawal}
-                setErrorMessage={setErrorMessage}
-                setSuccessMessage={setSuccessMessage}
+                rules={rules}
+                onApproveWithdrawal={onApproveWithdrawal}
+                onRejectWithdrawal={onRejectWithdrawal}
               />
             </Suspense>
           )}
@@ -2326,11 +2438,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                         }}
                         className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
-                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual fixo ao afiliado</p>
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual de comissão do Afiliado</p>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Base Gestor (%)</label>
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão Base 1º Nível (%)</label>
                       <input
                         type="text"
                         value={managerRateStr}
@@ -2344,11 +2456,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                         }}
                         className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
-                      <p className="text-[9px] text-slate-400 font-bold ml-1">Valor base de bônus</p>
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual base do 1º Nível</p>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão de Supervisor (%)</label>
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão de 2º Nível (%)</label>
                       <input
                         type="text"
                         value={supervisorRateStr}
@@ -2362,11 +2474,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                         }}
                         className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
-                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do Supervisor</p>
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do 2º Nível</p>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão de Embaixador (%)</label>
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão de 3º Nível (%)</label>
                       <input
                         type="text"
                         value={ambassadorRateStr}
@@ -2380,11 +2492,11 @@ const AdminView: React.FC<AdminViewProps> = ({
                         }}
                         className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
-                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do Embaixador</p>
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do 3º Nível</p>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão de Diretor Executivo (%)</label>
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comissão de 4º Nível (%)</label>
                       <input
                         type="text"
                         value={executiveDirectorRateStr}
@@ -2398,7 +2510,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         }}
                         className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
-                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do Diretor Executivo</p>
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Percentual do 4º Nível</p>
                     </div>
 
                     <div className="space-y-1">
@@ -2599,12 +2711,12 @@ const AdminView: React.FC<AdminViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Gestores e acima */}
+                  {/* 1º Nível e acima */}
                   {[
-                    { label: 'Gestor', personal: 'GOAL_MANAGER_PERSONAL', team: 'GOAL_MANAGER_TEAM', color: 'emerald' },
-                    { label: 'Supervisor(a)', personal: 'GOAL_SUPERVISOR_PERSONAL', team: 'GOAL_SUPERVISOR_TEAM', color: 'teal' },
-                    { label: 'Embaixador(a)', personal: 'GOAL_AMBASSADOR_PERSONAL', team: 'GOAL_AMBASSADOR_TEAM', color: 'cyan' },
-                    { label: 'Diretor(a) Executivo(a)', personal: 'GOAL_EXECUTIVE_PERSONAL', team: 'GOAL_EXECUTIVE_TEAM', color: 'indigo' },
+                    { label: '1º Nível', personal: 'GOAL_MANAGER_PERSONAL', team: 'GOAL_MANAGER_TEAM', color: 'emerald' },
+                    { label: '2º Nível', personal: 'GOAL_SUPERVISOR_PERSONAL', team: 'GOAL_SUPERVISOR_TEAM', color: 'teal' },
+                    { label: '3º Nível', personal: 'GOAL_AMBASSADOR_PERSONAL', team: 'GOAL_AMBASSADOR_TEAM', color: 'cyan' },
+                    { label: '4º Nível', personal: 'GOAL_EXECUTIVE_PERSONAL', team: 'GOAL_EXECUTIVE_TEAM', color: 'indigo' },
                   ].map(({ label, personal, team, color }) => (
                     <div key={personal} className="border-t border-slate-100 pt-3">
                       <p className="text-[9px] font-black uppercase text-slate-500 tracking-widest mb-2 flex items-center gap-1"><span className={`w-2 h-2 rounded-full bg-${color}-400 inline-block`}></span> {label}</p>
@@ -3569,10 +3681,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <option value="ALL">Geral (Todos os cargos)</option>
                           <option value="CUSTOMER">Cliente</option>
                           <option value="AFFILIATE">Afiliado</option>
-                          <option value="MANAGER">Gestor</option>
-                          <option value="SUPERVISORA">Supervisor</option>
-                          <option value="EMBAIXADORA">Embaixador</option>
-                          <option value="DIRETORA_EXECUTIVA">Diretor Executivo</option>
+                          <option value="MANAGER">1º Nível</option>
+                          <option value="SUPERVISORA">2º Nível</option>
+                          <option value="EMBAIXADORA">3º Nível</option>
+                          <option value="DIRETORA_EXECUTIVA">4º Nível</option>
                           <option value="ADMIN">Administrador</option>
                         </select>
                       </div>
@@ -3638,10 +3750,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <span className="inline-block bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-slate-200">
                               {c.target_role ? (
                                 c.target_role === 'AFFILIATE' ? 'Afiliado' :
-                                c.target_role === 'MANAGER' ? 'Gestor' :
-                                c.target_role === 'SUPERVISORA' ? 'Supervisor' :
-                                c.target_role === 'EMBAIXADORA' ? 'Embaixador' :
-                                c.target_role === 'DIRETORA_EXECUTIVA' ? 'Diretor Executivo' :
+                                c.target_role === 'MANAGER' ? '1º Nível' :
+                                c.target_role === 'SUPERVISORA' ? '2º Nível' :
+                                c.target_role === 'EMBAIXADORA' ? '3º Nível' :
+                                c.target_role === 'DIRETORA_EXECUTIVA' ? '4º Nível' :
                                 c.target_role === 'CUSTOMER' ? 'Cliente' :
                                 c.target_role === 'ADMIN' ? 'Administrador' : c.target_role
                               ) : 'Geral (Todos)'}

@@ -19,12 +19,15 @@ console.log('[Supabase] Init:', isProd ? 'Production (Proxy)' : 'Development', {
 const customFetch = async (url: RequestInfo | URL, options?: RequestInit) => {
     let fetchUrl = url.toString();
     
-    // CRIT-02 fix: Do NOT read role from localStorage for routing decisions.
-    // All users go through the proxy. Supabase RLS enforces actual access control.
-    // Previously, this read `localStorage.getItem('onbio_role')` which users could manipulate.
+    // Storage uploads MUST bypass the proxy: the PHP proxy uses file_get_contents + CURLOPT_POSTFIELDS
+    // which corrupts binary data (images/videos). Direct call to Supabase for /storage/v1/ paths.
+    if (isProd && fetchUrl.includes('/storage/v1/') && fetchUrl.includes(proxyUrl)) {
+        fetchUrl = fetchUrl.replace(proxyUrl, rawUrl);
+    }
     
     return fetch(fetchUrl, options);
 };
+
 
 // Cliente via Proxy (para Banco de Dados e Auth)
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
@@ -40,7 +43,30 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     }
 });
 
-// Cliente Direto (para Edge Functions - SEMPRE usa URL direta do Supabase)
+// PHP proxy não suporta WebSocket (HTTP Upgrade) — bloqueia criação de WS antes mesmo do SDK tentar.
+// Sobrescreve o WebSocket globalmente SOMENTE em produção não-Vercel.
+if (isProd && !isVercel && typeof window !== 'undefined') {
+    (window as any).__SupabaseOriginalWebSocket = window.WebSocket;
+    (window as any).WebSocket = class NoOpWebSocket {
+        static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+        readyState = 3; // CLOSED
+        constructor(url: string) {
+            // Bloqueia apenas conexões para o proxy PHP com path de realtime
+            if (url.includes('supabase-proxy.php') || url.includes('/realtime/v1/')) {
+                console.debug('[Supabase] WebSocket bloqueado (proxy PHP não suporta WS):', url);
+                return;
+            }
+            // Permite outros WebSockets normalmente
+            return new (window as any).__SupabaseOriginalWebSocket(url) as any;
+        }
+        send() {}
+        close() {}
+        addEventListener() {}
+        removeEventListener() {}
+    } as any;
+}
+
+// Cliente via Proxy (para Banco de Dados e Auth)
 // ⚠️ Edge Functions NÃO podem passar pelo proxy PHP pois ele não roteia /functions/v1/*
 // O proxy retornaria o index.html do site em vez da resposta da função.
 const directFetch = async (url: RequestInfo | URL, options?: RequestInit) => {

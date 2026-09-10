@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { supabase } from '../src/lib/supabase';
 import { User, Order, OrderStatus, Product, TrackingEvent, LogisticsConfig, PaymentConfig, UserCard } from '../types';
-import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star, Shield, ShieldAlert, FileText, Trash2, Link as LinkIcon, Users, RefreshCcw, Plus } from 'lucide-react';
+import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star, Shield, ShieldAlert, FileText, Trash2, Link as LinkIcon, Users, RefreshCcw, Plus, Wallet } from 'lucide-react';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 import { Alert } from '../components/Alert';
 import { syncTrackingInfo } from '../src/services/superfrete';
@@ -409,7 +409,18 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           user.cpf || '',
           order.id,
           firstName,
-          lastName
+          lastName,
+          undefined,
+          (window as any).MP_DEVICE_SESSION_ID || '',
+          order.items?.map(item => ({
+            id: item.productId,
+            title: products?.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+            quantity: item.quantity,
+            unit_price: item.price,
+            category_id: 'others'
+          })) || [],
+          user.address || undefined,
+          (user.phone || '').replace(/\D/g, '')
         );
 
         if (paymentResult?.point_of_interaction?.transaction_data) {
@@ -827,7 +838,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                         </div>
                         <div className="text-right">
                           <p className="text-[9px] font-black text-slate-300 uppercase leading-none">Total</p>
-                          <p className="text-lg font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(order.total)}</p>
+                          <p className="text-lg font-black text-[#002b5c] tracking-tighter">
+                            R$ {formatCurrency(Math.max(order.total, (order.total || 0) + Number(order.payment_data?.commissionBalanceUsed || 0)))}
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -1040,15 +1053,65 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                             </div>
                           )}
 
-                          <div className="bg-slate-50/80 p-4 rounded-2xl flex justify-between items-center">
-                            <div className="space-y-1">
-                              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Pagamento</p>
-                              <p className="text-[11px] font-bold text-[#002b5c] uppercase">{order.paymentMethod}</p>
+                          <div className="bg-slate-50/80 p-4 rounded-2xl space-y-2">
+                            <div className="flex justify-between items-center">
+                              <div className="space-y-1">
+                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Pagamento</p>
+                                <div className="text-[11px] font-bold text-[#002b5c]">
+                                  {(() => {
+                                    const rawMethod = String(order.paymentMethod || (order as any).payment_method || '').toUpperCase();
+                                    const balanceUsed = order.payment_data?.commissionBalanceUsed;
+                                    const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!order.paymentMethod || (order.paymentMethod === 'MERCADO_PAGO' && (!order.paymentId || order.total === 0))));
+                                    const hasPartBalance = balanceUsed && balanceUsed > 0;
+                                    
+                                    let label = order.paymentMethod === 'PIX' ? 'PIX' :
+                                                (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
+                                                order.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
+                                                isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
+
+                                    if (isBalance) {
+                                      return (
+                                        <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg shadow-sm">
+                                          <Wallet size={10} /> Saldo de Comissões
+                                        </span>
+                                      );
+                                    }
+
+                                    if (hasPartBalance) {
+                                      return (
+                                        <span className="inline-flex items-center gap-1">
+                                          <span>{label}</span>
+                                          <span className="px-1.5 py-0.2 text-[8px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
+                                            + Saldo
+                                          </span>
+                                        </span>
+                                      );
+                                    }
+                                    return label;
+                                  })()}
+                                </div>
+                              </div>
+                              <div className="text-right space-y-1">
+                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Frete</p>
+                                <p className="text-[11px] font-bold text-[#002b5c]">R$ {formatCurrency(order.shippingCost || 0)}</p>
+                              </div>
                             </div>
-                            <div className="text-right space-y-1">
-                              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none">Frete</p>
-                              <p className="text-[11px] font-bold text-[#002b5c]">R$ {formatCurrency(order.shippingCost || 0)}</p>
-                            </div>
+                            {order.payment_data?.commissionBalanceUsed && order.payment_data.commissionBalanceUsed > 0 && (
+                              <div className="flex justify-between items-center text-emerald-700 font-bold bg-emerald-50/80 border border-emerald-100 px-3 py-1.5 rounded-xl">
+                                <span className="text-[9px] uppercase flex items-center gap-1.5">
+                                  <Wallet size={11} /> Saldo de Comissões
+                                </span>
+                                <span className="text-[10px] tracking-tighter">R$ {formatCurrency(order.payment_data.commissionBalanceUsed)}</span>
+                              </div>
+                            )}
+                            {order.total > 0 && order.payment_data?.commissionBalanceUsed && order.payment_data.commissionBalanceUsed > 0 && (
+                              <div className="flex justify-between items-center text-[#002b5c] font-bold bg-blue-50/80 border border-blue-100 px-3 py-1.5 rounded-xl">
+                                <span className="text-[9px] uppercase flex items-center gap-1.5">
+                                  <CreditCard size={11} /> Pago via {order.paymentMethod === 'PIX' ? 'PIX' : 'Cartão'}
+                                </span>
+                                <span className="text-[10px] tracking-tighter">R$ {formatCurrency(order.total)}</span>
+                              </div>
+                            )}
                           </div>
 
                           {order.status === OrderStatus.PENDING && (

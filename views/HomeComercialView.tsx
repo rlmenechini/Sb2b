@@ -330,26 +330,46 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
             >
               {banner.imageUrlMobile ? (
                 <>
+                  {/* Mobile: prioridade máxima no LCP */}
                   <img
                     src={banner.imageUrlMobile}
-                    alt="Banner Mobile"
-                    loading="eager"
+                    alt={banner.title || 'Banner'}
+                    loading={index === 0 ? 'eager' : 'lazy'}
+                    decoding={index === 0 ? 'sync' : 'async'}
+                    fetchPriority={index === 0 ? 'high' : 'low'}
+                    width={768}
+                    height={768}
                     className="w-full h-auto block sm:hidden"
                   />
-                  <img
-                    src={banner.imageUrl}
-                    alt="Banner Desktop"
-                    loading="eager"
-                    className="w-full h-auto hidden sm:block"
-                  />
+                  {/* Desktop: prioridade máxima no LCP */}
+                  {banner.imageUrl && (
+                    <img
+                      src={banner.imageUrl}
+                      alt={banner.title || 'Banner'}
+                      loading={index === 0 ? 'eager' : 'lazy'}
+                      decoding={index === 0 ? 'sync' : 'async'}
+                      fetchPriority={index === 0 ? 'high' : 'low'}
+                      width={1920}
+                      height={800}
+                      className="w-full h-auto hidden sm:block"
+                    />
+                  )}
                 </>
-              ) : (
+              ) : banner.imageUrl ? (
                 <img
                   src={banner.imageUrl}
-                  alt="Banner"
-                  loading="eager"
+                  alt={banner.title || 'Banner'}
+                  loading={index === 0 ? 'eager' : 'lazy'}
+                  decoding={index === 0 ? 'sync' : 'async'}
+                  fetchPriority={index === 0 ? 'high' : 'low'}
+                  width={1920}
+                  height={800}
                   className="w-full h-auto block"
                 />
+              ) : (
+                <div className="w-full h-64 sm:h-96 flex items-center justify-center text-slate-400 bg-slate-800">
+                  <span className="text-lg font-medium">{banner.title}</span>
+                </div>
               )}
             </div>
           ))
@@ -419,11 +439,19 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   <img
                     src={config.about.imageUrlMobile}
                     alt="O que é Onbio Mobile"
+                    loading="lazy"
+                    decoding="async"
+                    width={768}
+                    height={600}
                     className="w-full h-auto block sm:hidden rounded-none"
                   />
                   <img
                     src={config.about.imageUrl}
                     alt="O que é Onbio Desktop"
+                    loading="lazy"
+                    decoding="async"
+                    width={1440}
+                    height={700}
                     className="w-full h-auto hidden sm:block md:rounded-2xl"
                   />
                 </>
@@ -431,6 +459,10 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 <img
                   src={config.about.imageUrl}
                   alt="O que é Onbio"
+                  loading="lazy"
+                  decoding="async"
+                  width={1440}
+                  height={700}
                   className="w-full h-auto md:rounded-2xl rounded-none"
                 />
               )}
@@ -441,11 +473,19 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 <img
                   src={config.about.imageUrlMobile}
                   alt="O que é Onbio Mobile"
+                  loading="lazy"
+                  decoding="async"
+                  width={768}
+                  height={600}
                   className="w-full h-auto block sm:hidden rounded-none"
                 />
                 <img
                   src={config.about.imageUrl}
                   alt="O que é Onbio Desktop"
+                  loading="lazy"
+                  decoding="async"
+                  width={1440}
+                  height={700}
                   className="w-full h-auto hidden sm:block md:rounded-2xl"
                 />
               </>
@@ -453,6 +493,10 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
               <img
                 src={config.about.imageUrl}
                 alt="O que é Onbio"
+                loading="lazy"
+                decoding="async"
+                width={1440}
+                height={700}
                 className="w-full h-auto md:rounded-2xl rounded-none"
               />
             )
@@ -512,6 +556,10 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   <img
                     src={line.imageUrl}
                     alt={line.name}
+                    loading="lazy"
+                    decoding="async"
+                    width={400}
+                    height={300}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                 </div>

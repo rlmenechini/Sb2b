@@ -10,7 +10,7 @@ import {
   Calendar, Mail, Users, ChevronRight, Hash, ReceiptText,
   Search, Filter, ArrowDownRight, Tag, BarChart as BarChartIcon, Info, Save, X, Edit,
   TrendingDown, Check, UserPlus, Phone, Briefcase, Link2, Copy, AlertCircle, Banknote, Wallet,
-  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2, Truck, Box, Zap, QrCode, Receipt, Globe, ChevronDown, Lock, ShieldCheck, Crown, Award, Building2
+  History, Plus, Star, Target, Flag, Sparkles, Upload, ArrowRight, Trash2, Truck, Box, Zap, QrCode, Receipt, Globe, ChevronDown, Lock, ShieldCheck, Crown, Award, Building2, RotateCcw
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList
@@ -122,20 +122,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     const memberNode = allUsers.find(u => u.id === memberId);
     if (!memberNode) return 0;
     
-    // Se for indicado DIRETO e a pessoa for uma AFILIADA (ou cliente), é equipe direta de verdade (ganha 5%)
-    if (memberNode.managerId === user.id && (memberNode.role === UserRole.AFFILIATE || memberNode.role === 'CUSTOMER')) {
-      return (rules?.MANAGER_BASE_PERCENTAGE * 100) || 5;
+    // Se for indicado DIRETO (o usuário logado é o primeiro líder na linha ascendente):
+    // Recebe a taxa configurada no campo 'Comissão Base 1º Nível'
+    if (memberNode.managerId === user.id) {
+      return Number(((rules?.MANAGER_BASE_PERCENTAGE ?? 0.05) * 100).toFixed(2));
     }
     
     // Se for rede INDIRETA, ganha o percentual de acordo com a função do usuário logado
     if (user.role === UserRole.DIRETORA_EXECUTIVA) {
-      return (rules?.EXECUTIVE_DIRECTOR_PERCENTAGE * 100) || 1;
+      return Number(((rules?.EXECUTIVE_DIRECTOR_PERCENTAGE ?? 0.01) * 100).toFixed(2));
     }
     if (user.role === UserRole.EMBAIXADORA) {
-      return (rules?.AMBASSADOR_PERCENTAGE * 100) || 2;
+      return Number(((rules?.AMBASSADOR_PERCENTAGE ?? 0.02) * 100).toFixed(2));
     }
     if (user.role === UserRole.SUPERVISORA) {
-      return (rules?.SUPERVISOR_PERCENTAGE * 100) || 2.5;
+      return Number(((rules?.SUPERVISOR_PERCENTAGE ?? 0.025) * 100).toFixed(2));
     }
     
     // Gestora não ganha sobre rede indireta (ou ganha 0)
@@ -862,7 +863,20 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
         const paymentResult = await processDirectPayment(
           null, 'pix', user.email, order.total, `Pagamento Pedido #${order.id}`,
-          1, 'CPF', user.cpf || '', order.id, firstName, lastName
+          1,
+          (user.cpf?.replace(/\D/g, '').length || 0) > 11 ? 'CNPJ' : 'CPF',
+          user.cpf || '', order.id, firstName, lastName,
+          undefined,
+          (window as any).MP_DEVICE_SESSION_ID || '',
+          order.items?.map(item => ({
+            id: item.productId,
+            title: products?.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+            quantity: item.quantity,
+            unit_price: item.price,
+            category_id: 'others'
+          })) || [],
+          user.address || undefined,
+          (user.phone || '').replace(/\D/g, '')
         );
 
         if (paymentResult?.point_of_interaction?.transaction_data) {
@@ -918,8 +932,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         const nameParts = cardData.name.trim().split(' ');
         const paymentResult = await processDirectPayment(
           cardTokenResponse.id, paymentMethodId, user.email, order.total,
-          `Pagamento Pedido #${order.id}`, installments, 'CPF', user.cpf || '', order.id,
-          nameParts[0], nameParts.slice(1).join(' ') || ' ', `att_${Date.now()}`
+          `Pagamento Pedido #${order.id}`, installments,
+          (user.cpf?.replace(/\D/g, '').length || 0) > 11 ? 'CNPJ' : 'CPF',
+          user.cpf || '', order.id,
+          nameParts[0], nameParts.slice(1).join(' ') || ' ',
+          `att_${Date.now()}`,
+          (window as any).MP_DEVICE_SESSION_ID || '',
+          order.items?.map(item => ({
+            id: item.productId,
+            title: products?.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+            quantity: item.quantity,
+            unit_price: item.price,
+            category_id: 'others'
+          })) || [],
+          user.address || undefined,
+          (user.phone || '').replace(/\D/g, '')
         );
 
         if (paymentResult.status === 'approved') {
@@ -2187,10 +2214,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
             {[
               { label: 'Total', count: team.length, icon: <Users size={16} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-              { label: 'Dir. Executivos', count: team.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
-              { label: 'Embaixadores', count: team.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
-              { label: 'Supervisores', count: team.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
-              { label: 'Gestores', count: team.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+              { label: '1º Nível', count: team.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+              { label: '2º Nível', count: team.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
+              { label: '3º Nível', count: team.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
+              { label: '4º Nível', count: team.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
               { label: 'Afiliados', count: team.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
             ].map((stat, i) => (
               <button
@@ -2228,10 +2255,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '0.8rem', backgroundPosition: 'right 0.8rem center', backgroundRepeat: 'no-repeat' }}
                   >
                     <option value="ALL">Todas as Funções</option>
-                    <option value={UserRole.DIRETORA_EXECUTIVA}>Dir. Executivos</option>
-                    <option value={UserRole.EMBAIXADORA}>Embaixadores</option>
-                    <option value={UserRole.SUPERVISORA}>Supervisores</option>
-                    <option value={UserRole.MANAGER}>Gestores</option>
+                    <option value={UserRole.MANAGER}>1º Nível</option>
+                    <option value={UserRole.SUPERVISORA}>2º Nível</option>
+                    <option value={UserRole.EMBAIXADORA}>3º Nível</option>
+                    <option value={UserRole.DIRETORA_EXECUTIVA}>4º Nível</option>
                     <option value={UserRole.AFFILIATE}>Afiliados</option>
                   </select>
                   <button
@@ -2333,10 +2360,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         <td className="px-4 py-2.5">
                           <div className="flex flex-col">
                             <span className="text-[10px] font-black text-slate-700 uppercase">
-                              {member.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Exec.' :
-                               member.role === UserRole.EMBAIXADORA ? 'Embaixador' :
-                               member.role === UserRole.SUPERVISORA ? 'Supervisor' :
-                               member.role === UserRole.MANAGER ? 'Gestor' : 'Afiliado'}
+                              {member.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
+                               member.role === UserRole.EMBAIXADORA ? '3º Nível' :
+                               member.role === UserRole.SUPERVISORA ? '2º Nível' :
+                               member.role === UserRole.MANAGER ? '1º Nível' : 'Afiliado'}
                             </span>
                             <span className="text-[9px] font-bold text-slate-400">
                               {getUserEarnedPercentage(member.id)}%
@@ -2493,23 +2520,31 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       <td className="px-4 py-3 font-black text-[#002b5c] italic">R$ {formatCurrency(w.amount)}</td>
                       <td className="px-4 py-3 text-xs font-bold text-slate-700 truncate max-w-[180px]">
                         {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? (
-                          <span className="text-emerald-600 flex items-center gap-1.5 font-black tracking-tight text-[10px]">
-                            <Wallet size={12} /> Saldo Usado na Loja
-                          </span>
+                          w.status === 'REJECTED' ? (
+                            <span className="text-rose-600 flex items-center gap-1.5 font-black tracking-tight text-[10px]" title={w.rejectReason || 'Saldo Devolvido à Carteira'}>
+                              <RotateCcw size={12} /> Saldo Devolvido
+                            </span>
+                          ) : (
+                            <span className="text-emerald-600 flex items-center gap-1.5 font-black tracking-tight text-[10px]">
+                              <Wallet size={12} /> Saldo Usado na Loja
+                            </span>
+                          )
                         ) : (
                           w.pixKey
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${
-                          w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-700' :
-                          w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
-                          w.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
-                            'bg-red-50 text-red-700'
+                          w.pixKey?.startsWith('PAGAMENTO_PEDIDO_')
+                            ? (w.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700')
+                            : w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
+                              w.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
+                                'bg-red-50 text-red-700'
                           }`}>
-                          {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO NO PEDIDO' : 
-                           w.status === 'APPROVED' ? 'EFETUADO' : 
-                           w.status === 'PENDING' ? 'PROCESSANDO' : 'NEGADO'}
+                          {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_')
+                            ? (w.status === 'REJECTED' ? 'ESTORNADO / DEVOLVIDO' : 'ABATIDO NO PEDIDO')
+                            : w.status === 'APPROVED' ? 'EFETUADO' : 
+                              w.status === 'PENDING' ? 'PROCESSANDO' : 'NEGADO'}
                         </span>
                       </td>
                     </tr>
@@ -2584,7 +2619,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                         <div className="text-right">
                           <p className="text-[9px] font-black text-slate-300 uppercase leading-none mb-1">Total</p>
-                          <p className="text-2xl font-black text-[#002b5c] italic tracking-tighter leading-none">R$ {formatCurrency(order.total)}</p>
+                          <p className="text-2xl font-black text-[#002b5c] italic tracking-tighter leading-none">
+                            R$ {formatCurrency(Math.max(order.total, (order.total || 0) + Number(order.payment_data?.commissionBalanceUsed || 0)))}
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -2669,17 +2706,33 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                             <span className="text-slate-400">PAGAMENTO</span>
                             <span className="text-[#002b5c]">
                               {(() => {
-                                const isBalance = order.paymentMethod === 'COMMISSION_BALANCE';
+                                const rawMethod = String(order.paymentMethod || (order as any).payment_method || '').toUpperCase();
                                 const balanceUsed = order.payment_data?.commissionBalanceUsed;
+                                const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!order.paymentMethod || (order.paymentMethod === 'MERCADO_PAGO' && (!order.paymentId || order.total === 0))));
                                 const hasPartBalance = balanceUsed && balanceUsed > 0;
                                 
                                 let label = order.paymentMethod === 'PIX' ? 'PIX' :
                                             (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão' :
                                             order.paymentMethod === 'BOLETO' ? 'Boleto' :
-                                            isBalance ? 'Saldo' : order.paymentMethod || '---';
+                                            isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
 
-                                if (hasPartBalance && !isBalance) {
-                                  return `${label} + Saldo`;
+                                if (isBalance) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg shadow-sm">
+                                      <Wallet size={10} /> Saldo de Comissões
+                                    </span>
+                                  );
+                                }
+
+                                if (hasPartBalance) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1">
+                                      <span>{label}</span>
+                                      <span className="px-1.5 py-0.2 text-[8px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
+                                        + Saldo
+                                      </span>
+                                    </span>
+                                  );
                                 }
                                 return label;
                               })()}
@@ -2688,9 +2741,17 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           {order.payment_data?.commissionBalanceUsed && order.payment_data.commissionBalanceUsed > 0 && (
                             <div className="flex justify-between items-center text-emerald-700 font-bold bg-emerald-50 border border-emerald-100 px-3 py-2 rounded-xl">
                               <span className="text-[9px] uppercase flex items-center gap-1.5">
-                                <Wallet size={11} /> Saldo Utilizado
+                                <Wallet size={11} /> Saldo de Comissões
                               </span>
-                              <span className="text-[10px] tracking-tighter">- R$ {formatCurrency(order.payment_data.commissionBalanceUsed)}</span>
+                              <span className="text-[10px] tracking-tighter">R$ {formatCurrency(order.payment_data.commissionBalanceUsed)}</span>
+                            </div>
+                          )}
+                          {order.total > 0 && order.payment_data?.commissionBalanceUsed && order.payment_data.commissionBalanceUsed > 0 && (
+                            <div className="flex justify-between items-center text-[#002b5c] font-bold bg-blue-50 border border-blue-100 px-3 py-2 rounded-xl">
+                              <span className="text-[9px] uppercase flex items-center gap-1.5">
+                                <CreditCard size={11} /> Pago via {order.paymentMethod === 'PIX' ? 'PIX' : 'Cartão'}
+                              </span>
+                              <span className="text-[10px] tracking-tighter">R$ {formatCurrency(order.total)}</span>
                             </div>
                           )}
                           <div className="flex justify-between items-center text-[10px] font-black tracking-widest border-t border-slate-200 pt-4">
@@ -2872,10 +2933,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <h3 className="text-2xl font-black text-slate-900 tracking-tight italic">{user.name}</h3>
             <p className="text-[10px] font-black tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">
               {user.role === UserRole.ADMIN ? 'Administrador' :
-                user.role === UserRole.MANAGER ? 'Gestor' :
-                user.role === UserRole.SUPERVISORA ? 'Supervisor' :
-                user.role === UserRole.EMBAIXADORA ? 'Embaixador' :
-                user.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Executivo' :
+                user.role === UserRole.MANAGER ? '1º Nível' :
+                user.role === UserRole.SUPERVISORA ? '2º Nível' :
+                user.role === UserRole.EMBAIXADORA ? '3º Nível' :
+                user.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
                   user.role === UserRole.AFFILIATE ? 'Afiliado' :
                     'Cliente'}
             </p>

@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { supabase } from '../../src/lib/supabase';
-import { User, UserRole, Order, Commission } from '../../types';
+import { User, UserRole, Order, Commission, getRoleDisplayName } from '../../types';
 import { Search, Edit2, Trash2, ArrowLeft, ArrowRight, UserPlus, Filter, X, Save, ShieldCheck, Mail, Phone, MapPin, Building2, User as UserIcon, Link2, PlusCircle, CheckCircle, Clock, ChevronDown, Check, Users, Star, Crown, Award, AlertCircle, Landmark, EyeOff, Eye, Layers, Edit } from 'lucide-react';
 import { formatCurrency, formatCPF, formatPhone, formatZipCode, maskCPF, maskCEP, maskPhone } from '../../src/utils/formatters';
 
@@ -76,6 +76,21 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
       ? userForm.bankAccount.pixKey // Se for email, não sanitiza removendo \D
       : sanitize(userForm.bankAccount?.pixKey || '');
 
+    // Verificação de E-mail Duplicado (Case-Insensitive) e Normalização
+    const cleanEmail = (userForm.email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setErrorMessage('Por favor, informe um e-mail válido.');
+      setTimeout(() => setErrorMessage(null), 5000);
+      return;
+    }
+
+    const emailDuplicate = users.find(u => u.id !== editingUser?.id && (u.email || '').trim().toLowerCase() === cleanEmail);
+    if (emailDuplicate) {
+      setErrorMessage(`Este e-mail já está cadastrado para o usuário: ${emailDuplicate.name} (${emailDuplicate.email})`);
+      setTimeout(() => setErrorMessage(null), 5000);
+      return;
+    }
+
     const duplicate = users.find(u => u.id !== editingUser?.id && sanitize(u.cpf || '') === sanitizedCpf);
 
     if (sanitizedCpf && duplicate) {
@@ -88,6 +103,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
     const { password: currentPasswordInForm, ...userFormData } = userForm;
     const userData: Partial<User> = {
       ...userFormData,
+      email: cleanEmail,
       cpf: sanitizedCpf,
       phone: sanitizedPhone,
       address: userForm.address ? {
@@ -318,10 +334,10 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                     >
                       <option value="ALL">TODAS AS FUNÇÕES</option>
                       <option value={UserRole.ADMIN}>ADMINISTRADOR</option>
-                      <option value={UserRole.DIRETORA_EXECUTIVA}>DIRETOR EXECUTIVO</option>
-                      <option value={UserRole.EMBAIXADORA}>EMBAIXADOR</option>
-                      <option value={UserRole.SUPERVISORA}>SUPERVISOR</option>
-                      <option value={UserRole.MANAGER}>GESTOR</option>
+                      <option value={UserRole.MANAGER}>1º NÍVEL</option>
+                      <option value={UserRole.SUPERVISORA}>2º NÍVEL</option>
+                      <option value={UserRole.EMBAIXADORA}>3º NÍVEL</option>
+                      <option value={UserRole.DIRETORA_EXECUTIVA}>4º NÍVEL</option>
                       <option value={UserRole.AFFILIATE}>AFILIADO</option>
                       <option value={UserRole.CUSTOMER}>CLIENTE</option>
                       <option value="DEACTIVATED">DESATIVADOS</option>
@@ -392,10 +408,10 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                   {[
                     { label: 'Total', count: filteredUsers.length, icon: <Users size={14} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
                     { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={14} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
-                    { label: 'Dir. Executivos', count: filteredUsers.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={14} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
-                    { label: 'Embaixadores', count: filteredUsers.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={14} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
-                    { label: 'Supervisores', count: filteredUsers.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={14} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
-                    { label: 'Gestores', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={14} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+                    { label: '1º Nível', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={14} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+                    { label: '2º Nível', count: filteredUsers.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={14} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
+                    { label: '3º Nível', count: filteredUsers.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={14} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
+                    { label: '4º Nível', count: filteredUsers.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={14} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
                     { label: 'Afiliados', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={14} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
                     { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={14} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
                   ].map((stat, i) => (
@@ -567,10 +583,10 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                     className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer"
                                   >
                                     <option value={UserRole.ADMIN}>Administrador</option>
-                                    <option value={UserRole.DIRETORA_EXECUTIVA}>Diretor Executivo</option>
-                                    <option value={UserRole.EMBAIXADORA}>Embaixador</option>
-                                    <option value={UserRole.SUPERVISORA}>Supervisor</option>
-                                    <option value={UserRole.MANAGER}>Gestor</option>
+                                    <option value={UserRole.MANAGER}>1º Nível</option>
+                                    <option value={UserRole.SUPERVISORA}>2º Nível</option>
+                                    <option value={UserRole.EMBAIXADORA}>3º Nível</option>
+                                    <option value={UserRole.DIRETORA_EXECUTIVA}>4º Nível</option>
                                     <option value={UserRole.AFFILIATE}>Afiliado</option>
                                     <option value={UserRole.CUSTOMER}>Cliente</option>
                                     <option value="DEACTIVATED">Desativado</option>
@@ -612,7 +628,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                             [UserRole.AFFILIATE]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.SUPERVISORA, UserRole.MANAGER, UserRole.ADMIN],
                                           }[userForm.role as UserRole] || [UserRole.ADMIN];
                                           return allowedLeaderRoles.includes(u.role) && u.id !== editingUser?.id;
-                                        }).sort((a, b) => a.name.localeCompare(b.name)).map(m => (<option key={m.id} value={m.id}>{m.name} ({m.role})</option>))}
+                                        }).sort((a, b) => a.name.localeCompare(b.name)).map(m => (<option key={m.id} value={m.id}>{m.name} ({getRoleDisplayName(m.role)})</option>))}
                                       </select>
                                       <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={13} />
                                     </div>
@@ -782,10 +798,10 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                     }`}>
                                     {u.deletedAt ? 'Desativado' :
                                       u.role === UserRole.ADMIN ? 'Administrador' :
-                                      u.role === UserRole.DIRETORA_EXECUTIVA ? 'Diretor Executivo' :
-                                        u.role === UserRole.EMBAIXADORA ? 'Embaixador' :
-                                          u.role === UserRole.SUPERVISORA ? 'Supervisor' :
-                                            u.role === UserRole.MANAGER ? 'Gestor' :
+                                      u.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
+                                        u.role === UserRole.EMBAIXADORA ? '3º Nível' :
+                                          u.role === UserRole.SUPERVISORA ? '2º Nível' :
+                                            u.role === UserRole.MANAGER ? '1º Nível' :
                                               u.role === UserRole.AFFILIATE ? 'Afiliado' :
                                                 'Cliente'}
                                   </span>

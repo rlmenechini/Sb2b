@@ -1,4 +1,3 @@
-
 export enum UserRole {
   CUSTOMER = 'CUSTOMER',
   AFFILIATE = 'AFFILIATE',
@@ -8,6 +7,21 @@ export enum UserRole {
   DIRETORA_EXECUTIVA = 'DIRETORA_EXECUTIVA',
   ADMIN = 'ADMIN'
 }
+
+export const ROLE_LABELS: Record<string, string> = {
+  [UserRole.CUSTOMER]: 'Cliente',
+  [UserRole.AFFILIATE]: 'Afiliado',
+  [UserRole.MANAGER]: '1º Nível',
+  [UserRole.SUPERVISORA]: '2º Nível',
+  [UserRole.EMBAIXADORA]: '3º Nível',
+  [UserRole.DIRETORA_EXECUTIVA]: '4º Nível',
+  [UserRole.ADMIN]: 'Administrador',
+};
+
+export const getRoleDisplayName = (role?: UserRole | string | null): string => {
+  if (!role) return 'Cliente';
+  return ROLE_LABELS[role] || role;
+};
 
 export enum OrderStatus {
   PENDING = 'PENDING',

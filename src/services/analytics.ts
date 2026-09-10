@@ -243,7 +243,7 @@ export async function getCampaignRanking(campaign: Campaign): Promise<{ affiliat
   // 1. Fetch Approved Orders with Affiliate in the period
   const { data: orders, error: ordersErr } = await supabase
     .from('orders')
-    .select('affiliate_id, coupon_code, order_items (product_id, price, quantity)')
+    .select('affiliate_id, coupon_code, order_items (product_id, price, quantity, selected_size, selected_variation)')
     .eq('status', 'APPROVED')
     .not('affiliate_id', 'is', null)
     .gte('created_at', start.toISOString())
@@ -259,6 +259,10 @@ export async function getCampaignRanking(campaign: Campaign): Promise<{ affiliat
 
   const revenueByAffiliate: Record<string, number> = {};
 
+  const targetList = (campaign.targetIds && campaign.targetIds.length > 0)
+    ? campaign.targetIds
+    : (campaign.productIds || []);
+
   (orders || []).forEach(o => {
     const items = (o.order_items || []) as any[];
     const usedCoupon = couponCodeStr && o.coupon_code && o.coupon_code.toLowerCase() === couponCodeStr.toLowerCase();
@@ -266,8 +270,25 @@ export async function getCampaignRanking(campaign: Campaign): Promise<{ affiliat
     let orderValidRevenue = 0;
 
     items.forEach(item => {
-      // Regra: Se usou o cupom da campanha OU se o produto pertence à campanha
-      if (usedCoupon || campaign.productIds?.includes(item.product_id)) {
+      // Regra: Se usou o cupom da campanha OU se o produto/variação pertence à campanha
+      let itemMatches = false;
+      if (usedCoupon) {
+        itemMatches = true;
+      } else if (campaign.targetType === 'ALL') {
+        itemMatches = true;
+      } else if (targetList.includes(item.product_id)) {
+        itemMatches = true;
+      } else {
+        const size = item.selected_size;
+        const variation = item.selected_variation;
+        if (size && targetList.includes(`${item.product_id}:::${size}`)) {
+          itemMatches = true;
+        } else if (variation && targetList.includes(`${item.product_id}:::${variation}`)) {
+          itemMatches = true;
+        }
+      }
+
+      if (itemMatches) {
         orderValidRevenue += (item.price * item.quantity);
       }
     });

@@ -20,10 +20,10 @@ const MONITORED_ROLES: UserRole[] = [
 const ROLE_LABELS: Record<string, string> = {
   CUSTOMER: 'Cliente (sem acesso de afiliado)',
   AFFILIATE: 'Afiliado',
-  MANAGER: 'Gestor',
-  SUPERVISORA: 'Supervisor',
-  EMBAIXADORA: 'Embaixador',
-  DIRETORA_EXECUTIVA: 'Diretor Executivo',
+  MANAGER: '1º Nível',
+  SUPERVISORA: '2º Nível',
+  EMBAIXADORA: '3º Nível',
+  DIRETORA_EXECUTIVA: '4º Nível',
   ADMIN: 'Administrador',
 };
 
@@ -32,18 +32,18 @@ const TRANSFER_ROLES: { value: UserRole | 'DEACTIVATED'; label: string; descript
   { value: 'DEACTIVATED', label: 'Desativado', description: 'Conta restrita a saques e comissões bloqueadas' },
   { value: UserRole.CUSTOMER, label: 'Cliente', description: 'Perde acesso de afiliado à plataforma' },
   { value: UserRole.AFFILIATE, label: 'Afiliado' },
-  { value: UserRole.MANAGER, label: 'Gestor' },
-  { value: UserRole.SUPERVISORA, label: 'Supervisor' },
-  { value: UserRole.EMBAIXADORA, label: 'Embaixador' },
-  { value: UserRole.DIRETORA_EXECUTIVA, label: 'Diretor Executivo' },
+  { value: UserRole.MANAGER, label: '1º Nível' },
+  { value: UserRole.SUPERVISORA, label: '2º Nível' },
+  { value: UserRole.EMBAIXADORA, label: '3º Nível' },
+  { value: UserRole.DIRETORA_EXECUTIVA, label: '4º Nível' },
 ];
 
 const THRESHOLD_KEYS: { key: string; role: string; label: string }[] = [
   { key: 'PERFORMANCE_THRESHOLD_AFFILIATE', role: 'AFFILIATE', label: 'Afiliados' },
-  { key: 'PERFORMANCE_THRESHOLD_MANAGER', role: 'MANAGER', label: 'Gestores' },
-  { key: 'PERFORMANCE_THRESHOLD_SUPERVISORA', role: 'SUPERVISORA', label: 'Supervisores' },
-  { key: 'PERFORMANCE_THRESHOLD_EMBAIXADORA', role: 'EMBAIXADORA', label: 'Embaixadores' },
-  { key: 'PERFORMANCE_THRESHOLD_DIRETORA_EXECUTIVA', role: 'DIRETORA_EXECUTIVA', label: 'Diretores Executivos' },
+  { key: 'PERFORMANCE_THRESHOLD_MANAGER', role: 'MANAGER', label: '1º Nível' },
+  { key: 'PERFORMANCE_THRESHOLD_SUPERVISORA', role: 'SUPERVISORA', label: '2º Nível' },
+  { key: 'PERFORMANCE_THRESHOLD_EMBAIXADORA', role: 'EMBAIXADORA', label: '3º Nível' },
+  { key: 'PERFORMANCE_THRESHOLD_DIRETORA_EXECUTIVA', role: 'DIRETORA_EXECUTIVA', label: '4º Nível' },
 ];
 
 interface PerformanceRecord {

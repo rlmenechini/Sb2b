@@ -56,6 +56,8 @@ DECLARE
     v_current_manager_id text;
     
     v_team_rate numeric;
+    v_direct_rate numeric;
+    v_seller_role text;
     
     v_is_first_node boolean := true;
     v_safety_counter integer := 0;
@@ -78,6 +80,8 @@ BEGIN
 
     IF v_order.affiliate_id IS NULL THEN RETURN false; END IF;
     IF v_order.status NOT IN ('APPROVED','LABEL_GENERATED','PRINT_LABEL','SHIPPED','DELIVERED') THEN RETURN false; END IF;
+
+    SELECT role INTO v_seller_role FROM public.users WHERE id = v_order.affiliate_id;
 
     SELECT rules INTO v_rules FROM public.app_settings WHERE id = 'default';
     v_affiliate_pct := COALESCE((v_rules->>'AFFILIATE_FIXED_PERCENTAGE')::numeric, 0.15);
@@ -103,19 +107,36 @@ BEGIN
         v_paid_users := array_append(v_paid_users, v_current_user_id);
 
         IF v_is_first_node THEN
+            -- Se o vendedor direto tiver cargo de liderança (1º ao 4º Nível),
+            -- aplica a taxa do seu cargo na comissão DIRETA.
+            -- As cotas de equipe (INDIRECT) da linha ascendente permanecem disponíveis,
+            -- garantindo que o primeiro líder acima receba a 'Comissão Base 1º Nível (%)'.
+            IF v_seller_role = 'MANAGER' THEN
+                v_direct_rate := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.05);
+            ELSIF v_seller_role = 'SUPERVISORA' THEN
+                v_direct_rate := COALESCE((v_rules->>'SUPERVISOR_PERCENTAGE')::numeric, 0.025);
+            ELSIF v_seller_role = 'EMBAIXADORA' THEN
+                v_direct_rate := COALESCE((v_rules->>'AMBASSADOR_PERCENTAGE')::numeric, 0.02);
+            ELSIF v_seller_role = 'DIRETORA_EXECUTIVA' THEN
+                v_direct_rate := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.01);
+            ELSE
+                -- Afiliada padrão
+                v_direct_rate := v_affiliate_pct;
+            END IF;
+
             INSERT INTO public.commissions (id, order_id, user_id, amount, type, status, release_date)
             VALUES (
                 'comm_' || replace(gen_random_uuid()::text, '-', ''),
                 v_order.id,
                 v_current_user_id,
-                round((v_net_sales * v_affiliate_pct)::numeric, 2),
+                round((v_net_sales * v_direct_rate)::numeric, 2),
                 'DIRECT', 'PENDING',
                 v_order.created_at::timestamptz + (v_release_days || ' days')::interval
             );
         ELSE
             v_team_rate := 0;
             
-            -- O PRIMEIRO líder acima do afiliado (Gestor Direto) sempre ganha a cota de 5%, independente de ser Supervisora, etc.
+            -- O PRIMEIRO líder acima do afiliado ganha a taxa configurada no campo 'Comissão Base 1º Nível'
             IF NOT v_manager_paid THEN
                 v_team_rate := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.05);
                 v_manager_paid := true;
@@ -127,7 +148,7 @@ BEGIN
                 v_team_rate := COALESCE((v_rules->>'AMBASSADOR_PERCENTAGE')::numeric, 0.02);
                 v_ambassador_paid := true;
             ELSIF NOT v_director_paid AND v_current_role = 'DIRETORA_EXECUTIVA' THEN
-                v_team_rate := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.015);
+                v_team_rate := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.01);
                 v_director_paid := true;
             END IF;
 

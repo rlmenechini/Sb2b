@@ -118,11 +118,12 @@ export async function getUsers(): Promise<User[]> {
 }
 
 export async function getUserByEmail(email: string): Promise<User | null> {
+    const cleanEmail = (email || '').trim().toLowerCase();
     const { data, error } = await supabase
         .from('users')
         .select('*')
-        .eq('email', email)
-        .single();
+        .ilike('email', cleanEmail)
+        .maybeSingle();
 
     if (error) {
         if (error.code === 'PGRST116') return null; // Not found

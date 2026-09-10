@@ -118,68 +118,112 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Card Ciclo 15 */}
-        {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '30') && (
-          <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
-            <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center text-[#002b5c] group-hover:scale-110 transition-transform">
-              <Calendar size={20} />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Ciclo Dia 30</p>
-              <p className="text-2xl font-black text-slate-900 italic">
-                R$ {formatCurrency(withdrawalRequests.filter(r => {
-                  if (r.status !== 'PENDING') return false;
-                  const d = new Date(r.createdAt);
-                  const day = d.getDate();
-                  const start = rules?.CYCLE_1_START || 1;
-                  const end = rules?.CYCLE_1_END || 15;
-                  if (start > end) return (day >= start || day <= end);
-                  return (day >= start && day <= end);
-                }).reduce((acc, r) => acc + r.amount, 0))}
-              </p>
-            </div>
-          </div>
-        )}
+      {/* Cards de Métricas e Totais */}
+      {(() => {
+        const currentStatus = withdrawalStatusFilter === 'ALL' ? 'PENDING' : withdrawalStatusFilter;
+        const isPaidFilter = withdrawalStatusFilter === 'APPROVED';
 
-        {/* Card Ciclo 30 */}
-        {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '15') && (
-          <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
-            <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
-              <Calendar size={20} />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Ciclo Dia 15</p>
-              <p className="text-2xl font-black text-slate-900 italic">
-                R$ {formatCurrency(withdrawalRequests.filter(r => {
-                  if (r.status !== 'PENDING') return false;
-                  const d = new Date(r.createdAt);
-                  const day = d.getDate();
-                  const start = rules?.CYCLE_2_START || 16;
-                  const end = rules?.CYCLE_2_END || 31;
-                  if (start > end) return (day >= start || day <= end);
-                  return (day >= start && day <= end);
-                }).reduce((acc, r) => acc + r.amount, 0))}
-              </p>
-            </div>
-          </div>
-        )}
+        const matchesRequester = (req: WithdrawalRequest) => {
+          if (!withdrawalRequesterFilter) return true;
+          const user = users.find(u => u.id === req.userId);
+          const term = withdrawalRequesterFilter.toLowerCase();
+          return (user?.name || '').toLowerCase().includes(term) || (user?.email || '').toLowerCase().includes(term);
+        };
 
-        {/* Card Total Geral Pendente */}
-        {withdrawalCycleFilter === 'ALL' && (
-          <div className="bg-[#002b5c] p-4 rounded-xl shadow-xl shadow-blue-900/10 flex items-center gap-4 group">
-            <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center text-white shrink-0">
-              <DollarSign size={20} />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Total Geral Pendente</p>
-              <p className="text-2xl font-black text-white italic">
-                R$ {formatCurrency(withdrawalRequests.filter(r => r.status === 'PENDING').reduce((acc, r) => acc + r.amount, 0))}
-              </p>
-            </div>
+        const seenKeys = new Set<string>();
+        const baseFilteredRequests = withdrawalRequests.filter(r => {
+          if (!matchesRequester(r)) return false;
+          const key = (r.pixKey && r.pixKey.startsWith('PAGAMENTO_PEDIDO_')) ? r.pixKey : r.id;
+          if (seenKeys.has(key)) return false;
+          seenKeys.add(key);
+          return true;
+        });
+
+        const cycle1Total = baseFilteredRequests.filter(r => {
+          if (r.status !== currentStatus) return false;
+          const d = new Date(r.createdAt);
+          const day = d.getDate();
+          const start = rules?.CYCLE_1_START || 1;
+          const end = rules?.CYCLE_1_END || 15;
+          if (start > end) return (day >= start || day <= end);
+          return (day >= start && day <= end);
+        }).reduce((acc, r) => acc + r.amount, 0);
+
+        const cycle2Total = baseFilteredRequests.filter(r => {
+          if (r.status !== currentStatus) return false;
+          const d = new Date(r.createdAt);
+          const day = d.getDate();
+          const start = rules?.CYCLE_2_START || 16;
+          const end = rules?.CYCLE_2_END || 31;
+          if (start > end) return (day >= start || day <= end);
+          return (day >= start && day <= end);
+        }).reduce((acc, r) => acc + r.amount, 0);
+
+        const generalTotal = baseFilteredRequests
+          .filter(r => r.status === currentStatus)
+          .reduce((acc, r) => acc + r.amount, 0);
+
+        const generalTotalLabel = isPaidFilter
+          ? 'Total Geral Pago'
+          : withdrawalStatusFilter === 'REJECTED'
+            ? 'Total Geral Rejeitado'
+            : 'Total Geral Pendente';
+
+        return (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Card Ciclo 30 */}
+            {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '30') && (
+              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
+                <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center text-[#002b5c] group-hover:scale-110 transition-transform">
+                  <Calendar size={20} />
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    Total Ciclo Dia 30 {isPaidFilter ? '(Pago)' : ''}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 italic">
+                    R$ {formatCurrency(cycle1Total)}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Card Ciclo 15 */}
+            {(withdrawalCycleFilter === 'ALL' || withdrawalCycleFilter === '15') && (
+              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
+                <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform">
+                  <Calendar size={20} />
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    Total Ciclo Dia 15 {isPaidFilter ? '(Pago)' : ''}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 italic">
+                    R$ {formatCurrency(cycle2Total)}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Card Total Geral */}
+            {withdrawalCycleFilter === 'ALL' && (
+              <div className={`${isPaidFilter ? 'bg-emerald-700 shadow-emerald-900/10' : 'bg-[#002b5c] shadow-blue-900/10'} p-4 rounded-xl shadow-xl flex items-center gap-4 group transition-colors`}>
+                <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center text-white shrink-0">
+                  <DollarSign size={20} />
+                </div>
+                <div>
+                  <p className={`text-[10px] font-black uppercase tracking-widest ${isPaidFilter ? 'text-emerald-200' : 'text-blue-200'}`}>
+                    {generalTotalLabel}
+                  </p>
+                  <p className="text-2xl font-black text-white italic">
+                    R$ {formatCurrency(generalTotal)}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-sm">
         <table className="w-full text-left">
@@ -191,6 +235,7 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
               <th className="px-4 py-2.5">Dados Bancários / PIX</th>
               <th className="px-4 py-2.5">Nota Fiscal</th>
               <th className="px-4 py-2.5">Data da Solicitação</th>
+              <th className="px-4 py-2.5">Data do Pagamento</th>
               <th className="px-4 py-2.5">Motivo</th>
               <th className="px-4 py-2.5 text-right">Ação</th>
             </tr>
@@ -233,17 +278,26 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
                 return true;
               });
 
-              if (filtered.length === 0) {
+              // Deduplica por pixKey para débitos de pedido e por id para saques
+              const seenKeys = new Set<string>();
+              const deduplicated = filtered.filter(req => {
+                const key = (req.pixKey && req.pixKey.startsWith('PAGAMENTO_PEDIDO_')) ? req.pixKey : req.id;
+                if (seenKeys.has(key)) return false;
+                seenKeys.add(key);
+                return true;
+              });
+
+              if (deduplicated.length === 0) {
                 return (
                   <tr>
-                    <td colSpan={8} className="px-8 py-10 text-center text-slate-400 italic">
+                    <td colSpan={9} className="px-8 py-10 text-center text-slate-400 italic">
                       Nenhuma solicitação de saque encontrada para os filtros aplicados.
                     </td>
                   </tr>
                 );
               }
 
-              return filtered.map(req => {
+              return deduplicated.map(req => {
                 const user = users.find(u => u.id === req.userId);
                 return (
                   <tr key={req.id} className="hover:bg-slate-50 transition-colors">
@@ -283,7 +337,28 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
                       )}
                     </td>
                     <td className="px-4 py-2.5">
-                      <p className="text-[10px] font-bold text-slate-500 uppercase">{new Date(req.createdAt).toLocaleDateString()}</p>
+                      <p className="text-[10px] font-bold text-slate-500 uppercase">
+                        {new Date(req.createdAt).toLocaleDateString('pt-BR')}
+                      </p>
+                      <p className="text-[9px] text-slate-400 font-medium">
+                        {new Date(req.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {req.processedAt ? (
+                        <div>
+                          <p className="text-[10px] font-bold text-emerald-600 uppercase">
+                            {new Date(req.processedAt).toLocaleDateString('pt-BR')}
+                          </p>
+                          <p className="text-[9px] text-slate-400 font-medium">
+                            {new Date(req.processedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-slate-300 font-bold uppercase">
+                          {req.status === 'PENDING' ? 'Pendente' : '---'}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-2.5">
                       {req.status === 'REJECTED' && req.rejectReason ? (

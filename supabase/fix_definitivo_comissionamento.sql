@@ -73,11 +73,13 @@ DECLARE
     v_affiliate_pct     numeric;
     v_net_sales         numeric;
 
+    v_seller_role       text;
     v_current_user_id   text;
     v_current_role      text;
     v_current_manager_id text;
 
     v_team_rate         numeric;
+    v_direct_rate       numeric;
 
     v_is_first_node     boolean := true;
     v_safety_counter    integer := 0;
@@ -97,18 +99,17 @@ BEGIN
     SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
     IF NOT FOUND THEN RETURN false; END IF;
 
-    -- Guard 1: já existe comissão DIRETA → já foi calculado, sair
-    SELECT EXISTS (
-        SELECT 1 FROM public.commissions
-        WHERE order_id = p_order_id AND type = 'DIRECT'
-    ) INTO v_exists;
-    IF v_exists THEN RETURN false; END IF;
+    -- Guard 1: não duplicar comissão se já estiver tudo calculado
+    -- (comissões individuais são protegidas por ON CONFLICT DO NOTHING)
 
     -- Validações básicas
     IF v_order.affiliate_id IS NULL THEN RETURN false; END IF;
     IF v_order.status NOT IN (
         'APPROVED','LABEL_GENERATED','PRINT_LABEL','SHIPPED','DELIVERED'
     ) THEN RETURN false; END IF;
+
+    -- Obter cargo do vendedor original
+    SELECT role INTO v_seller_role FROM public.users WHERE id = v_order.affiliate_id;
 
     -- Carregar regras de comissionamento
     SELECT rules INTO v_rules FROM public.app_settings WHERE id = 'default';
@@ -137,14 +138,30 @@ BEGIN
         v_paid_users := array_append(v_paid_users, v_current_user_id);
 
         IF v_is_first_node THEN
-            -- Afiliada que realizou a venda → DIRETA (15% configurável)
+            -- Se o vendedor direto tiver cargo de liderança (1º ao 4º Nível),
+            -- aplica a taxa do seu cargo na comissão DIRETA.
+            -- As cotas de equipe (INDIRECT) da linha ascendente permanecem disponíveis,
+            -- garantindo que o primeiro líder acima receba a 'Comissão Base 1º Nível (%)'.
+            IF v_seller_role = 'MANAGER' THEN
+                v_direct_rate := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.05);
+            ELSIF v_seller_role = 'SUPERVISORA' THEN
+                v_direct_rate := COALESCE((v_rules->>'SUPERVISOR_PERCENTAGE')::numeric, 0.025);
+            ELSIF v_seller_role = 'EMBAIXADORA' THEN
+                v_direct_rate := COALESCE((v_rules->>'AMBASSADOR_PERCENTAGE')::numeric, 0.02);
+            ELSIF v_seller_role = 'DIRETORA_EXECUTIVA' THEN
+                v_direct_rate := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.01);
+            ELSE
+                -- Afiliada padrão: utiliza a taxa definida no campo 'Comissão Afiliado (%)'
+                v_direct_rate := v_affiliate_pct;
+            END IF;
+
             INSERT INTO public.commissions
                 (id, order_id, user_id, amount, type, status, release_date)
             VALUES (
                 'comm_' || replace(gen_random_uuid()::text, '-', ''),
                 v_order.id,
                 v_current_user_id,
-                round((v_net_sales * v_affiliate_pct)::numeric, 2),
+                round((v_net_sales * v_direct_rate)::numeric, 2),
                 'DIRECT', 'PENDING',
                 v_order.created_at::timestamptz + (v_release_days || ' days')::interval
             )
@@ -153,14 +170,14 @@ BEGIN
         ELSE
             v_team_rate := 0;
 
-            -- SLOT 1: primeiro líder acima da afiliada → sempre recebe a taxa de Gestor (5%)
-            --         independente do cargo real da pessoa
+            -- REGRA DE NÃO CUMULATIVIDADE:
+            -- Os percentuais respeitam estritamente as configurações definidas nos campos de regras.
+            -- 1. O PRIMEIRO líder na linha ascendente recebe a taxa do campo 'Comissão Base 1º Nível (%)'
+            -- 2. Os líderes superiores seguintes recebem única e exclusivamente o percentual configurado para o seu respectivo cargo,
+            --    sem acumular cargos abaixo e sem acumular vagas na mesma venda.
             IF NOT v_manager_paid THEN
                 v_team_rate    := COALESCE((v_rules->>'MANAGER_BASE_PERCENTAGE')::numeric, 0.05);
                 v_manager_paid := true;
-
-            -- Demais níveis: por CARGO EXATO (não por posição/slot)
-            -- Garante que Diretora Executiva nunca cai na taxa da Embaixadora
 
             ELSIF NOT v_supervisor_paid AND v_current_role = 'SUPERVISORA' THEN
                 v_team_rate       := COALESCE((v_rules->>'SUPERVISOR_PERCENTAGE')::numeric, 0.025);
@@ -171,7 +188,6 @@ BEGIN
                 v_ambassador_paid := true;
 
             ELSIF NOT v_director_paid AND v_current_role = 'DIRETORA_EXECUTIVA' THEN
-                -- Usa o valor configurado no painel (EXECUTIVE_DIRECTOR_PERCENTAGE)
                 v_team_rate     := COALESCE((v_rules->>'EXECUTIVE_DIRECTOR_PERCENTAGE')::numeric, 0.01);
                 v_director_paid := true;
             END IF;
@@ -217,6 +233,28 @@ BEGIN
 
     IF NEW.status IN ('CANCELLED', 'REFUNDED') THEN
         UPDATE public.commissions SET status = 'BLOCKED' WHERE order_id = NEW.id AND status = 'PENDING';
+
+        -- Estornar débito do saldo de comissões (Carteira Digital) se o pedido usou saldo
+        UPDATE public.withdrawal_requests
+        SET status = 'REJECTED',
+            reject_reason = 'Pedido Cancelado / Saldo Estornado para a Carteira',
+            processed_at = NOW()
+        WHERE (pix_key = 'PAGAMENTO_PEDIDO_' || NEW.id 
+               OR pix_key LIKE '%' || NEW.id || '%' 
+               OR id = 'wth_auto_' || NEW.id)
+          AND status = 'APPROVED';
+    END IF;
+
+    -- Reabertura de pedido cancelado/estornado
+    IF NEW.status = 'APPROVED' AND OLD.status IN ('CANCELLED', 'REFUNDED') THEN
+        UPDATE public.withdrawal_requests
+        SET status = 'APPROVED',
+            reject_reason = NULL,
+            processed_at = NOW()
+        WHERE (pix_key = 'PAGAMENTO_PEDIDO_' || NEW.id 
+               OR pix_key LIKE '%' || NEW.id || '%' 
+               OR id = 'wth_auto_' || NEW.id)
+          AND status = 'REJECTED';
     END IF;
 
     RETURN NEW;
@@ -230,3 +268,23 @@ CREATE TRIGGER trg_orders_calculate_commissions
 AFTER INSERT OR UPDATE ON public.orders
 FOR EACH ROW
 EXECUTE FUNCTION public.trg_fn_calculate_order_commissions();
+
+-- =========================================================================
+-- PASSO 4: BACKFILL AUTOMÁTICO (reprocessa pedidos aprovados que faltaram comissões)
+-- =========================================================================
+DO $$
+DECLARE
+    r record;
+    v_count integer := 0;
+BEGIN
+    FOR r IN (
+        SELECT id FROM public.orders 
+        WHERE status IN ('APPROVED','LABEL_GENERATED','PRINT_LABEL','SHIPPED','DELIVERED')
+          AND affiliate_id IS NOT NULL
+    ) LOOP
+        PERFORM public.calculate_order_commissions_for_order(r.id);
+        v_count := v_count + 1;
+    END LOOP;
+    RAISE NOTICE 'Backfill concluído para % pedidos.', v_count;
+END;
+$$;

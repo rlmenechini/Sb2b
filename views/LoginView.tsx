@@ -143,11 +143,12 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('[Auth] Iniciando processo de login Supabase para:', email);
+    const cleanEmail = email.trim().toLowerCase();
+    console.log('[Auth] Iniciando processo de login Supabase para:', cleanEmail);
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: cleanEmail,
         password
       });
 
@@ -159,7 +160,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
       if (data.user) {
         console.log('[Auth] Login Supabase bem-sucedido. Buscando perfil público...');
         // Buscar perfil público
-        const userProfile = await onLookupUser(email);
+        const userProfile = await onLookupUser(cleanEmail);
 
         if (userProfile) {
           console.log('[Auth] Perfil encontrado:', userProfile.role);
@@ -345,42 +346,72 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
       return;
     }
 
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanCpf = cpf.replace(/\D/g, '');
+    const maskedCpf = maskCPF(cleanCpf);
+
+    // Sanitizar formato da data de nascimento para YYYY-MM-DD aceito pelo Postgres
+    let formattedBirthDate: string | null = null;
+    if (birthDate) {
+      const cleanDate = birthDate.trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+        formattedBirthDate = cleanDate;
+      } else if (/^\d{2}[\/\-]\d{2}[\/\-]\d{4}$/.test(cleanDate)) {
+        const parts = cleanDate.split(/[\/\-]/);
+        if (parts.length === 3) {
+          formattedBirthDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
+        }
+      }
+    }
+
     setIsLoading(true);
     try {
       console.log('[Auth] Verificando se e-mail ou CPF já existem...');
-      // Verificar se e-mail ou CPF já existem na tabela pública
-      const cleanCpf = cpf.replace(/\D/g, '');
-      const { data: existingUser, error: checkError } = await supabase
+      // Verificar se e-mail ou CPF já existem na tabela pública (considerando CPF limpo ou formatado)
+      const { data: existingUsers, error: checkError } = await supabase
         .from('users')
         .select('email, cpf')
-        .or(`email.eq.${email},cpf.eq.${cleanCpf}`)
-        .maybeSingle();
+        .or(`email.ilike.${cleanEmail},cpf.eq.${cleanCpf},cpf.eq.${maskedCpf}`);
 
       if (checkError) {
-        console.error('[Auth] Erro ao verificar duplicidade:', checkError);
+        console.warn('[Auth] Aviso ao verificar duplicidade:', checkError);
       }
 
-      if (existingUser) {
-        if (existingUser.email === email) {
-          setErrors({ email: 'Este e-mail já está cadastrado.' });
-        } else if (existingUser.cpf === cleanCpf) {
-          setErrors({ cpf: 'Este CPF já está cadastrado.' });
+      if (existingUsers && existingUsers.length > 0) {
+        const emailMatch = existingUsers.find(u => (u.email || '').trim().toLowerCase() === cleanEmail);
+        const cpfMatch = existingUsers.find(u => {
+          const uCpfClean = (u.cpf || '').replace(/\D/g, '');
+          return uCpfClean === cleanCpf || u.cpf === maskedCpf;
+        });
+
+        if (emailMatch) {
+          setErrors({ email: 'Este e-mail já está cadastrado.', submit: 'Este e-mail já possui cadastro no sistema. Por favor, faça login ou recupere sua senha.' });
+          setIsLoading(false);
+          return;
         }
-        setIsLoading(false);
-        return;
+        if (cpfMatch) {
+          setErrors({ cpf: 'Este CPF já está cadastrado.', submit: 'Este CPF já está cadastrado no sistema. Por favor, verifique ou recupere seu acesso.' });
+          setIsLoading(false);
+          return;
+        }
       }
 
-      console.log('[Auth] Iniciando registro Supabase...');
+      console.log('[Auth] Iniciando registro Supabase com:', {
+        email: cleanEmail,
+        cpf: cleanCpf,
+        birth_date: formattedBirthDate,
+        name
+      });
       // 1. Criar Auth User
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: cleanEmail,
         password,
         options: {
           data: {
             name,
-            cpf: cpf.replace(/\D/g, ''),
+            cpf: cleanCpf,
             gender,
-            birth_date: birthDate,
+            birth_date: formattedBirthDate || undefined,
             phone: phone.replace(/\D/g, ''),
             address: {
               ...address,
@@ -398,16 +429,27 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
 
       if (data.user) {
         console.log('[Auth] Registro Supabase OK. ID:', data.user.id);
+
+        // Se o Supabase retornou identities vazio, o email já existe na tabela de Auth
+        if (data.user.identities && data.user.identities.length === 0) {
+          setErrors({
+            email: 'Este e-mail já possui cadastro.',
+            submit: 'Este e-mail já possui cadastro no sistema. Por favor, acesse com sua senha ou utilize "Esqueci minha senha".'
+          });
+          setIsLoading(false);
+          return;
+        }
+
         const newUser: User = {
           id: 'u_' + Date.now(),
           auth_id: data.user.id,
           name,
-          email,
+          email: cleanEmail,
           role: UserRole.CUSTOMER,
           joinedAt: new Date().toISOString(),
-          cpf: cpf.replace(/\D/g, ''),
+          cpf: cleanCpf,
           gender,
-          birthDate,
+          birthDate: formattedBirthDate || birthDate,
           phone: phone.replace(/\D/g, ''),
           address: {
             ...address,
@@ -435,7 +477,15 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
       }
     } catch (error: any) {
       console.error('[Auth] Falha crítica no cadastro:', error);
-      setErrors({ submit: 'Erro ao cadastrar: ' + (error.message || 'Erro desconhecido') });
+      let userFriendlyMessage = error.message || 'Erro desconhecido ao cadastrar.';
+      if (error.message?.includes('Database error saving new user')) {
+        userFriendlyMessage = 'Não foi possível salvar o cadastro. Verifique se os dados estão corretos (CPF, e-mail e data de nascimento). Se você já utilizou este e-mail ou CPF antes, faça login ou recupere o acesso.';
+      } else if (error.message?.includes('User already registered') || error.message?.includes('already registered')) {
+        userFriendlyMessage = 'Este e-mail já está cadastrado. Por favor, faça login ou recupere sua senha.';
+      } else if (error.message?.includes('Password should be')) {
+        userFriendlyMessage = 'A senha não atende aos requisitos mínimos de segurança do sistema.';
+      }
+      setErrors({ submit: userFriendlyMessage });
     } finally {
       console.log('[Auth] Finalizando estado de carregamento.');
       setIsLoading(false);
@@ -606,6 +656,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
         </div>
 
         <form onSubmit={isRegistering ? handleRegister : handleLogin} className="space-y-6">
+          {errors.submit && <Alert type="error" message={errors.submit} />}
           {errors.login && <Alert type="error" message={errors.login} />}
           {successMessage && <Alert type="success" message={successMessage} />}
 

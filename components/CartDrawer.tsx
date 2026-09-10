@@ -141,7 +141,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       eligibleItems = cart.filter(item => {
         if (targetType === 'CATEGORY') return targetIds.includes(item.categoryId);
         if (targetType === 'SUBCATEGORY') return targetIds.includes(item.subCategoryId);
-        return targetIds.includes(item.id || item.productId);
+        const pId = item.id || (item as any).productId;
+        if (targetIds.includes(pId)) return true;
+        if (item.selectedSize && targetIds.includes(`${pId}:::${item.selectedSize}`)) return true;
+        if (item.selectedVariation && targetIds.includes(`${pId}:::${item.selectedVariation}`)) return true;
+        return false;
       });
     }
 
@@ -153,11 +157,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       if (item.discountPrice && item.discountPrice < item.price) {
         currentPrice = item.discountPrice;
       }
-      const pId = item.id || item.productId;
-      if (!quantitiesByProduct[pId]) {
-        quantitiesByProduct[pId] = { qty: 0, price: currentPrice, name: item.name };
+      const pId = item.id || (item as any).productId;
+      const itemKey = `${pId}${item.selectedSize ? `:::${item.selectedSize}` : (item.selectedVariation ? `:::${item.selectedVariation}` : '')}`;
+      const itemDisplayName = item.name + (item.selectedSize ? ` (${item.selectedSize})` : (item.selectedVariation ? ` (${item.selectedVariation})` : ''));
+      if (!quantitiesByProduct[itemKey]) {
+        quantitiesByProduct[itemKey] = { qty: 0, price: currentPrice, name: itemDisplayName };
       }
-      quantitiesByProduct[pId].qty += item.quantity;
+      quantitiesByProduct[itemKey].qty += item.quantity;
     });
 
     const buyQty = campaign.buy_quantity || 1;
@@ -307,7 +313,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               }
 
               if (item.selectedSize && item.sizePrices && item.sizes) {
-                const idx = item.sizes.indexOf(item.selectedSize);
+                const idx = item.sizes.findIndex(s => s.toLowerCase().trim() === (item.selectedSize || '').toLowerCase().trim());
                 if (idx !== -1 && item.sizePrices[idx]) {
                   currentPrice = item.sizePrices[idx];
                 }

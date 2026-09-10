@@ -195,19 +195,52 @@ serve(async (req) => {
                     console.log(`[LOG] Direct validation succeeded for order ${orderId} (R$ ${mpAmount}).`);
                 }
 
-                // Fetch current order status to prevent status regression
-                const { data: currentOrder, error: fetchOrderError } = await supabaseClient
-                    .from('orders')
-                    .select('status')
-                    .eq('id', orderId)
-                    .maybeSingle();
+                // ── RACE CONDITION GUARD: Retry-with-backoff ─────────────────────────
+                // In production the MP webhook fires almost instantly after payment approval,
+                // often BEFORE the frontend finishes the orders.upsert() call.
+                // We poll the DB for up to 10 seconds before giving up, so the webhook
+                // is processed correctly even under high network latency.
+                let currentOrder: any = null;
+                const MAX_RETRIES = 5;
+                const RETRY_DELAY_MS = 2000; // 2s between retries = up to 10s total
 
-                if (fetchOrderError) {
-                    console.error(`[ERROR] Failed to fetch current order status for ${orderId}:`, fetchOrderError);
-                    throw new Error(`Failed to fetch current order status: ${fetchOrderError.message}`);
+                for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+                    const { data: fetchedOrder, error: fetchOrderError } = await supabaseClient
+                        .from('orders')
+                        .select('status, commission_calculated')
+                        .eq('id', orderId)
+                        .maybeSingle();
+
+                    if (fetchOrderError) {
+                        console.error(`[ERROR] Attempt ${attempt}: Failed to fetch order ${orderId}:`, fetchOrderError);
+                        throw new Error(`Failed to fetch current order status: ${fetchOrderError.message}`);
+                    }
+
+                    if (fetchedOrder) {
+                        currentOrder = fetchedOrder;
+                        console.log(`[LOG] Attempt ${attempt}: Order ${orderId} found with status ${fetchedOrder.status}`);
+                        break;
+                    }
+
+                    if (attempt < MAX_RETRIES) {
+                        console.warn(`[WARN] Attempt ${attempt}/${MAX_RETRIES}: Order ${orderId} not yet in DB. Retrying in ${RETRY_DELAY_MS}ms...`);
+                        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+                    }
                 }
 
-                const currentStatus = currentOrder?.status || 'PENDING';
+                if (!currentOrder) {
+                    // After all retries the order still doesn't exist — return 200 so MP
+                    // stops retrying this webhook event (the frontend will handle it when the
+                    // order is eventually persisted, or the order simply failed to save).
+                    console.error(`[ERROR] Order ${orderId} not found in DB after ${MAX_RETRIES} attempts. Acknowledging webhook without processing.`);
+                    return new Response(JSON.stringify({ received: true, info: 'Order not found after retries' }), {
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                        status: 200,
+                    });
+                }
+                // ── END RACE CONDITION GUARD ─────────────────────────────────────────
+
+                const currentStatus = currentOrder.status;
                 let nextStatus = currentStatus;
 
                 if (status === 'approved') {
@@ -238,8 +271,12 @@ serve(async (req) => {
                 }
 
                 if (!updateData || updateData.length === 0) {
-                    console.error(`[ERROR] No order found in database with ID: ${orderId}. Update skipped.`);
-                    throw new Error(`Order not found for ID: ${orderId}`);
+                    console.warn(`[WARN] Update matched 0 rows for order ${orderId} — may have been processed by another webhook instance.`);
+                    // Return 200 so MP does not retry; the order was already handled.
+                    return new Response(JSON.stringify({ received: true, info: 'No rows updated — possibly duplicate webhook' }), {
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                        status: 200,
+                    });
                 }
 
                 console.log(`[LOG] Order ${orderId} successfully updated to status ${nextStatus} (MP payment: ${status}) in database.`);

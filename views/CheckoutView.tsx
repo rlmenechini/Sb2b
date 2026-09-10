@@ -343,7 +343,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         const catalogProduct = products.find(p => p.id === item.id);
         if (catalogProduct) {
           if (item.selectedSize && catalogProduct.sizes && catalogProduct.sizePrices) {
-            const sizeIndex = catalogProduct.sizes.indexOf(item.selectedSize);
+            const sizeIndex = catalogProduct.sizes.findIndex(
+              s => s.toLowerCase().trim() === (item.selectedSize || '').toLowerCase().trim()
+            );
             if (sizeIndex !== -1 && catalogProduct.sizePrices[sizeIndex] !== undefined) {
               itemPrice = catalogProduct.sizePrices[sizeIndex];
             }
@@ -380,7 +382,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         eligibleItems = selectedItems.filter(item => {
           if (targetType === 'CATEGORY') return targetIds.includes(item.categoryId);
           if (targetType === 'SUBCATEGORY') return targetIds.includes(item.subCategoryId);
-          return targetIds.includes(item.id || item.productId);
+          const pId = item.id || (item as any).productId;
+          if (targetIds.includes(pId)) return true;
+          if (item.selectedSize && targetIds.includes(`${pId}:::${item.selectedSize}`)) return true;
+          if (item.selectedVariation && targetIds.includes(`${pId}:::${item.selectedVariation}`)) return true;
+          return false;
         });
       }
 
@@ -390,11 +396,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         if (item.discountPrice && item.discountPrice < item.price) {
           currentPrice = item.discountPrice;
         }
-        const pId = item.id || item.productId;
-        if (!quantitiesByProduct[pId]) {
-          quantitiesByProduct[pId] = { qty: 0, price: currentPrice };
+        const pId = item.id || (item as any).productId;
+        const itemKey = `${pId}${item.selectedSize ? `:::${item.selectedSize}` : (item.selectedVariation ? `:::${item.selectedVariation}` : '')}`;
+        if (!quantitiesByProduct[itemKey]) {
+          quantitiesByProduct[itemKey] = { qty: 0, price: currentPrice };
         }
-        quantitiesByProduct[pId].qty += item.quantity;
+        quantitiesByProduct[itemKey].qty += item.quantity;
       });
 
       const buyQty = campaign.buy_quantity || 1;
@@ -993,10 +1000,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
   };
 
+  // True when commission balance alone covers subtotal+shipping (total net to pay = 0)
+  const isFullyCoveredByBalance = useMemo(() => {
+    if (!useCommissionBalance || availableBalance <= 0) return false;
+    return total === 0;
+  }, [useCommissionBalance, availableBalance, total]);
+
   const validationErrors = useMemo(() => {
     const errs: string[] = [];
     if (!lgpdAccepted) errs.push("Você precisa aceitar os termos e política de privacidade.");
-    if (!selectedShipping) errs.push("Cálculo de frete pendente.");
+    // Shipping is still required even for balance payments (we need carrier/delivery data),
+    // but skip this validation if the balance fully covers the order to avoid double blocking.
+    if (!selectedShipping && !isFullyCoveredByBalance) errs.push("Cálculo de frete pendente.");
+    if (!selectedShipping && isFullyCoveredByBalance) errs.push("Selecione uma opção de frete para calcular o custo de entrega antes de finalizar.");
     if (isCustomAddress && (!address.street || !address.number || !address.zipCode || !address.city || !address.state)) {
       errs.push("Endereço de entrega incompleto.");
     }
@@ -1032,7 +1048,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
     }
     return errs;
-  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, savedCards, cpf, lgpdAccepted, payerEmail, total]);
+  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, savedCards, cpf, lgpdAccepted, payerEmail, total, useCommissionBalance, isFullyCoveredByBalance]);
 
   const getFriendlyErrorMessage = (statusDetail: string): string => {
     const messages: Record<string, string> = {
@@ -1061,7 +1077,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     setIsProcessing(false);
   };
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     // 1. Check all locks immediately
     if (isProcessing || processingRef.current || (window as any).__onbio_checkout_lock) {
       console.warn('[Checkout] Blocked - already processing (Lock active)');
@@ -1131,19 +1147,23 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         paymentMethod: PaymentMethod.COMMISSION_BALANCE,
         payment_data: { commissionBalanceUsed: usedBalance, paymentStatus: 'approved' },
       };
-      (async () => {
-        try {
-          await onPlaceOrder(fullBalanceOrder, { silent: true });
-          setPaymentSuccess(true);
-          setSuccessMessage('✓ Pedido pago com seu saldo! Redirecionando...');
-          sessionStorage.removeItem('onbio_pay_lock_global');
-          releaseLock();
-          setTimeout(() => { if (onCheckoutSuccess) onCheckoutSuccess(true, 'orders'); }, 3000);
-        } catch (err: any) {
-          setErrorMessage(err.message || 'Erro ao finalizar pedido com saldo.');
-          releaseLock();
-        }
-      })();
+      // Aguarda o pedido ser persistido no banco ANTES de inserir comissões,
+      // evitando violação da FK commissions_order_id_fkey
+      try {
+        console.log('[Balance] Placing full-balance order:', fullBalanceOrder.id, 'Amount debited:', usedBalance);
+        await onPlaceOrder(fullBalanceOrder, { silent: true });
+        setPaymentSuccess(true);
+        setSuccessMessage('✓ Pedido pago com seu saldo! Redirecionando...');
+        sessionStorage.removeItem('onbio_pay_lock_global');
+        releaseLock();
+        setTimeout(() => { if (onCheckoutSuccess) onCheckoutSuccess(true, 'orders'); }, 3000);
+      } catch (err: any) {
+        console.error('[Balance] Full-balance payment failed:', err);
+        const msg = err?.message || err?.details || err?.hint || 'Erro ao finalizar pedido com saldo. Tente novamente.';
+        setErrorMessage(msg);
+        sessionStorage.removeItem('onbio_pay_lock_global');
+        releaseLock();
+      }
       return;
     }
 
@@ -1425,7 +1445,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             firstName,
             lastName,
             undefined, // no attemptId
-            undefined, // no deviceId for PIX usually needed but good to have
+            (window as any).MP_DEVICE_SESSION_ID || '',
             selectedItems.map(item => ({
               id: item.id,
               title: item.name,
@@ -1433,7 +1453,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               unit_price: item.discountPrice || item.price,
               category_id: 'others',
               description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
-            }))
+            })),
+            address,
+            (currentUser?.phone || '').replace(/\D/g, '')
           );
 
           console.log('[MP PIX] Result:', paymentResult);
@@ -1449,6 +1471,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               paymentStatus: 'processing',
               paymentStatusDetail: 'pending_waiting_transfer',
               payment_data: {
+                ...(orderData.payment_data || {}),
                 qr_code,
                 qr_code_base64,
                 transaction_amount: total

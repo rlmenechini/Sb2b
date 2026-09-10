@@ -12,19 +12,25 @@ $SUPABASE_URL = 'https://kvidtdqphevzxbpbkadq.supabase.co';
 $allowedOrigins = [
     'https://onbio.eco.br',
     'https://www.onbio.eco.br',
+    'http://onbio.eco.br',
+    'http://www.onbio.eco.br',
     'http://localhost:5173',
     'http://localhost:3000',
+    'http://localhost',
 ];
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
-if (in_array($origin, $allowedOrigins)) {
-    header("Access-Control-Allow-Origin: $origin");
-    header("Vary: Origin");
-} else {
-    // Block unknown origins silently
-    http_response_code(403);
-    echo json_encode(['error' => 'Forbidden']);
-    exit;
+if (!empty($origin)) {
+    if (in_array($origin, $allowedOrigins)) {
+        header("Access-Control-Allow-Origin: $origin");
+        header("Vary: Origin");
+    } else {
+        // Block unknown origins silently
+        http_response_code(403);
+        echo json_encode(['error' => 'Forbidden']);
+        exit;
+    }
 }
+
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS");
 header("Access-Control-Allow-Credentials: true");
 header("Access-Control-Max-Age: 86400");

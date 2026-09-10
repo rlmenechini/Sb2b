@@ -548,10 +548,11 @@ export default function PreCadastroView({
       // Duplicacy checks
       setIsLoading(true);
       try {
+        const cleanEmail = formData.email.trim().toLowerCase();
         const { data: existingUser } = await supabase
           .from('users')
           .select('id')
-          .eq('email', formData.email.trim().toLowerCase())
+          .ilike('email', cleanEmail)
           .maybeSingle();
         if (existingUser) throw new Error('Este e-mail já está cadastrado no sistema.');
 
@@ -715,7 +716,7 @@ export default function PreCadastroView({
           formData.name.split(' ').slice(1).join(' ') || 'Silva',
           `att_precad_${Date.now()}`,
           (window as any).MP_DEVICE_SESSION_ID || '',
-          [{ id: 'p_kit_adesao', title: 'Kit de Adesão', quantity: 1, price: kitPrice }],
+          [{ id: 'p_kit_adesao', title: 'Kit de Adesão', quantity: 1, unit_price: kitPrice }],
           formData.address,
           cleanPhone
         );
@@ -797,7 +798,7 @@ export default function PreCadastroView({
           formData.name.split(' ').slice(1).join(' ') || 'Silva',
           `att_precad_${Date.now()}`,
           (window as any).MP_DEVICE_SESSION_ID || '',
-          [{ id: 'p_kit_adesao', title: 'Kit de Adesão', quantity: 1, price: kitPrice }],
+          [{ id: 'p_kit_adesao', title: 'Kit de Adesão', quantity: 1, unit_price: kitPrice }],
           formData.address,
           cleanPhone
         );
