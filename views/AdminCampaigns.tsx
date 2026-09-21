@@ -111,9 +111,9 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
               if (camp.targetType === 'ALL') {
                 matches = true;
               } else if (camp.targetType === 'CATEGORY') {
-                matches = (camp.targetIds || []).includes(categoryId);
+                matches = (camp.targetIds || []).includes(String(categoryId));
               } else if (camp.targetType === 'SUBCATEGORY') {
-                matches = (camp.targetIds || []).includes(subCategoryId);
+                matches = (camp.targetIds || []).includes(String(subCategoryId));
               } else if (camp.targetType === 'PRODUCT') {
                 const targetList = (camp.targetIds && camp.targetIds.length > 0) ? camp.targetIds : (camp.productIds || []);
                 if (targetList.includes(productId)) {
