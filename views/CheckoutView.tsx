@@ -1405,17 +1405,10 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               }, 1500);
             }
           } else if (paymentResult.status === 'pending' || paymentResult.status === 'in_process') {
-            console.log('[MP] Payment pending/in-process! Saving order...');
+            console.log('[MP] Payment pending/in-process! The background worker will update the database status.');
             
-            // Atomic Order Creation (Pending/Processing)
-            const finalOrder: Order = {
-              ...orderData,
-              status: OrderStatus.PENDING,
-              paymentId: String(paymentResult.id || ''),
-              paymentStatus: paymentResult.status,
-              paymentStatusDetail: paymentResult.status_detail
-            };
-            await onPlaceOrder(finalOrder, { silent: true });
+            // We NO LONGER update the database here.
+            // If we update here, we risk a race condition where we overwrite the worker's result (e.g., if it was immediately rejected).
 
             // Redirect to My Orders so user can track payment status
             releaseLock();
