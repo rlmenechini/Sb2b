@@ -118,6 +118,18 @@ export async function processDirectPayment(
         items
     };
 
+    if (paymentMethodId === 'pix') {
+        console.log('[MP Service] Processando PIX de forma síncrona:', JSON.stringify(payload, null, 2));
+        const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
+            body: payload
+        });
+        
+        if (error) throw new Error(`Erro ao processar PIX: ${error.message}`);
+        if (data?.error) throw new Error(data.error);
+        
+        return data as PaymentResponse;
+    }
+
     console.log('[MP Service] Inserting payment job to queue:', JSON.stringify(payload, null, 2));
 
     if (!orderId) {
@@ -135,51 +147,10 @@ export async function processDirectPayment(
         throw new Error(`Erro ao iniciar processamento de pagamento. Verifique sua conexão.`);
     }
 
-    console.log('[MP Service] Payment queued successfully. Polling for results...');
+    console.log('[MP Service] Payment queued successfully. Fast-forwarding to My Orders...');
 
-    // 2. Fica perguntando ao banco de dados pelo resultado (Polling de até 40s)
-    const maxAttempts = 20; // 20 tentativas * 2s = 40 segundos
-    for (let i = 0; i < maxAttempts; i++) {
-        await new Promise(resolve => setTimeout(resolve, 2000)); // Espera 2 segundos
-        
-        // Verifica o status do Job na fila
-        const { data: job, error: jobError } = await supabaseDirect
-            .from('payment_queue')
-            .select('status, error_log')
-            .eq('order_id', orderId)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .single();
-
-        if (jobError || !job) continue;
-
-        if (job.status === 'COMPLETED') {
-            // Sucesso! Pega o status real no pedido e retorna como se fosse a resposta da API
-            const { data: order } = await supabaseDirect.from('orders').select('payment_status').eq('id', orderId).single();
-            return { status: order?.payment_status || 'approved' } as PaymentResponse;
-        }
-
-        if (job.status === 'FAILED') {
-            // Ocorreu um erro de negócio (ex: cartão recusado)
-            let errorData: any = null;
-            try {
-                if (job.error_log && job.error_log.includes('{')) {
-                    const jsonMatch = job.error_log.match(/\{.*\}/s);
-                    if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
-                }
-            } catch (e) {}
-
-            const msg = errorData?.error || errorData?.message || job.error_log || "Pagamento recusado";
-            const mpDetails = (errorData?.mp_error || errorData?.mercadopago_response)
-                ? `\n\nDetalhes MP: ${JSON.stringify(errorData.mp_error || errorData.mercadopago_response, null, 2)}`
-                : '';
-                
-            throw new Error(`${msg}${mpDetails}`);
-        }
-    }
-
-    // Se esgotar o tempo (Mercado Pago demorando demais), libera o usuário com 'in_process'
-    // O Worker continuará tentando em background sem prender o navegador!
-    console.warn('[MP Service] Polling timeout reached. Releasing UI as in_process.');
+    // 2. Não aguardamos mais a fila processar (Polling removido).
+    // O usuário é liberado imediatamente para a tela de 'Meus Pedidos', e o pagamento 
+    // será atualizado em background pela Edge Function.
     return { status: 'in_process' } as PaymentResponse;
 }
