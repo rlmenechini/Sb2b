@@ -1154,94 +1154,6 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                 </div>
                               )}
 
-                              {/* Card Selection UI */}
-                              {showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.MERCADO_PAGO && (
-                                <div className="bg-slate-50 border border-slate-200 p-6 rounded-2xl space-y-4 animate-in slide-in-from-top-2">
-                                  <div className="space-y-2">
-                                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cartão Salvo</label>
-                                    <select
-                                      value={selectedCardId}
-                                      onChange={e => setSelectedCardId(e.target.value)}
-                                      className="w-full bg-white border border-slate-200 px-4 py-3 rounded-xl font-bold text-xs outline-none"
-                                    >
-                                      <option value="new">Usar novo cartão</option>
-                                      {savedCards.map(c => (
-                                        <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
-                                      ))}
-                                    </select>
-                                  </div>
-
-                                  <div className="space-y-3">
-                                    {selectedCardId === 'new' && (
-                                      <input
-                                        placeholder="Número do Cartão"
-                                        value={cardData.number}
-                                        onChange={e => setCardData({ ...cardData, number: e.target.value.replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ') })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
-                                      />
-                                    )}
-
-                                    <input
-                                      placeholder="Nome no Cartão"
-                                      value={cardData.name}
-                                      onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })}
-                                      className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
-                                    />
-
-                                    <div className="grid grid-cols-2 gap-2">
-                                      <input
-                                        placeholder="MM/AA"
-                                        value={cardData.expiry}
-                                        maxLength={5}
-                                        onChange={e => {
-                                          let val = e.target.value.replace(/\D/g, '');
-                                          if (val.length > 2) val = val.substring(0, 2) + '/' + val.substring(2, 4);
-                                          setCardData({ ...cardData, expiry: val });
-                                        }}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
-                                      />
-                                      <input
-                                        placeholder="CVV"
-                                        value={cardData.cvv}
-                                        maxLength={3}
-                                        onChange={e => setCardData({ ...cardData, cvv: e.target.value })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
-                                      />
-                                    </div>
-
-                                    {selectedCardId === 'new' && (
-                                      <div className="flex items-center gap-2">
-                                        <input type="checkbox" id="saveCardDash" checked={shouldSaveCard} onChange={e => setShouldSaveCard(e.target.checked)} />
-                                        <label htmlFor="saveCardDash" className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Salvar cartão</label>
-                                      </div>
-                                    )}
-
-                                    {installmentOptions.length > 0 && (
-                                      <div className="space-y-1">
-                                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Parcelas</label>
-                                        <select
-                                          value={installments}
-                                          onChange={(e) => setInstallments(Number(e.target.value))}
-                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs"
-                                        >
-                                          {installmentOptions.map((opt) => (
-                                            <option key={opt.installments} value={opt.installments}>
-                                              {opt.recommended_message}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-                                    )}
-
-                                    {isFetchingInstallments && (
-                                      <div className="flex items-center gap-2 py-2">
-                                        <div className="w-3 h-3 border-2 border-[#002b5c] border-t-transparent rounded-full animate-spin"></div>
-                                        <span className="text-[8px] font-black uppercase text-slate-400">Buscando parcelas...</span>
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
 
                               {!showPaymentSelector || showPaymentSelector !== order.id ? (
                                 <button
@@ -1284,6 +1196,99 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                       </button>
                                     ))}
                                   </div>
+
+                                  {/* Card Selection UI */}
+                                  {tempPaymentMethod === PaymentMethod.MERCADO_PAGO && (
+                                    <div className="bg-slate-50 border border-slate-200 p-6 rounded-2xl space-y-4 animate-in slide-in-from-top-2 mt-2">
+                                      <div className="space-y-2">
+                                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cartão Salvo</label>
+                                        <select
+                                          value={selectedCardId}
+                                          onChange={e => setSelectedCardId(e.target.value)}
+                                          className="w-full bg-white border border-slate-200 px-4 py-3 rounded-xl font-bold text-xs outline-none"
+                                        >
+                                          <option value="new">Usar novo cartão</option>
+                                          {savedCards.map(c => (
+                                            <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      <div className="space-y-3">
+                                        {selectedCardId === 'new' && (
+                                          <input
+                                            placeholder="Número do Cartão"
+                                            value={cardData.number}
+                                            onChange={e => setCardData({ ...cardData, number: e.target.value.replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ') })}
+                                            className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
+                                          />
+                                        )}
+
+                                        {selectedCardId === 'new' && (
+                                          <input
+                                            placeholder="Nome no Cartão"
+                                            value={cardData.name}
+                                            onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })}
+                                            className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
+                                          />
+                                        )}
+
+                                        <div className="grid grid-cols-2 gap-2">
+                                          {selectedCardId === 'new' && (
+                                            <input
+                                              placeholder="MM/AA"
+                                              value={cardData.expiry}
+                                              maxLength={5}
+                                              onChange={e => {
+                                                let val = e.target.value.replace(/\D/g, '');
+                                                if (val.length > 2) val = val.substring(0, 2) + '/' + val.substring(2, 4);
+                                                setCardData({ ...cardData, expiry: val });
+                                              }}
+                                              className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
+                                            />
+                                          )}
+                                          <input
+                                            placeholder="CVV"
+                                            value={cardData.cvv}
+                                            maxLength={4}
+                                            onChange={e => setCardData({ ...cardData, cvv: e.target.value.replace(/\D/g, '') })}
+                                            className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg font-bold text-[11px] outline-none h-9"
+                                          />
+                                        </div>
+
+                                        {selectedCardId === 'new' && (
+                                          <div className="flex items-center gap-2">
+                                            <input type="checkbox" id={`saveCardDash-${order.id}`} checked={shouldSaveCard} onChange={e => setShouldSaveCard(e.target.checked)} />
+                                            <label htmlFor={`saveCardDash-${order.id}`} className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Salvar cartão</label>
+                                          </div>
+                                        )}
+
+                                        {installmentOptions.length > 0 && (
+                                          <div className="space-y-1">
+                                            <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Parcelas</label>
+                                            <select
+                                              value={installments}
+                                              onChange={(e) => setInstallments(Number(e.target.value))}
+                                              className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg font-bold text-xs"
+                                            >
+                                              {installmentOptions.map((opt) => (
+                                                <option key={opt.installments} value={opt.installments}>
+                                                  {opt.recommended_message}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </div>
+                                        )}
+
+                                        {isFetchingInstallments && (
+                                          <div className="flex items-center gap-2 py-2">
+                                            <div className="w-3 h-3 border-2 border-[#002b5c] border-t-transparent rounded-full animate-spin"></div>
+                                            <span className="text-[8px] font-black uppercase text-slate-400">Buscando parcelas...</span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
 
                                   <button
                                     onClick={(e) => { e.stopPropagation(); handlePayOrder(order, tempPaymentMethod || undefined); }}

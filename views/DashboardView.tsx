@@ -2847,24 +2847,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               </div>
                             )}
 
-                            {showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.MERCADO_PAGO && (
-                              <div className="bg-slate-50 border border-slate-200 p-6 rounded-3xl space-y-4">
-                                <select value={selectedCardId} onChange={e => setSelectedCardId(e.target.value)} className="w-full bg-white border border-slate-200 px-4 py-3 rounded-xl font-bold text-xs outline-none">
-                                  <option value="new">NOVO CARTÃO DE CRÉDITO</option>
-                                  {savedCards.map(c => <option key={c.id} value={c.id}>{c.brand.toUpperCase()} •••• {c.lastFour}</option>)}
-                                </select>
-                                <div className="space-y-3">
-                                  {selectedCardId === 'new' && (
-                                    <input placeholder="NÚMERO DO CARTÃO" value={cardData.number} onChange={e => setCardData({ ...cardData, number: e.target.value.replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ') })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
-                                  )}
-                                  <input placeholder="NOME NO CARTÃO" value={cardData.name} onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
-                                  <div className="grid grid-cols-2 gap-3">
-                                    <input placeholder="MM/AA" value={cardData.expiry} onChange={e => setCardData({ ...cardData, expiry: e.target.value })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
-                                    <input placeholder="CVV" value={cardData.cvv} maxLength={3} onChange={e => setCardData({ ...cardData, cvv: e.target.value })} className="w-full bg-white border border-slate-100 px-4 py-3 rounded-xl font-black text-[11px] outline-none" />
-                                  </div>
-                                </div>
-                              </div>
-                            )}
+
 
                             {!showPaymentSelector || showPaymentSelector !== order.id ? (
                               <button
@@ -2894,38 +2877,51 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
                                 {tempPaymentMethod === PaymentMethod.MERCADO_PAGO && (
                                   <div className="space-y-4 pt-4 border-t border-slate-100 animate-in fade-in slide-in-from-top-2">
+                                    <div className="space-y-1 mb-4">
+                                      <label className="text-[8px] font-black text-slate-400 ml-1">Selecionar Cartão</label>
+                                      <select value={selectedCardId} onChange={e => setSelectedCardId(e.target.value)} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none">
+                                        <option value="new">NOVO CARTÃO DE CRÉDITO</option>
+                                        {savedCards.map(c => <option key={c.id} value={c.id}>{c.brand.toUpperCase()} •••• {c.lastFour}</option>)}
+                                      </select>
+                                    </div>
+
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                      <div className="space-y-1">
-                                        <label className="text-[8px] font-black text-slate-400 ml-1">Número do Cartão</label>
-                                        <input
-                                          value={cardData.number}
-                                          onChange={e => setCardData({ ...cardData, number: e.target.value })}
-                                          placeholder="0000 0000 0000 0000"
-                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <label className="text-[8px] font-black text-slate-400 ml-1">Nome no Cartão</label>
-                                        <input
-                                          value={cardData.name}
-                                          onChange={e => setCardData({ ...cardData, name: e.target.value })}
-                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs uppercase"
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <label className="text-[8px] font-black text-slate-400 ml-1">Validade (MM/AA)</label>
-                                        <input
-                                          value={cardData.expiry}
-                                          onChange={e => setCardData({ ...cardData, expiry: e.target.value })}
-                                          placeholder="MM/AA"
-                                          className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
-                                        />
-                                      </div>
+                                      {selectedCardId === 'new' && (
+                                        <>
+                                          <div className="space-y-1">
+                                            <label className="text-[8px] font-black text-slate-400 ml-1">Número do Cartão</label>
+                                            <input
+                                              value={cardData.number}
+                                              onChange={e => setCardData({ ...cardData, number: e.target.value })}
+                                              placeholder="0000 0000 0000 0000"
+                                              className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
+                                            />
+                                          </div>
+                                          <div className="space-y-1">
+                                            <label className="text-[8px] font-black text-slate-400 ml-1">Nome no Cartão</label>
+                                            <input
+                                              value={cardData.name}
+                                              onChange={e => setCardData({ ...cardData, name: e.target.value })}
+                                              className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs uppercase"
+                                            />
+                                          </div>
+                                          <div className="space-y-1">
+                                            <label className="text-[8px] font-black text-slate-400 ml-1">Validade (MM/AA)</label>
+                                            <input
+                                              value={cardData.expiry}
+                                              onChange={e => setCardData({ ...cardData, expiry: e.target.value })}
+                                              placeholder="MM/AA"
+                                              className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
+                                            />
+                                          </div>
+                                        </>
+                                      )}
                                       <div className="space-y-1">
                                         <label className="text-[8px] font-black text-slate-400 ml-1">CVV</label>
                                         <input
                                           value={cardData.cvv}
                                           onChange={e => setCardData({ ...cardData, cvv: e.target.value })}
+                                          maxLength={4}
                                           className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs"
                                         />
                                       </div>
@@ -2955,15 +2951,17 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                       </div>
                                     )}
 
-                                    <div className="flex items-center gap-2 px-1">
-                                      <input
-                                        type="checkbox"
-                                        id="saveCardAdmin"
-                                        checked={shouldSaveCard}
-                                        onChange={e => setShouldSaveCard(e.target.checked)}
-                                      />
-                                      <label htmlFor="saveCardAdmin" className="text-[9px] font-black text-slate-400 tracking-widest">Salvar para próximas compras</label>
-                                    </div>
+                                    {selectedCardId === 'new' && (
+                                      <div className="flex items-center gap-2 px-1">
+                                        <input
+                                          type="checkbox"
+                                          id={`saveCardAdmin-${order.id}`}
+                                          checked={shouldSaveCard}
+                                          onChange={e => setShouldSaveCard(e.target.checked)}
+                                        />
+                                        <label htmlFor={`saveCardAdmin-${order.id}`} className="text-[9px] font-black text-slate-400 tracking-widest">Salvar para próximas compras</label>
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                                 <button onClick={() => handlePayOrder(order, tempPaymentMethod || undefined)} disabled={isPaying === order.id} className="w-full bg-[#002b5c] text-white py-5 rounded-2xl font-black text-[10px] tracking-[0.2em] shadow-xl hover:brightness-125 transition-all flex items-center justify-center gap-3">
