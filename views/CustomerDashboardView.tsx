@@ -769,6 +769,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           ? { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
           : { label: 'Pagamento Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
       case OrderStatus.PENDING: 
+        if (paymentStatus === 'rejected') {
+          return { label: 'Pagamento Recusado', icon: <ShoppingBag className="text-red-500" size={18} />, color: 'text-red-600' };
+        }
         if (paymentStatus === 'approved' || paymentStatus === 'in_process' || paymentStatus === 'processing' || paymentStatus === 'pending') {
           return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
         }
