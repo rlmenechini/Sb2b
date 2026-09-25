@@ -10,9 +10,6 @@ const corsHeaders = {
 const ROLE_LABELS: Record<string, string> = {
   AFFILIATE: 'Afiliado',
   MANAGER: 'Gestor',
-  SUPERVISORA: 'Supervisor(a)',
-  EMBAIXADORA: 'Embaixador(a)',
-  DIRETORA_EXECUTIVA: 'Diretora Executiva',
   ADMIN: 'Administrador',
 }
 
@@ -283,14 +280,11 @@ async function evaluateRule(
   const cfg = rule.trigger_config ?? {}
 
   // Metas por cargo
-  const goalMap: Record<string, { personal: number; team: number }> = {
-    AFFILIATE:           { personal: goalRules.GOAL_AFFILIATE ?? 0,             team: 0 },
+  const GOALS: Record<string, { personal: number; team: number }> = {
+    AFFILIATE:           { personal: goalRules.GOAL_AFFILIATE_PERSONAL ?? 0,    team: 0 },
     MANAGER:             { personal: goalRules.GOAL_MANAGER_PERSONAL ?? 0,      team: goalRules.GOAL_MANAGER_TEAM ?? 0 },
-    SUPERVISORA:         { personal: goalRules.GOAL_SUPERVISOR_PERSONAL ?? 0,   team: goalRules.GOAL_SUPERVISOR_TEAM ?? 0 },
-    EMBAIXADORA:         { personal: goalRules.GOAL_AMBASSADOR_PERSONAL ?? 0,   team: goalRules.GOAL_AMBASSADOR_TEAM ?? 0 },
-    DIRETORA_EXECUTIVA:  { personal: goalRules.GOAL_EXECUTIVE_PERSONAL ?? 0,    team: goalRules.GOAL_EXECUTIVE_TEAM ?? 0 },
   }
-  const userGoals = goalMap[user.role] ?? { personal: 0, team: 0 }
+  const userGoals = GOALS[user.role] ?? { personal: 0, team: 0 }
 
   if (rule.trigger_type === 'no_sales') {
     // Verifica último pedido do usuário

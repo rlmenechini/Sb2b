@@ -39,10 +39,7 @@ const Navbar: React.FC<NavbarProps> = ({
       onViewChange('customer-dashboard');
     } else if (
       currentUser.role === UserRole.AFFILIATE ||
-      currentUser.role === UserRole.MANAGER ||
-      currentUser.role === UserRole.SUPERVISORA ||
-      currentUser.role === UserRole.EMBAIXADORA ||
-      currentUser.role === UserRole.DIRETORA_EXECUTIVA
+      currentUser.role === UserRole.MANAGER
     ) {
       onViewChange('dashboard');
     } else if (currentUser.role === UserRole.ADMIN) {

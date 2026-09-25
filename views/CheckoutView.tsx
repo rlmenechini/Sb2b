@@ -151,10 +151,22 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [bogoCampaigns, setBogoCampaigns] = useState<any[]>([]);
   useEffect(() => {
     const fetchCampaigns = async () => {
-      const { data: vData } = await supabase.from('campaigns').select('*').eq('status', 'ACTIVE').eq('campaign_type', 'VALUE_TIERS').maybeSingle();
+      const now = new Date().toISOString();
+      const { data: vData } = await supabase.from('campaigns')
+        .select('*')
+        .eq('status', 'ACTIVE')
+        .eq('campaign_type', 'VALUE_TIERS')
+        .lte('start_date', now)
+        .gte('end_date', now)
+        .maybeSingle();
       if (vData) setValueCampaign(vData);
 
-      const { data: bData } = await supabase.from('campaigns').select('*').eq('status', 'ACTIVE').eq('campaign_type', 'BOGO');
+      const { data: bData } = await supabase.from('campaigns')
+        .select('*')
+        .eq('status', 'ACTIVE')
+        .eq('campaign_type', 'BOGO')
+        .lte('start_date', now)
+        .gte('end_date', now);
       if (bData) setBogoCampaigns(bData);
     };
     fetchCampaigns();
@@ -380,8 +392,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         eligibleItems = selectedItems;
       } else {
         eligibleItems = selectedItems.filter(item => {
-          if (targetType === 'CATEGORY') return targetIds.includes(item.categoryId);
-          if (targetType === 'SUBCATEGORY') return targetIds.includes(item.subCategoryId);
+          if (targetType === 'CATEGORY') return targetIds.includes(String(item.categoryId));
+          if (targetType === 'SUBCATEGORY') return item.subCategoryId && targetIds.includes(String(item.subCategoryId));
           const pId = item.id || (item as any).productId;
           if (targetIds.includes(pId)) return true;
           if (item.selectedSize && targetIds.includes(`${pId}:::${item.selectedSize}`)) return true;
@@ -439,14 +451,46 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return { currentTier: null };
     }
     const sortedTiers = [...valueCampaign.value_tiers].sort((a: any, b: any) => a.minValue - b.minValue);
-    const sub = subtotal - discountAmount;
+    
+    // Calculate eligible subtotal based on campaign target
+    let eligibleSubtotal = 0;
+    const targetType = valueCampaign.target_type || 'ALL';
+    const targetIds = (valueCampaign.target_ids && valueCampaign.target_ids.length > 0)
+      ? valueCampaign.target_ids
+      : (valueCampaign.product_ids || []);
+
+    selectedItems.forEach(item => {
+      let isEligible = false;
+      if (targetType === 'ALL') {
+        isEligible = true;
+      } else if (targetType === 'CATEGORY' && targetIds.includes(String(item.categoryId))) {
+        isEligible = true;
+      } else if (targetType === 'SUBCATEGORY' && item.subCategoryId && targetIds.includes(String(item.subCategoryId))) {
+        isEligible = true;
+      } else if (targetType === 'PRODUCT') {
+        const pId = item.id || (item as any).productId;
+        if (targetIds.includes(pId)) isEligible = true;
+        else if (item.selectedSize && targetIds.includes(`${pId}:::${item.selectedSize}`)) isEligible = true;
+        else if (item.selectedVariation && targetIds.includes(`${pId}:::${item.selectedVariation}`)) isEligible = true;
+      }
+
+      if (isEligible) {
+        let currentPrice = item.price;
+        if (item.discountPrice && item.discountPrice < item.price) {
+          currentPrice = item.discountPrice;
+        }
+        eligibleSubtotal += (currentPrice * item.quantity);
+      }
+    });
+
+    const sub = eligibleSubtotal;
     let reached = null;
     for (let i = 0; i < sortedTiers.length; i++) {
       if (sub >= sortedTiers[i].minValue) reached = sortedTiers[i];
       else break;
     }
     return { currentTier: reached };
-  }, [valueCampaign, subtotal, discountAmount]);
+  }, [valueCampaign, selectedItems]);
 
   const usedBalance = useMemo(() => {
     if (!useCommissionBalance || availableBalance <= 0) return 0;
@@ -1125,7 +1169,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       total: orderGrossTotal,
       shippingCost: selectedShipping?.price,
       earnedGift: currentTier?.giftDescription,
-      campaignId: appliedBogoCampaignId,
+      campaignId: appliedBogoCampaignId || (currentTier ? valueCampaign?.id : undefined),
       status: OrderStatus.PENDING,
       paymentMethod,
       createdAt: new Date().toISOString(),

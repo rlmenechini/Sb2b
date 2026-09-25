@@ -2,19 +2,13 @@ export enum UserRole {
   CUSTOMER = 'CUSTOMER',
   AFFILIATE = 'AFFILIATE',
   MANAGER = 'MANAGER',
-  SUPERVISORA = 'SUPERVISORA',
-  EMBAIXADORA = 'EMBAIXADORA',
-  DIRETORA_EXECUTIVA = 'DIRETORA_EXECUTIVA',
   ADMIN = 'ADMIN'
 }
 
 export const ROLE_LABELS: Record<string, string> = {
   [UserRole.CUSTOMER]: 'Cliente',
   [UserRole.AFFILIATE]: 'Afiliado',
-  [UserRole.MANAGER]: '1º Nível',
-  [UserRole.SUPERVISORA]: '2º Nível',
-  [UserRole.EMBAIXADORA]: '3º Nível',
-  [UserRole.DIRETORA_EXECUTIVA]: '4º Nível',
+  [UserRole.MANAGER]: 'Gestor',
   [UserRole.ADMIN]: 'Administrador',
 };
 

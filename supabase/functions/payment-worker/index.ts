@@ -43,11 +43,20 @@ serve(async (req) => {
 
         const payment = new Payment(client);
         
-        // 3. Monta o payload final. Note que external_reference foi configurado antes no Frontend
-        const mpPayload = job.payload;
+        // 3. Monta o payload final limpando campos internos que o MP rejeita
+        const mpPayload = { ...job.payload };
+        delete mpPayload.action;
+        delete mpPayload.amount;
+        delete mpPayload.orderId;
+        delete mpPayload.attemptId;
+        delete mpPayload.deviceId;
+        delete mpPayload.items;
+        
+        // Adiciona campos obrigatórios
+        mpPayload.external_reference = String(job.order_id);
 
         const requestOptions = {
-            idempotencyKey: job.idempotency_key // A chave de idempotência garante que o MP não vai duplicar
+            idempotencyKey: job.id // O próprio ID do job (UUID) serve como chave única perfeita
         };
 
         // 4. Efetua o pagamento no MP
@@ -58,7 +67,19 @@ serve(async (req) => {
 
         // 5. Sucesso! (Independente se foi aprovado, recusado ou em análise pelo MP)
         // O status real do pagamento fica em result.status (approved, rejected, in_process)
-        await supabase.from('orders').update({ payment_status: result.status }).eq('id', job.order_id);
+        let newOrderStatus = undefined;
+        if (result.status === 'rejected' || result.status === 'cancelled') {
+            newOrderStatus = 'CANCELLED';
+        } else if (result.status === 'approved') {
+            newOrderStatus = 'APPROVED';
+        }
+
+        const updateData: any = { payment_status: result.status };
+        if (newOrderStatus) {
+            updateData.status = newOrderStatus;
+        }
+
+        await supabase.from('orders').update(updateData).eq('id', job.order_id);
         await supabase.from('payment_queue').update({ status: 'COMPLETED' }).eq('id', job.id);
 
         return new Response("Pagamento processado com sucesso", { status: 200 });
@@ -74,7 +95,7 @@ serve(async (req) => {
         if (isClientError) {
             // Erro 4xx (Cartão inválido, Saldo insuficiente, CPF errado) - Não tenta de novo.
             await supabase.from('payment_queue').update({ status: 'FAILED', error_log: JSON.stringify(error) }).eq('id', job.id);
-            await supabase.from('orders').update({ payment_status: 'rejected' }).eq('id', job.order_id);
+            await supabase.from('orders').update({ payment_status: 'rejected', status: 'CANCELLED' }).eq('id', job.order_id);
             return new Response("Erro de negócio, não será retentado", { status: 200 });
         }
 
@@ -82,7 +103,7 @@ serve(async (req) => {
         if (job.retry_count >= 5) {
             // Estourou as tentativas (DLQ)
             await supabase.from('payment_queue').update({ status: 'FAILED', error_log: error.message }).eq('id', job.id);
-            await supabase.from('orders').update({ payment_status: 'error' }).eq('id', job.order_id);
+            await supabase.from('orders').update({ payment_status: 'error', status: 'CANCELLED' }).eq('id', job.order_id);
         } else {
             // Backoff Exponencial
             const nextDelayMinutes = Math.pow(2, job.retry_count); 

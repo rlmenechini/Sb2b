@@ -12,38 +12,25 @@ import { Calendar } from 'lucide-react';
 const MONITORED_ROLES: UserRole[] = [
   UserRole.AFFILIATE,
   UserRole.MANAGER,
-  UserRole.SUPERVISORA,
-  UserRole.EMBAIXADORA,
-  UserRole.DIRETORA_EXECUTIVA,
 ];
 
 const ROLE_LABELS: Record<string, string> = {
   CUSTOMER: 'Cliente (sem acesso de afiliado)',
   AFFILIATE: 'Afiliado',
-  MANAGER: '1º Nível',
-  SUPERVISORA: '2º Nível',
-  EMBAIXADORA: '3º Nível',
-  DIRETORA_EXECUTIVA: '4º Nível',
+  MANAGER: 'Gestor',
   ADMIN: 'Administrador',
 };
 
-// Cargos disponíveis para reatribuição (inclui CUSTOMER para downgrade)
 const TRANSFER_ROLES: { value: UserRole | 'DEACTIVATED'; label: string; description?: string }[] = [
   { value: 'DEACTIVATED', label: 'Desativado', description: 'Conta restrita a saques e comissões bloqueadas' },
   { value: UserRole.CUSTOMER, label: 'Cliente', description: 'Perde acesso de afiliado à plataforma' },
   { value: UserRole.AFFILIATE, label: 'Afiliado' },
-  { value: UserRole.MANAGER, label: '1º Nível' },
-  { value: UserRole.SUPERVISORA, label: '2º Nível' },
-  { value: UserRole.EMBAIXADORA, label: '3º Nível' },
-  { value: UserRole.DIRETORA_EXECUTIVA, label: '4º Nível' },
+  { value: UserRole.MANAGER, label: 'Gestor' },
 ];
 
 const THRESHOLD_KEYS: { key: string; role: string; label: string }[] = [
   { key: 'PERFORMANCE_THRESHOLD_AFFILIATE', role: 'AFFILIATE', label: 'Afiliados' },
-  { key: 'PERFORMANCE_THRESHOLD_MANAGER', role: 'MANAGER', label: '1º Nível' },
-  { key: 'PERFORMANCE_THRESHOLD_SUPERVISORA', role: 'SUPERVISORA', label: '2º Nível' },
-  { key: 'PERFORMANCE_THRESHOLD_EMBAIXADORA', role: 'EMBAIXADORA', label: '3º Nível' },
-  { key: 'PERFORMANCE_THRESHOLD_DIRETORA_EXECUTIVA', role: 'DIRETORA_EXECUTIVA', label: '4º Nível' },
+  { key: 'PERFORMANCE_THRESHOLD_MANAGER', role: 'MANAGER', label: 'Gestor' },
 ];
 
 interface PerformanceRecord {
@@ -232,7 +219,7 @@ export const PerformanceTab: React.FC<PerformanceTabProps> = ({
   // Available managers/supervisors for transfer
   const eligibleManagers = useMemo(() =>
     users.filter(u =>
-      [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role as UserRole)
+      [UserRole.MANAGER].includes(u.role as UserRole)
       && !u.deletedAt
     ),
     [users]

@@ -154,7 +154,34 @@ serve(async (req) => {
             });
 
         } else if (action === 'add-to-cart') {
-            const result = await callSuperFrete(`${BASE_URL_V0}/cart`, 'POST', body.orderData);
+            const order = body.orderData || {};
+            if (order.products && Array.isArray(order.products) && order.products.length > 0) {
+                let declaredSum = Number(order.products.reduce((acc: number, p: any) => {
+                    const price = Number(p.unitary_value) || 0;
+                    const qty = Number(p.quantity) || 1;
+                    return acc + (price * qty);
+                }, 0).toFixed(2));
+
+                if (declaredSum > 0 && declaredSum < 25.63) {
+                    const diff = Number((25.63 - declaredSum).toFixed(2));
+                    const firstQty = Number(order.products[0].quantity) || 1;
+                    order.products[0].unitary_value = Number((Number(order.products[0].unitary_value) + (diff / firstQty)).toFixed(2));
+                    declaredSum = Number(order.products.reduce((acc: number, p: any) => {
+                        const price = Number(p.unitary_value) || 0;
+                        const qty = Number(p.quantity) || 1;
+                        return acc + (price * qty);
+                    }, 0).toFixed(2));
+                }
+
+                if (!order.options) {
+                    order.options = {};
+                }
+                if (order.options.use_insurance_value !== false) {
+                    order.options.use_insurance_value = true;
+                    order.options.insurance_value = declaredSum;
+                }
+            }
+            const result = await callSuperFrete(`${BASE_URL_V0}/cart`, 'POST', order);
             return new Response(JSON.stringify(result.data), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' }
             });
@@ -271,8 +298,38 @@ serve(async (req) => {
                 if (order.to.postal_code) order.to.postal_code = String(order.to.postal_code).replace(/\D/g, '');
             }
 
+            // Saneamento e garantia de paridade centesimal para SuperFrete:
+            // options.insurance_value DEVE ser estritamente igual à soma de (unitary_value * quantity) de todos os produtos
+            if (order.products && Array.isArray(order.products) && order.products.length > 0) {
+                let declaredSum = Number(order.products.reduce((acc: number, p: any) => {
+                    const price = Number(p.unitary_value) || 0;
+                    const qty = Number(p.quantity) || 1;
+                    return acc + (price * qty);
+                }, 0).toFixed(2));
+
+                // SuperFrete exige valor declarado mínimo de R$ 25.63
+                if (declaredSum > 0 && declaredSum < 25.63) {
+                    const diff = Number((25.63 - declaredSum).toFixed(2));
+                    const firstQty = Number(order.products[0].quantity) || 1;
+                    order.products[0].unitary_value = Number((Number(order.products[0].unitary_value) + (diff / firstQty)).toFixed(2));
+                    declaredSum = Number(order.products.reduce((acc: number, p: any) => {
+                        const price = Number(p.unitary_value) || 0;
+                        const qty = Number(p.quantity) || 1;
+                        return acc + (price * qty);
+                    }, 0).toFixed(2));
+                }
+
+                if (!order.options) {
+                    order.options = {};
+                }
+                if (order.options.use_insurance_value !== false) {
+                    order.options.use_insurance_value = true;
+                    order.options.insurance_value = declaredSum;
+                }
+            }
+
             // 1. Add to cart
-            const cartRes = await callSuperFrete(`${BASE_URL_V0}/cart`, 'POST', body.orderData);
+            const cartRes = await callSuperFrete(`${BASE_URL_V0}/cart`, 'POST', order);
             if (!cartRes.ok) {
                 console.error("[SuperFrete] Add to cart failed:", cartRes.data);
                 return new Response(JSON.stringify({ error: cartRes.data.error || "Erro ao adicionar ao carrinho", details: cartRes.data }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });

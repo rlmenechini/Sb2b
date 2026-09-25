@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../src/lib/supabase';
 import { calculateFreight, ShippingQuoteResponse } from '../src/services/superfrete';
-import { 
-  User as UserIcon, MapPin, CreditCard, Landmark, Check, AlertCircle, Copy, 
-  ChevronRight, ArrowLeft, Loader2, Sparkles, Building2, Truck, HelpCircle, 
+import {
+  User as UserIcon, MapPin, CreditCard, Landmark, Check, AlertCircle, Copy,
+  ChevronRight, ArrowLeft, Loader2, Sparkles, Building2, Truck, HelpCircle,
   Mail, Calendar, Phone, Heart, ShieldAlert
 } from 'lucide-react';
 
@@ -32,15 +32,15 @@ interface PreCadastroViewProps {
 
 type Step = 'ident' | 'address' | 'bank' | 'payment';
 
-export default function PreCadastroView({ 
-  referredManager, 
+export default function PreCadastroView({
+  referredManager,
   isValidLink,
   isLoadingValidation,
   inviteToken,
   inviteTokenError,
   usedByEmail,
   onBack,
-  logisticsConfig, 
+  logisticsConfig,
   paymentConfig
 }: PreCadastroViewProps) {
   const [currentStep, setCurrentStep] = useState<Step>('ident');
@@ -86,10 +86,10 @@ export default function PreCadastroView({
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const processingRef = useRef(false);
-  
+
   // PIX State
   const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string; orderId: string } | null>(null);
-  
+
   // Card Form State
   const [cardData, setCardData] = useState({
     number: '',
@@ -190,7 +190,7 @@ export default function PreCadastroView({
             setFormData(savedData);
             setRequestId(request.id);
             setOrderId(`ord_kit_${request.id}`);
-            
+
             // Forçar recalcular frete se houver CEP
             if (savedData.address?.zipCode) {
               const clean = savedData.address.zipCode.replace(/\D/g, '');
@@ -333,7 +333,7 @@ export default function PreCadastroView({
         // Autofill address via ViaCEP
         const viaCepRes = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
         const viaCepData = await viaCepRes.json();
-        
+
         if (viaCepData.erro) {
           throw new Error('CEP não encontrado');
         }
@@ -516,7 +516,7 @@ export default function PreCadastroView({
       setFormData(savedData);
       setRequestId(request.id);
       setOrderId(`ord_kit_${request.id}`);
-      
+
       // Forçar recalcular frete se houver CEP
       if (savedData.address?.zipCode) {
         await handleCEPChange({ target: { value: savedData.address.zipCode } } as any);
@@ -544,7 +544,7 @@ export default function PreCadastroView({
       if (!formData.email.trim() || !formData.email.includes('@')) return setErrorMessage('Insira um e-mail válido.');
       if (!isValidCPF(formData.cpf)) return setErrorMessage('CPF inválido.');
       if (!formData.phone.trim()) return setErrorMessage('Celular é obrigatório.');
-      
+
       // Duplicacy checks
       setIsLoading(true);
       try {
@@ -570,8 +570,8 @@ export default function PreCadastroView({
       } finally {
         setIsLoading(false);
       }
-    } 
-    
+    }
+
     else if (currentStep === 'address') {
       const addr = formData.address;
       if (!addr.zipCode) return setErrorMessage('CEP é obrigatório.');
@@ -583,8 +583,8 @@ export default function PreCadastroView({
       if (!selectedShipping) return setErrorMessage('Selecione uma opção de entrega para o Kit.');
 
       setCurrentStep('bank');
-    } 
-    
+    }
+
     else if (currentStep === 'bank') {
       const bank = formData.bankAccount;
       if (!bank.pixKey.trim()) return setErrorMessage('Chave PIX principal é obrigatória.');
@@ -643,10 +643,10 @@ export default function PreCadastroView({
   const handleProcessPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isProcessingPayment || processingRef.current) return;
-    
+
     setErrorMessage(null);
     setSuccessMessage(null);
-    
+
     if (!orderId || !requestId || !selectedShipping) return;
 
     processingRef.current = true;
@@ -655,11 +655,11 @@ export default function PreCadastroView({
       const kitPrice = kitProduct?.price !== undefined ? Number(kitProduct.price) : 80;
       const shippingCost = Number(selectedShipping.custom_price || selectedShipping.price);
       const totalAmount = kitPrice + shippingCost;
-      
+
       const cleanEmail = formData.email.trim().toLowerCase();
       const cleanCPF = formData.cpf.replace(/\D/g, '');
       const cleanPhone = formData.phone.replace(/\D/g, '');
-      
+
       // Step 1: Insert skeleton order in database to support MPC triggers
       const orderPayload = {
         id: orderId,
@@ -678,7 +678,7 @@ export default function PreCadastroView({
         shipping_service_id: selectedShipping.id,
         payment_data: { affiliate_request_id: requestId }
       };
- 
+
       // Add order items details: 'p_kit_adesao'
       const orderItemPayload = {
         order_id: orderId,
@@ -688,10 +688,10 @@ export default function PreCadastroView({
         selected_variation: 'Kit Adesão ',
         selected_size: 'Kit Adesão '
       };
- 
+
       const { error: ordError } = await supabase.from('orders').upsert(orderPayload);
       if (ordError) throw ordError;
- 
+
       // Use upsert to handle retries without duplicate items or RLS delete failures
       const { error: itemError } = await supabase
         .from('order_items')
@@ -724,7 +724,7 @@ export default function PreCadastroView({
         if (paymentResult?.qrCode || paymentResult?.point_of_interaction?.transaction_data?.qr_code) {
           const qrCode = paymentResult.qrCode || paymentResult.point_of_interaction?.transaction_data?.qr_code;
           const qrCodeUrl = paymentResult.qrCodeUrl || paymentResult.point_of_interaction?.transaction_data?.qr_code_base64;
-          
+
           setPixData({
             payload: qrCode,
             qrCodeUrl: qrCodeUrl.startsWith('data:') ? qrCodeUrl : `data:image/png;base64,${qrCodeUrl}`,
@@ -734,8 +734,8 @@ export default function PreCadastroView({
         } else {
           throw new Error('Não foi possível gerar a transação PIX. Tente novamente.');
         }
-      } 
-      
+      }
+
       else if (paymentMethod === 'card') {
         // Validate credit card inputs
         if (!cardData.number || !cardData.name || !cardData.expiry || !cardData.cvv) {
@@ -848,7 +848,7 @@ export default function PreCadastroView({
           <div className="w-16 h-16 bg-rose-50 text-rose-500 rounded-2xl flex items-center justify-center mx-auto shadow-inner animate-bounce">
             <ShieldAlert className="w-8 h-8" />
           </div>
-          
+
           {inviteTokenError === 'USED' ? (
             <>
               <h3 className="text-lg font-black text-[#002b5c] tracking-tight uppercase">CONVITE JÁ UTILIZADO</h3>
@@ -947,7 +947,7 @@ export default function PreCadastroView({
           <h2 className="text-3xl font-black text-[#002b5c] tracking-tight mb-4">
             PRÉ-CADASTRO RECEBIDO!
           </h2>
-          
+
           <div className="bg-emerald-50/50 rounded-3xl p-6 border border-emerald-100 text-left mb-8">
             <p className="text-emerald-800 text-sm font-bold leading-relaxed mb-3">
               Olá, {formData.name.split(' ')[0]}! Seu pagamento do Kit de Adesão foi confirmado!
@@ -979,8 +979,8 @@ export default function PreCadastroView({
 
           <hr className="my-8 border-slate-100" />
 
-          <button 
-            onClick={onBack} 
+          <button
+            onClick={onBack}
             className="w-full bg-[#002b5c] text-white py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-[#002b5c]/25 hover:brightness-110 active:scale-95 transition-all"
           >
             VOLTAR PARA A LOJA
@@ -1000,7 +1000,7 @@ export default function PreCadastroView({
 
       {/* Main card */}
       <div className="max-w-4xl w-full mx-auto bg-white rounded-[2.5rem] shadow-2xl border border-slate-100 overflow-hidden flex flex-col md:flex-row z-10 animate-in fade-in-50 duration-300">
-        
+
         {/* Left Side: Brand presentation */}
         <div className="w-full md:w-2/5 bg-[#002b5c] p-10 md:p-12 text-white flex flex-col justify-between relative overflow-hidden">
           {/* Subtle nature SVG pattern */}
@@ -1014,7 +1014,7 @@ export default function PreCadastroView({
             <h1 className="text-3xl font-black tracking-tighter italic leading-none mb-6">
               ONBIO<span className="text-emerald-400">.</span>
             </h1>
-            
+
             {referredManager && (
               <div className="bg-white/10 backdrop-blur-md border border-white/15 p-5 rounded-2xl mb-8 flex items-center gap-4">
                 <div className="w-10 h-10 bg-emerald-500 rounded-full flex items-center justify-center text-xs font-black">
@@ -1049,7 +1049,7 @@ export default function PreCadastroView({
 
         {/* Right Side: Multi-step Form */}
         <div className="w-full md:w-3/5 p-10 md:p-12 flex flex-col justify-between">
-          
+
           {/* Header & Steps Indicator */}
           <div>
             <div className="flex justify-between items-center mb-8">
@@ -1057,8 +1057,8 @@ export default function PreCadastroView({
                 <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-ping" />
                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Pré-Cadastro Parceiro</span>
               </div>
-              <button 
-                onClick={() => setShowRecoveryModal(true)} 
+              <button
+                onClick={() => setShowRecoveryModal(true)}
                 className="text-[10px] font-black text-[#002b5c] uppercase tracking-widest hover:underline flex items-center gap-1.5"
               >
                 <HelpCircle className="w-3.5 h-3.5" /> Recuperar Cadastro
@@ -1074,12 +1074,10 @@ export default function PreCadastroView({
 
                 return (
                   <div key={s} className="space-y-1.5">
-                    <div className={`h-1.5 rounded-full transition-all duration-300 ${
-                      isCompleted ? 'bg-emerald-500' : isActive ? 'bg-[#002b5c]' : 'bg-slate-100'
-                    }`} />
-                    <span className={`text-[9px] font-black uppercase tracking-wider block text-center ${
-                      isActive ? 'text-[#002b5c]' : 'text-slate-400'
-                    }`}>{stepNames[s]}</span>
+                    <div className={`h-1.5 rounded-full transition-all duration-300 ${isCompleted ? 'bg-emerald-500' : isActive ? 'bg-[#002b5c]' : 'bg-slate-100'
+                      }`} />
+                    <span className={`text-[9px] font-black uppercase tracking-wider block text-center ${isActive ? 'text-[#002b5c]' : 'text-slate-400'
+                      }`}>{stepNames[s]}</span>
                   </div>
                 );
               })}
@@ -1098,36 +1096,36 @@ export default function PreCadastroView({
               {currentStep === 'ident' && (
                 <div className="space-y-5 animate-in fade-in-50 duration-300">
                   <h3 className="text-sm font-black text-[#002b5c] uppercase tracking-wider mb-2">1. Dados de Identificação</h3>
-                  
+
                   <div className="space-y-1">
                     <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Nome Completo *</label>
-                    <input 
-                      type="text" 
-                      value={formData.name} 
-                      onChange={e => setFormData({ ...formData, name: e.target.value })} 
-                      placeholder="Ex: João da Silva" 
+                    <input
+                      type="text"
+                      value={formData.name}
+                      onChange={e => setFormData({ ...formData, name: e.target.value })}
+                      placeholder="Ex: João da Silva"
                       className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">E-mail *</label>
-                    <input 
-                      type="email" 
-                      value={formData.email} 
-                      onChange={e => setFormData({ ...formData, email: e.target.value })} 
-                      placeholder="Ex: joao@email.com" 
+                    <input
+                      type="email"
+                      value={formData.email}
+                      onChange={e => setFormData({ ...formData, email: e.target.value })}
+                      placeholder="Ex: joao@email.com"
                       className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">CPF *</label>
-                    <input 
-                      type="text" 
-                      value={formData.cpf} 
-                      onChange={e => setFormData({ ...formData, cpf: maskCPF(e.target.value) })} 
-                      placeholder="000.000.000-00" 
+                    <input
+                      type="text"
+                      value={formData.cpf}
+                      onChange={e => setFormData({ ...formData, cpf: maskCPF(e.target.value) })}
+                      placeholder="000.000.000-00"
                       maxLength={14}
                       className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                     />
@@ -1136,21 +1134,21 @@ export default function PreCadastroView({
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Celular *</label>
-                      <input 
-                        type="text" 
-                        value={formData.phone} 
-                        onChange={e => setFormData({ ...formData, phone: maskPhone(e.target.value) })} 
-                        placeholder="(00) 00000-0000" 
+                      <input
+                        type="text"
+                        value={formData.phone}
+                        onChange={e => setFormData({ ...formData, phone: maskPhone(e.target.value) })}
+                        placeholder="(00) 00000-0000"
                         maxLength={15}
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                       />
                     </div>
                     <div className="space-y-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Data Nascimento *</label>
-                      <input 
-                        type="date" 
-                        value={formData.birthDate} 
-                        onChange={e => setFormData({ ...formData, birthDate: e.target.value })} 
+                      <input
+                        type="date"
+                        value={formData.birthDate}
+                        onChange={e => setFormData({ ...formData, birthDate: e.target.value })}
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                       />
                     </div>
@@ -1161,14 +1159,14 @@ export default function PreCadastroView({
               {currentStep === 'address' && (
                 <div className="space-y-5 animate-in fade-in-50 duration-300">
                   <h3 className="text-sm font-black text-[#002b5c] uppercase tracking-wider mb-2">2. Endereço e Cálculo do Frete</h3>
-                  
+
                   <div className="grid grid-cols-3 gap-4">
                     <div className="col-span-1 space-y-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">CEP *</label>
-                      <input 
-                        type="text" 
-                        value={formData.address.zipCode} 
-                        onChange={handleCEPChange} 
+                      <input
+                        type="text"
+                        value={formData.address.zipCode}
+                        onChange={handleCEPChange}
                         maxLength={9}
                         placeholder="00000-000"
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
@@ -1176,10 +1174,10 @@ export default function PreCadastroView({
                     </div>
                     <div className="col-span-2 space-y-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Rua/Logradouro *</label>
-                      <input 
-                        type="text" 
-                        value={formData.address.street} 
-                        onChange={e => setFormData({ ...formData, address: { ...formData.address, street: e.target.value } })} 
+                      <input
+                        type="text"
+                        value={formData.address.street}
+                        onChange={e => setFormData({ ...formData, address: { ...formData.address, street: e.target.value } })}
                         placeholder="Logradouro"
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                       />
@@ -1189,20 +1187,20 @@ export default function PreCadastroView({
                   <div className="grid grid-cols-3 gap-4">
                     <div className="space-y-1 col-span-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Número *</label>
-                      <input 
-                        type="text" 
-                        value={formData.address.number} 
-                        onChange={e => setFormData({ ...formData, address: { ...formData.address, number: e.target.value } })} 
+                      <input
+                        type="text"
+                        value={formData.address.number}
+                        onChange={e => setFormData({ ...formData, address: { ...formData.address, number: e.target.value } })}
                         placeholder="Nº"
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                       />
                     </div>
                     <div className="space-y-1 col-span-2">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Bairro *</label>
-                      <input 
-                        type="text" 
-                        value={formData.address.neighborhood} 
-                        onChange={e => setFormData({ ...formData, address: { ...formData.address, neighborhood: e.target.value } })} 
+                      <input
+                        type="text"
+                        value={formData.address.neighborhood}
+                        onChange={e => setFormData({ ...formData, address: { ...formData.address, neighborhood: e.target.value } })}
                         placeholder="Bairro"
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                       />
@@ -1212,20 +1210,20 @@ export default function PreCadastroView({
                   <div className="grid grid-cols-3 gap-4">
                     <div className="space-y-1 col-span-2">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Cidade *</label>
-                      <input 
-                        type="text" 
-                        value={formData.address.city} 
-                        onChange={e => setFormData({ ...formData, address: { ...formData.address, city: e.target.value } })} 
+                      <input
+                        type="text"
+                        value={formData.address.city}
+                        onChange={e => setFormData({ ...formData, address: { ...formData.address, city: e.target.value } })}
                         placeholder="Cidade"
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                       />
                     </div>
                     <div className="space-y-1 col-span-1">
                       <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Estado (UF) *</label>
-                      <input 
-                        type="text" 
-                        value={formData.address.state} 
-                        onChange={e => setFormData({ ...formData, address: { ...formData.address, state: e.target.value.toUpperCase() } })} 
+                      <input
+                        type="text"
+                        value={formData.address.state}
+                        onChange={e => setFormData({ ...formData, address: { ...formData.address, state: e.target.value.toUpperCase() } })}
                         placeholder="UF"
                         maxLength={2}
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all text-center"
@@ -1252,11 +1250,10 @@ export default function PreCadastroView({
                               type="button"
                               key={option.id}
                               onClick={() => setSelectedShipping(option)}
-                              className={`p-5 rounded-3xl border-2 text-left transition-all ${
-                                isSelected 
-                                  ? 'border-[#002b5c] bg-[#002b5c]/5' 
+                              className={`p-5 rounded-3xl border-2 text-left transition-all ${isSelected
+                                  ? 'border-[#002b5c] bg-[#002b5c]/5'
                                   : 'border-slate-100 hover:border-slate-200 bg-white'
-                              }`}
+                                }`}
                             >
                               <div className="flex justify-between items-start mb-2">
                                 <span className="text-xs font-bold text-[#002b5c]">{option.name}</span>
@@ -1286,10 +1283,10 @@ export default function PreCadastroView({
 
                   <div className="space-y-1">
                     <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Chave PIX Principal (E-mail, Celular ou CPF) *</label>
-                    <input 
-                      type="text" 
-                      value={formData.bankAccount.pixKey} 
-                      onChange={e => setFormData({ ...formData, bankAccount: { ...formData.bankAccount, pixKey: e.target.value } })} 
+                    <input
+                      type="text"
+                      value={formData.bankAccount.pixKey}
+                      onChange={e => setFormData({ ...formData, bankAccount: { ...formData.bankAccount, pixKey: e.target.value } })}
                       placeholder="Sua chave PIX"
                       className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                     />
@@ -1325,11 +1322,10 @@ export default function PreCadastroView({
                     <button
                       type="button"
                       onClick={() => { setPaymentMethod('pix'); setPixData(null); }}
-                      className={`p-5 rounded-3xl border-2 flex items-center justify-center gap-3 transition-all ${
-                        paymentMethod === 'pix' 
-                          ? 'border-[#002b5c] bg-[#002b5c]/5 text-[#002b5c]' 
+                      className={`p-5 rounded-3xl border-2 flex items-center justify-center gap-3 transition-all ${paymentMethod === 'pix'
+                          ? 'border-[#002b5c] bg-[#002b5c]/5 text-[#002b5c]'
                           : 'border-slate-100 bg-white text-slate-400 hover:text-slate-600'
-                      }`}
+                        }`}
                     >
                       <Sparkles className="w-5 h-5" />
                       <span className="text-xs font-black uppercase tracking-wider">PIX Imediato</span>
@@ -1337,11 +1333,10 @@ export default function PreCadastroView({
                     <button
                       type="button"
                       onClick={() => setPaymentMethod('card')}
-                      className={`p-5 rounded-3xl border-2 flex items-center justify-center gap-3 transition-all ${
-                        paymentMethod === 'card' 
-                          ? 'border-[#002b5c] bg-[#002b5c]/5 text-[#002b5c]' 
+                      className={`p-5 rounded-3xl border-2 flex items-center justify-center gap-3 transition-all ${paymentMethod === 'card'
+                          ? 'border-[#002b5c] bg-[#002b5c]/5 text-[#002b5c]'
                           : 'border-slate-100 bg-white text-slate-400 hover:text-slate-600'
-                      }`}
+                        }`}
                     >
                       <CreditCard className="w-5 h-5" />
                       <span className="text-xs font-black uppercase tracking-wider">Cartão de Crédito</span>
@@ -1352,7 +1347,7 @@ export default function PreCadastroView({
                   {paymentMethod === 'pix' && pixData && (
                     <div className="bg-emerald-50/50 border border-emerald-100 p-6 rounded-[2rem] text-center space-y-5 animate-in zoom-in-95 duration-300">
                       <p className="text-xs text-emerald-800 font-bold">Aponte a câmera para o QR Code ou copie o código Pix abaixo:</p>
-                      
+
                       <div className="bg-white p-4 rounded-3xl shadow-inner inline-block mx-auto">
                         <img src={pixData.qrCodeUrl} alt="QR Code PIX" className="w-48 h-48" />
                       </div>
@@ -1384,7 +1379,7 @@ export default function PreCadastroView({
                   {/* Credit Card Inputs */}
                   {paymentMethod === 'card' && (
                     <div className="space-y-4 border border-slate-100 p-6 rounded-3xl bg-slate-50/50 animate-in fade-in-50 duration-300">
-                      
+
                       {/* Premium mock Card */}
                       <div className="bg-gradient-to-tr from-[#002b5c] to-emerald-950 p-6 rounded-3xl text-white shadow-xl flex flex-col justify-between h-44 mb-4 select-none relative overflow-hidden">
                         <div className="absolute right-0 top-0 w-32 h-32 bg-emerald-500/10 rounded-full filter blur-xl" />
@@ -1411,8 +1406,8 @@ export default function PreCadastroView({
 
                       <div className="space-y-1">
                         <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Número do Cartão *</label>
-                        <input 
-                          type="text" 
+                        <input
+                          type="text"
                           value={cardData.number}
                           onChange={e => setCardData({ ...cardData, number: e.target.value.replace(/\D/g, '').replace(/(\d{4})(?=\d)/g, '$1 ') })}
                           maxLength={19}
@@ -1423,8 +1418,8 @@ export default function PreCadastroView({
 
                       <div className="space-y-1">
                         <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Nome no Cartão *</label>
-                        <input 
-                          type="text" 
+                        <input
+                          type="text"
                           value={cardData.name}
                           onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })}
                           placeholder="EX: JOAO DA SILVA"
@@ -1435,8 +1430,8 @@ export default function PreCadastroView({
                       <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-1">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Validade *</label>
-                          <input 
-                            type="text" 
+                          <input
+                            type="text"
                             value={cardData.expiry}
                             onChange={e => {
                               let val = e.target.value.replace(/\D/g, '');
@@ -1452,8 +1447,8 @@ export default function PreCadastroView({
                         </div>
                         <div className="space-y-1">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV *</label>
-                          <input 
-                            type="text" 
+                          <input
+                            type="text"
                             value={cardData.cvv}
                             onChange={e => setCardData({ ...cardData, cvv: e.target.value.replace(/\D/g, '') })}
                             maxLength={4}
@@ -1562,7 +1557,7 @@ export default function PreCadastroView({
       {showRecoveryModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-6 z-50 animate-in fade-in-30">
           <div className="bg-white rounded-[2rem] shadow-2xl p-8 max-w-md w-full border border-slate-100 animate-in zoom-in-95 duration-300 relative">
-            
+
             <h3 className="text-lg font-black text-[#002b5c] tracking-tight mb-2">Recuperar Pré-Cadastro</h3>
             <p className="text-slate-500 text-xs leading-relaxed mb-6">
               Se você já enviou seu pré-cadastro anteriormente mas o pagamento PIX expirou ou você deseja trocar a forma de pagamento, digite seu e-mail abaixo para recuperar o processo de onde parou.
@@ -1571,10 +1566,10 @@ export default function PreCadastroView({
             <div className="space-y-4">
               <div className="space-y-1">
                 <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">E-mail Cadastrado *</label>
-                <input 
-                  type="email" 
-                  value={recoveryEmail} 
-                  onChange={e => setRecoveryEmail(e.target.value)} 
+                <input
+                  type="email"
+                  value={recoveryEmail}
+                  onChange={e => setRecoveryEmail(e.target.value)}
                   placeholder="Seu e-mail"
                   className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                 />

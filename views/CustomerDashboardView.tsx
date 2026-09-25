@@ -580,7 +580,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             user.phone ? user.phone.replace(/\D/g, '') : undefined
           );
 
-          if (paymentResult.status === 'approved') {
+          if (paymentResult.status === 'approved' || paymentResult.status === 'in_process' || paymentResult.status === 'pending') {
             if (shouldSaveCard && selectedCardId === 'new') {
               try {
                 const lastFour = cardNumber.slice(-4);
@@ -595,9 +595,12 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                 console.error('Error saving card:', saveErr);
               }
             }
-            // The server-side Edge Function (process-payment) already updated the DB status to APPROVED.
-            // We don't try to update it from the client side to avoid RLS security errors.
-            setSuccessMessage("Pagamento aprovado com sucesso! Se o status não atualizar em instantes, recarregue a página.");
+            
+            if (paymentResult.status === 'approved') {
+              setSuccessMessage("Pagamento aprovado com sucesso! Se o status não atualizar em instantes, recarregue a página.");
+            } else {
+              setSuccessMessage("Pagamento em processamento! Aguarde a confirmação em seus pedidos.");
+            }
             setTimeout(() => setSuccessMessage(null), 5000);
             releaseLock();
           } else {

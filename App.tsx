@@ -449,7 +449,7 @@ const App: React.FC = () => {
   // Gatilho de Verificação de Contrato (Afiliados e Gestores apenas)
   useEffect(() => {
     console.log('[Contract Debug] currentUser:', currentUser?.role, 'isLoadingAuth:', isLoadingAuth);
-    if (currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole))) {
+    if (currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER].includes(currentUser.role as UserRole))) {
       if (!isLoadingAuth) {
         checkContractAcceptance(currentUser.id);
       }
@@ -559,7 +559,7 @@ const App: React.FC = () => {
   // Cálculo de Descontos por Categoria/Subcategoria (Afiliado/Gerente e demais funções não-cliente)
   // Regra: Desconto da Categoria tem prioridade. Se for 0, usa o desconto da Subcategoria do produto.
   const productsWithDiscounts = React.useMemo(() => {
-    const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA', 'ADMIN'];
+    const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'ADMIN'];
     const affiliate = (activeAffiliate && !activeAffiliate.deletedAt) ? activeAffiliate : (NON_CUSTOMER_ROLES.includes(currentUser?.role || '') && !currentUser?.deletedAt ? currentUser : null);
 
     if (!affiliate) return products;
@@ -1547,7 +1547,7 @@ const App: React.FC = () => {
           let userIdsToLoad = new Set<string>([currentUser.id]);
           let affiliateIdsQuery = [currentUser.id];
 
-          if ([UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole)) {
+          if ([UserRole.MANAGER].includes(currentUser.role as UserRole)) {
             const { data: teamMembers } = await supabase
               .from('users')
               .select('*')
@@ -2228,7 +2228,7 @@ const App: React.FC = () => {
 
       // Geração automática de código se for parceiro e não tiver um
       let finalAffiliateCode = user.affiliateCode;
-      const rolesWithCode = [UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA];
+      const rolesWithCode = [UserRole.AFFILIATE, UserRole.MANAGER];
       if (rolesWithCode.includes(user.role as UserRole) && !finalAffiliateCode) {
         finalAffiliateCode = generateAffiliateCode();
       }
@@ -2305,6 +2305,9 @@ const App: React.FC = () => {
       console.log('[handleUpdateUser] Iniciando atualização:', { id, updates });
 
       const dbUpdates: any = {};
+      if (updates.name !== undefined) {
+        dbUpdates.name = updates.name.trim();
+      }
       if (updates.email !== undefined) {
         const cleanEmail = updates.email.trim().toLowerCase();
         if (!cleanEmail || !cleanEmail.includes('@')) {
@@ -2333,7 +2336,7 @@ const App: React.FC = () => {
       let autoAffiliateCode: string | undefined = undefined;
       const currentUserData = users.find(u => u.id === id) || (currentUser?.id === id ? currentUser : null);
       const targetRole = updates.role || currentUserData?.role;
-      const rolesWithCode = [UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA];
+      const rolesWithCode = [UserRole.AFFILIATE, UserRole.MANAGER];
 
       if (targetRole && rolesWithCode.includes(targetRole as UserRole) &&
         !currentUserData?.affiliateCode && !updates.affiliateCode) {
@@ -2781,7 +2784,7 @@ const App: React.FC = () => {
     
     // Auto-atribuição para todos os não-clientes comprando em sua própria conta
     // NÃO auto-atribuir se o usuário estiver desativado
-    const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA', 'ADMIN'];
+    const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'ADMIN'];
     if (!finalAffiliateId && currentUser?.role && NON_CUSTOMER_ROLES.includes(currentUser.role) && !currentUser.deletedAt) {
       console.log('[Order] Auto-atribuição detectada para usuário logado:', currentUser.name, 'Role:', currentUser.role);
       finalAffiliateId = currentUser.id;
@@ -3064,14 +3067,6 @@ const App: React.FC = () => {
 
           if (isSelfPurchase) {
             directRate = rules.SELF_PURCHASE_PERCENTAGE ?? 0.15;
-          } else if (sellerRole === UserRole.MANAGER) {
-            directRate = rules.MANAGER_BASE_PERCENTAGE ?? 0.05;
-          } else if (sellerRole === UserRole.SUPERVISORA) {
-            directRate = rules.SUPERVISOR_PERCENTAGE ?? 0.025;
-          } else if (sellerRole === UserRole.EMBAIXADORA) {
-            directRate = rules.AMBASSADOR_PERCENTAGE ?? 0.02;
-          } else if (sellerRole === UserRole.DIRETORA_EXECUTIVA) {
-            directRate = rules.EXECUTIVE_DIRECTOR_PERCENTAGE ?? 0.01;
           }
 
           const autoCommissions: Commission[] = [{
@@ -3086,7 +3081,8 @@ const App: React.FC = () => {
           }];
 
           // Upline indirect commissions
-          let chainUser = users.find(u => u.id === sellerUser?.managerId);
+          const initialChainManagerId = sellerUser?.managerId || orderWithAffiliate.managerId;
+          let chainUser = initialChainManagerId ? users.find(u => u.id === initialChainManagerId) : null;
           let safety = 0;
 
           while (chainUser && safety < 10) {
@@ -3094,20 +3090,24 @@ const App: React.FC = () => {
             let teamRate = 0;
             const currentRole = chainUser.role;
 
-            // REGRA DE NÃO CUMULATIVIDADE:
+            // Clientes (CUSTOMER) não recebem comissão de equipe. Pula para o gestor acima.
+            if (currentRole === UserRole.CUSTOMER) {
+              chainUser = users.find(u => u.id === chainUser!.managerId);
+              continue;
+            }
             // Os percentuais não são acumulativos. Cada líder recebe estritamente a taxa correspondente.
             // 1. O primeiro líder na linha ascendente recebe a comissão base de Gestor/Equipe (5,0%) e nada mais.
             // 2. Os líderes superiores recebem exclusivamente a taxa do seu respectivo cargo (Supervisor 2,5%, Embaixador 2,0%, Diretor 1,0%), sem acumular faixas inferiores.
             if (!managerPaid) {
               teamRate += (rules.MANAGER_BASE_PERCENTAGE ?? 0.05);
               managerPaid = true;
-            } else if (!supervisorPaid && currentRole === UserRole.SUPERVISORA) {
+            } else if (!supervisorPaid && currentRole === UserRole.MANAGER) {
               teamRate += (rules.SUPERVISOR_PERCENTAGE ?? 0.025);
               supervisorPaid = true;
-            } else if (!ambassadorPaid && currentRole === UserRole.EMBAIXADORA) {
+            } else if (!ambassadorPaid && currentRole === UserRole.MANAGER) {
               teamRate += (rules.AMBASSADOR_PERCENTAGE ?? 0.02);
               ambassadorPaid = true;
-            } else if (!executivePaid && currentRole === UserRole.DIRETORA_EXECUTIVA) {
+            } else if (!executivePaid && currentRole === UserRole.MANAGER) {
               teamRate += (rules.EXECUTIVE_DIRECTOR_PERCENTAGE ?? 0.01);
               executivePaid = true;
             }
@@ -3366,16 +3366,6 @@ const App: React.FC = () => {
             var ambassadorPaid = false;
             var executivePaid = false;
 
-            if (sellerRole === UserRole.MANAGER) {
-              directRate = rules.MANAGER_BASE_PERCENTAGE ?? 0.05;
-            } else if (sellerRole === UserRole.SUPERVISORA) {
-              directRate = rules.SUPERVISOR_PERCENTAGE ?? 0.025;
-            } else if (sellerRole === UserRole.EMBAIXADORA) {
-              directRate = rules.AMBASSADOR_PERCENTAGE ?? 0.02;
-            } else if (sellerRole === UserRole.DIRETORA_EXECUTIVA) {
-              directRate = rules.EXECUTIVE_DIRECTOR_PERCENTAGE ?? 0.01;
-            }
-
             const affiliateCommissionAmount = baseAmountForCommission * directRate;
 
             newCommissions.push({
@@ -3391,7 +3381,8 @@ const App: React.FC = () => {
           } // end isSelfPurchase else
 
           const sellerUser = users.find(u => u.id === order.affiliateId);
-          let currentUserInChain = sellerUser?.managerId ? users.find(u => u.id === sellerUser.managerId) : null;
+          const initialChainManagerId = sellerUser?.managerId || order.managerId;
+          let currentUserInChain = initialChainManagerId ? users.find(u => u.id === initialChainManagerId) : null;
           let safetyCounter = 0;
           if (typeof managerPaid === 'undefined') {
             var managerPaid = false;
@@ -3405,6 +3396,12 @@ const App: React.FC = () => {
             const uplineUser = currentUserInChain;
             let teamRate = 0;
             const currentRole = uplineUser.role;
+
+            // Clientes (CUSTOMER) não recebem comissão de equipe. Pula para o gestor acima.
+            if (currentRole === UserRole.CUSTOMER) {
+              currentUserInChain = users.find(u => u.id === uplineUser.managerId);
+              continue;
+            }
 
             if (!managerPaid) {
               let baseManager = rules.MANAGER_BASE_PERCENTAGE ?? 0.05;
@@ -3435,13 +3432,13 @@ const App: React.FC = () => {
               }
               teamRate += baseManager;
               managerPaid = true;
-            } else if (!supervisorPaid && currentRole === UserRole.SUPERVISORA) {
+            } else if (!supervisorPaid && currentRole === UserRole.MANAGER) {
               teamRate += (rules.SUPERVISOR_PERCENTAGE ?? 0.025);
               supervisorPaid = true;
-            } else if (!ambassadorPaid && currentRole === UserRole.EMBAIXADORA) {
+            } else if (!ambassadorPaid && currentRole === UserRole.MANAGER) {
               teamRate += (rules.AMBASSADOR_PERCENTAGE ?? 0.02);
               ambassadorPaid = true;
-            } else if (!executivePaid && currentRole === UserRole.DIRETORA_EXECUTIVA) {
+            } else if (!executivePaid && currentRole === UserRole.MANAGER) {
               teamRate += (rules.EXECUTIVE_DIRECTOR_PERCENTAGE ?? 0.01);
               executivePaid = true;
             }
@@ -4594,7 +4591,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (currentUser?.role === UserRole.ADMIN) {
       handleAdminLoad();
-    } else if ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser?.role as UserRole)) {
+    } else if ([UserRole.AFFILIATE, UserRole.MANAGER].includes(currentUser?.role as UserRole)) {
       handleAffiliateLoad();
     }
   }, [currentUser?.id]);
@@ -5030,7 +5027,7 @@ const App: React.FC = () => {
             </Suspense>
           )}
 
-          {view === 'dashboard' && currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(currentUser.role as UserRole) || currentUser.role === UserRole.ADMIN) && (() => {
+          {view === 'dashboard' && currentUser && ([UserRole.AFFILIATE, UserRole.MANAGER].includes(currentUser.role as UserRole) || currentUser.role === UserRole.ADMIN) && (() => {
             // --- CAMADA 1 DE SEGURANÇA: filtrar dados antes de expor ao painel do afiliado/gestor ---
 
             // Função auxiliar de hierarquia (downline check)
@@ -5086,6 +5083,15 @@ const App: React.FC = () => {
                   bankAccount: u.id === currentUser.id ? u.bankAccount : undefined,
                 } as any));
 
+            // Retorna toda a rede descendente recursivamente limitando até a 4ª geração
+            const getFullDownline = (uid: string, visited = new Set<string>(), depth: number = 1): User[] => {
+              if (visited.has(uid) || depth > 4) return []; // proteção contra referência circular e limite de nível
+              visited.add(uid);
+              const direct = users.filter(u => u.managerId === uid && !u.deletedAt);
+              return direct.flatMap(u => [u, ...getFullDownline(u.id, visited, depth + 1)]);
+            };
+            const fullTeam = getFullDownline(currentUser.id);
+
             return (
               <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
                 <DashboardView
@@ -5097,7 +5103,7 @@ const App: React.FC = () => {
                   onRequestAffiliate={handleRequestAffiliate}
                   onWithdrawalRequest={handleWithdrawalRequest}
                   withdrawalRequests={dashboardWithdrawals}
-                  team={users.filter(u => u.managerId === currentUser.id)}
+                  team={fullTeam}
                   tiers={tiers}
                   rules={rules}
                   onDeleteUser={handleDeleteUser}

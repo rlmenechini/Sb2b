@@ -75,8 +75,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     );
   }
 
-  const isLeader = [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(user.role as UserRole);
-  
+  const isLeader = user.role === UserRole.MANAGER;
+
   // Helper para verificar se um afiliado está na rede (downline) de um membro específico
   const isDownlineOf = (affiliateId: string | undefined, memberId: string): boolean => {
     if (!affiliateId) return false;
@@ -117,31 +117,34 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
   const [teamRoleFilter, setTeamRoleFilter] = useState<string>('ALL');
+  const [teamManagerFilter, setTeamManagerFilter] = useState<string>('ALL');
 
+  // Retorna o percentual que o usuário logado ganha sobre a venda de um membro,
+  // calculado pela GERAÇÃO (distância na cadeia), não pelo cargo.
+  // Geração 1 (direto) → 5% | 2 → 2,5% | 3 → 2% | 4 → 1% | 5+ → 0%
   const getUserEarnedPercentage = (memberId: string): number => {
+    const getGeneration = (nodeId: string | undefined, depth: number): number => {
+      if (!nodeId || depth > 10) return -1;
+      if (nodeId === user.id) return depth;
+      const node = allUsers.find(u => u.id === nodeId);
+      if (!node || !node.managerId) return -1;
+      return getGeneration(node.managerId, depth + 1);
+    };
+
     const memberNode = allUsers.find(u => u.id === memberId);
     if (!memberNode) return 0;
-    
-    // Se for indicado DIRETO (o usuário logado é o primeiro líder na linha ascendente):
-    // Recebe a taxa configurada no campo 'Comissão Base 1º Nível'
-    if (memberNode.managerId === user.id) {
-      return Number(((rules?.MANAGER_BASE_PERCENTAGE ?? 0.05) * 100).toFixed(2));
+
+    const generation = getGeneration(memberNode.managerId, 1);
+
+    switch (generation) {
+      case 1: return Number(((rules?.MANAGER_BASE_PERCENTAGE ?? 0.05) * 100).toFixed(2));
+      case 2: return Number(((rules?.SUPERVISOR_PERCENTAGE ?? 0.025) * 100).toFixed(2));
+      case 3: return Number(((rules?.AMBASSADOR_PERCENTAGE ?? 0.02) * 100).toFixed(2));
+      case 4: return Number(((rules?.EXECUTIVE_DIRECTOR_PERCENTAGE ?? 0.01) * 100).toFixed(2));
+      default: return 0;
     }
-    
-    // Se for rede INDIRETA, ganha o percentual de acordo com a função do usuário logado
-    if (user.role === UserRole.DIRETORA_EXECUTIVA) {
-      return Number(((rules?.EXECUTIVE_DIRECTOR_PERCENTAGE ?? 0.01) * 100).toFixed(2));
-    }
-    if (user.role === UserRole.EMBAIXADORA) {
-      return Number(((rules?.AMBASSADOR_PERCENTAGE ?? 0.02) * 100).toFixed(2));
-    }
-    if (user.role === UserRole.SUPERVISORA) {
-      return Number(((rules?.SUPERVISOR_PERCENTAGE ?? 0.025) * 100).toFixed(2));
-    }
-    
-    // Gestora não ganha sobre rede indireta (ou ganha 0)
-    return 0;
   };
+
 
   const months = [
     'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -217,7 +220,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     setDirectSalesPage(1);
     setSalesPage(1);
     setNetworkPage(1);
-  }, [searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter, teamRoleFilter]);
+  }, [searchTerm, salesStatusFilter, salesMonthFilter, salesYearFilter, teamRoleFilter, teamManagerFilter]);
 
   React.useEffect(() => {
     const hasRecentOrders = orders.some(o => (Date.now() - new Date(o.createdAt).getTime()) < 20000);
@@ -273,19 +276,19 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   useEffect(() => {
     let intervalId: any;
-    
+
     if (isLeader && activeSubTab === 'invites') {
       fetchInvitationLinks();
-      
+
       // Poll every 10 seconds to keep the status updated automatically
       intervalId = setInterval(fetchInvitationLinks, 10000);
-      
+
       // Also refresh on window focus for instant feedback when returning to this tab
       const handleFocus = () => {
         fetchInvitationLinks();
       };
       window.addEventListener('focus', handleFocus);
-      
+
       return () => {
         clearInterval(intervalId);
         window.removeEventListener('focus', handleFocus);
@@ -379,8 +382,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     setIsPaying(null);
   };
 
-  const MINIMUM_WITHDRAWAL = typeof rules?.MIN_WITHDRAWAL_AMOUNT === 'number' 
-    ? rules.MIN_WITHDRAWAL_AMOUNT 
+  const MINIMUM_WITHDRAWAL = typeof rules?.MIN_WITHDRAWAL_AMOUNT === 'number'
+    ? rules.MIN_WITHDRAWAL_AMOUNT
     : (typeof rules?.min_withdrawal === 'number' ? rules.min_withdrawal : 100.00);
 
   // --- MÁSCARAS ---
@@ -554,8 +557,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       ? Math.min(100, (teamTotalVolume / nextTier.minSales) * 100)
       : 100;
 
-    const goalProgress = user.teamGoal && user.teamGoal > 0
-      ? Math.min(100, (teamTotalVolume / user.teamGoal) * 100)
+    let effectiveTeamGoal = user.teamGoal;
+    if (!effectiveTeamGoal || effectiveTeamGoal === 0) {
+      if (user.role === UserRole.MANAGER) effectiveTeamGoal = rules?.GOAL_MANAGER_TEAM || 0;
+      else if (user.role === UserRole.SUPERVISOR) effectiveTeamGoal = rules?.GOAL_SUPERVISOR_TEAM || 0;
+      else if (user.role === UserRole.AMBASSADOR) effectiveTeamGoal = rules?.GOAL_AMBASSADOR_TEAM || 0;
+      else if (user.role === UserRole.EXECUTIVE) effectiveTeamGoal = rules?.GOAL_EXECUTIVE_TEAM || 0;
+    }
+
+    const goalProgress = effectiveTeamGoal && effectiveTeamGoal > 0
+      ? Math.min(100, (teamTotalVolume / effectiveTeamGoal) * 100)
       : 0;
 
     // Dados para o Gráfico Mensal
@@ -587,26 +598,31 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       value: p.total
     }));
 
-    // Rank de Afiliados (Top 10)
-    const salesByAffiliate: Record<string, number> = {};
+    // Rank de Gestores (Top 10)
+    const salesByManager: Record<string, number> = {};
     orders
       .filter(o => {
         const orderDate = new Date(o.createdAt);
         return VALID_SALE_STATUSES.includes(o.status as any) &&
-               o.affiliateId &&
-               o.affiliateId !== user.id &&
-               isDownlineOf(o.affiliateId, user.id) &&
-               orderDate.getMonth() === currentMonth &&
-               orderDate.getFullYear() === currentYear;
+          o.affiliateId &&
+          isDownlineOf(o.affiliateId, user.id) &&
+          orderDate.getMonth() === currentMonth &&
+          orderDate.getFullYear() === currentYear;
       })
       .forEach(o => {
-        salesByAffiliate[o.affiliateId!] = (salesByAffiliate[o.affiliateId!] || 0) + (o.total - (o.shippingCost || 0));
+        let targetManagerId = o.affiliateId!;
+        const seller = allUsers.find(u => u.id === o.affiliateId);
+        if (seller && seller.role !== UserRole.MANAGER) {
+          targetManagerId = seller.managerId || o.affiliateId!;
+        }
+
+        salesByManager[targetManagerId] = (salesByManager[targetManagerId] || 0) + (o.total - (o.shippingCost || 0));
       });
 
-    const affiliateSalesRank = Object.entries(salesByAffiliate)
+    const affiliateSalesRank = Object.entries(salesByManager)
       .filter(([id]) => id !== user.id)
       .map(([id, total]) => ({
-        name: allUsers.find(u => u.id === id)?.name.split(' ')[0] || 'Parceiro',
+        name: allUsers.find(u => u.id === id)?.name.split(' ')[0] || 'Gestor',
         value: total
       }))
       .sort((a, b) => b.value - a.value)
@@ -616,9 +632,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     const withdrawalTotalThisMonth = myWithdrawals
       .filter(w => {
         const d = new Date(w.createdAt);
-        return d.getMonth() === new Date().getMonth() && 
-               d.getFullYear() === new Date().getFullYear() &&
-               (w.status === 'APPROVED' || w.status === 'PENDING');
+        return d.getMonth() === new Date().getMonth() &&
+          d.getFullYear() === new Date().getFullYear() &&
+          (w.status === 'APPROVED' || w.status === 'PENDING');
       })
       .reduce((acc, w) => acc + w.amount, 0);
 
@@ -628,11 +644,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       salesCount: directOrderIds.size, currentTier, nextTier, tierProgress, teamTotalVolume,
       totalWithdrawn, totalWithdrawalPending, teamSize: team.length,
       goalProgress,
+      effectiveTeamGoal,
       monthlySalesData,
       affiliateSalesRank,
       withdrawalTotalThisMonth
     };
-  }, [commissions, orders, tiers, user.id, user.teamGoal, team, withdrawalRequests, filterMonth, filterYear]);
+  }, [commissions, orders, tiers, user.id, user.teamGoal, user.role, team, withdrawalRequests, filterMonth, filterYear, rules]);
 
 
 
@@ -759,8 +776,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           (salesStatusFilter === 'AVAILABLE' && isAvailable);
 
         const commDate = item.order?.createdAt ? new Date(item.order.createdAt) : new Date(item.commission.releaseDate);
-        const matchesDate = (salesMonthFilter === -1 || commDate.getMonth() === salesMonthFilter) && 
-                            (salesYearFilter === -1 || commDate.getFullYear() === salesYearFilter);
+        const matchesDate = (salesMonthFilter === -1 || commDate.getMonth() === salesMonthFilter) &&
+          (salesYearFilter === -1 || commDate.getFullYear() === salesYearFilter);
 
         return matchesClient && matchesStatus && matchesDate;
       });
@@ -803,7 +820,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         default:
           return 0;
       }
-      
+
       if (aVal < bVal) return config.direction === 'asc' ? -1 : 1;
       if (aVal > bVal) return config.direction === 'asc' ? 1 : -1;
       return 0;
@@ -949,11 +966,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           (user.phone || '').replace(/\D/g, '')
         );
 
-        if (paymentResult.status === 'approved') {
+        if (paymentResult.status === 'approved' || paymentResult.status === 'in_process' || paymentResult.status === 'pending') {
           if (shouldSaveCard && selectedCardId === 'new') {
             await saveCard({ userId: user.id, lastFour: cardNumber.slice(-4), brand: paymentMethodId, holderName: cardData.name, cardNumber: cardNumber });
           }
-          setSuccessMessage("Pagamento aprovado!");
+          if (paymentResult.status === 'approved') {
+            setSuccessMessage("Pagamento aprovado!");
+          } else {
+            setSuccessMessage("Pagamento em processamento! Aguarde a confirmação em seus pedidos.");
+          }
           setTimeout(() => setSuccessMessage(null), 5000);
           releaseLock();
         } else {
@@ -1013,8 +1034,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         }
       }
 
-      onUpdateOrder(order.id, { 
-        trackingHistory: result.history, 
+      onUpdateOrder(order.id, {
+        trackingHistory: result.history,
         trackingCode: result.tracking,
         status: newOrderStatus
       });
@@ -1051,26 +1072,26 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   const getStatusInfoInternal = (order: Order) => {
     const { status, shippingLabelUrl, paymentStatus, createdAt } = order;
-    
+
     // Profissionalismo: Forçar status de processamento por pelo menos 15 segundos para transição suave
     const secondsSinceCreation = (now - new Date(createdAt).getTime()) / 1000;
     const isUnderGracePeriod = secondsSinceCreation < 15;
 
     switch (status) {
-      case OrderStatus.APPROVED: 
+      case OrderStatus.APPROVED:
         if (isUnderGracePeriod) {
           return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
         }
-        return shippingLabelUrl 
+        return shippingLabelUrl
           ? { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
           : { label: 'Pagamento Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
-      case OrderStatus.PENDING: 
+      case OrderStatus.PENDING:
         if (paymentStatus === 'approved' || paymentStatus === 'in_process' || paymentStatus === 'processing' || paymentStatus === 'pending') {
           return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
         }
         return { label: 'Aguardando Pagamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
       case OrderStatus.LABEL_GENERATED:
-      case OrderStatus.PRINT_LABEL: 
+      case OrderStatus.PRINT_LABEL:
         return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
       case OrderStatus.IN_TRANSIT:
         return { label: 'Postado', icon: <Truck className="text-cyan-500" size={18} />, color: 'text-cyan-600' };
@@ -1096,7 +1117,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   const renderSortHeader = <T extends string>(label: string, column: T, currentSort: { column: T, direction: SortDirection }, setSort: React.Dispatch<React.SetStateAction<{ column: T, direction: SortDirection }>>, alignRight = false) => {
     return (
-      <th 
+      <th
         className={`px-4 py-3 cursor-pointer hover:bg-slate-200 transition-colors select-none ${alignRight ? 'text-right' : ''}`}
         onClick={() => {
           setSort(prev => ({
@@ -1126,12 +1147,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   if (isAffiliateOrManager) {
     if (user.role === UserRole.AFFILIATE) inactivityGoal = rules?.GOAL_AFFILIATE || 0;
     else if (user.role === UserRole.MANAGER) inactivityGoal = rules?.GOAL_MANAGER_PERSONAL || 0;
-    else if (user.role === UserRole.SUPERVISORA) inactivityGoal = rules?.GOAL_SUPERVISOR_PERSONAL || 0;
-    else if (user.role === UserRole.EMBAIXADORA) inactivityGoal = rules?.GOAL_AMBASSADOR_PERSONAL || 0;
-    else if (user.role === UserRole.DIRETORA_EXECUTIVA) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0;
     else if (user.role === UserRole.ADMIN) inactivityGoal = rules?.GOAL_EXECUTIVE_PERSONAL || 0; // Fallback para permitir que o ADMIN consiga testar o painel visualmente
 
-    const validOrders = orders.filter(o => 
+    const validOrders = orders.filter(o =>
       o.affiliateId === user.id || o.customerId === user.id
     );
 
@@ -1160,13 +1178,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     if (amountMissing > 0) {
       let lastHitGoalDate = fallbackDate;
       const sortedValid = [...validOrders].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-      
+
       // Procura de trás pra frente, dia a dia, quando foi a última vez que a janela de 30 dias bateu a meta
       let foundDate = null;
       for (let i = 0; i <= 100; i++) {
         const checkDate = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
         const windowStart = new Date(checkDate.getTime() - 30 * 24 * 60 * 60 * 1000);
-        
+
         const sumInWindow = sortedValid.filter(o => {
           const od = new Date(o.createdAt);
           return od >= windowStart && od <= checkDate;
@@ -1177,7 +1195,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           break;
         }
       }
-      
+
       if (foundDate) {
         lastHitGoalDate = foundDate;
       }
@@ -1266,11 +1284,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 p-5 pb-4">
               <h3 className="text-base font-black text-[#002b5c]">Solicitar Saque</h3>
-              <button 
+              <button
                 onClick={() => {
                   setShowWithdrawalModal(false);
                   setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
-                }} 
+                }}
                 className="text-slate-400 hover:text-red-500 p-1"
               >
                 <X size={18} />
@@ -1373,10 +1391,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                       {!isCNPJ && (
                         <div className="space-y-2">
                           <p className="text-[9px] font-black text-slate-400 tracking-widest block text-left">Declarações Obrigatórias</p>
-                          
+
                           <label className="flex items-start gap-3 p-2.5 border border-slate-100 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
-                            <input 
-                              type="checkbox" 
+                            <input
+                              type="checkbox"
                               checked={withdrawalDeclarations.commissions}
                               onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, commissions: e.target.checked }))}
                               className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
@@ -1387,8 +1405,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           </label>
 
                           <label className="flex items-start gap-3 p-2.5 border border-slate-100 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
-                            <input 
-                              type="checkbox" 
+                            <input
+                              type="checkbox"
                               checked={withdrawalDeclarations.taxes}
                               onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, taxes: e.target.checked }))}
                               className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
@@ -1399,8 +1417,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           </label>
 
                           <label className="flex items-start gap-3 p-2.5 border border-slate-100 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors group text-left">
-                            <input 
-                              type="checkbox" 
+                            <input
+                              type="checkbox"
                               checked={withdrawalDeclarations.noEmployment}
                               onChange={e => setWithdrawalDeclarations(prev => ({ ...prev, noEmployment: e.target.checked }))}
                               className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
@@ -1419,23 +1437,23 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
             {/* Modal Footer - Fixed */}
             <div className="p-5 flex gap-3 bg-white border-t border-slate-100 mt-auto">
-              <button 
+              <button
                 onClick={() => {
                   setShowWithdrawalModal(false);
                   setWithdrawalDeclarations({ commissions: false, taxes: false, noEmployment: false });
-                }} 
+                }}
                 className="flex-1 h-9 rounded-xl text-slate-400 font-black text-[10px] hover:text-slate-600 transition-colors uppercase tracking-widest border border-slate-200 hover:bg-slate-50"
               >
                 Cancelar
               </button>
               <button
                 disabled={
-                  stats.availableBalance < MINIMUM_WITHDRAWAL || 
-                  withdrawalAmount < MINIMUM_WITHDRAWAL || 
+                  stats.availableBalance < MINIMUM_WITHDRAWAL ||
+                  withdrawalAmount < MINIMUM_WITHDRAWAL ||
                   withdrawalAmount > stats.availableBalance ||
-                  !user.bankAccount?.pixKey || 
+                  !user.bankAccount?.pixKey ||
                   isProcessingWithdrawal ||
-                  (user.cpf?.replace(/\D/g, '').length === 11 && 
+                  (user.cpf?.replace(/\D/g, '').length === 11 &&
                     !(withdrawalDeclarations.commissions && withdrawalDeclarations.taxes && withdrawalDeclarations.noEmployment)) ||
                   ((user.cpf?.replace(/\D/g, '').length === 14 || (stats.withdrawalTotalThisMonth + withdrawalAmount > (rules?.WITHDRAWAL_LIMIT || 3000))) && !invoiceFile)
                 }
@@ -1781,12 +1799,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          {/* Gráfico de Rank de Afiliados - Apenas para Gestores */}
+          {/* Gráfico de Rank de Gestores - Apenas para Gestores */}
           {isLeader && stats.affiliateSalesRank.length > 0 && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 animate-in slide-in-from-bottom-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-sm font-black text-slate-900 tracking-widest">Top 10 Afiliados (Vendas)</h4>
+                  <h4 className="text-sm font-black text-slate-900 tracking-widest">Top 10 Gestores (Vendas)</h4>
                   <p className="text-[10px] font-medium text-slate-500">Ranking por volume de vendas em {months[filterMonth]} {filterYear}</p>
                 </div>
                 <div className="flex items-center gap-2 text-amber-500 bg-amber-50 px-3 py-1.5 rounded-full">
@@ -1796,58 +1814,58 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="h-[200px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart 
-                    data={stats.affiliateSalesRank} 
+                  <BarChart
+                    data={stats.affiliateSalesRank}
                     margin={{ top: 20, right: 30, left: 30, bottom: 5 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f1f5f9" />
-                    <XAxis 
-                      dataKey="name" 
-                      axisLine={false} 
-                      tickLine={false} 
+                    <XAxis
+                      dataKey="name"
+                      axisLine={false}
+                      tickLine={false}
                       tick={{ fill: '#002b5c', fontSize: 10, fontWeight: 900 }}
                     />
                     <YAxis hide />
                     <Tooltip
                       cursor={{ fill: '#f8fafc' }}
-                      contentStyle={{ 
-                        borderRadius: '20px', 
-                        border: 'none', 
+                      contentStyle={{
+                        borderRadius: '20px',
+                        border: 'none',
                         boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1)',
                         padding: '15px'
                       }}
                       formatter={(value: any) => [`R$ ${formatCurrency(value)}`, 'Volume Vendido']}
                       labelStyle={{ fontWeight: 900, marginBottom: '5px', fontSize: '12px', color: '#002b5c' }}
                     />
-                    <Bar 
-                      dataKey="value" 
-                      fill="#002b5c" 
-                      radius={[12, 12, 0, 0]} 
+                    <Bar
+                      dataKey="value"
+                      fill="#002b5c"
+                      radius={[12, 12, 0, 0]}
                       barSize={40}
                     >
                       {stats.affiliateSalesRank.map((_entry, index) => (
                         <Cell key={`cell-${index}`} fill={index === 0 ? '#002b5c' : '#5c56e9'} fillOpacity={index === 0 ? 1 : 0.8 - (index * 0.05)} />
                       ))}
-                      <LabelList 
-                        dataKey="value" 
-                        position="top" 
+                      <LabelList
+                        dataKey="value"
+                        position="top"
                         content={({ x, y, width, value }: any) => {
-                          const formatted = Number(value) >= 1000 
-                            ? `R$${(Number(value) / 1000).toFixed(1)}k` 
+                          const formatted = Number(value) >= 1000
+                            ? `R$${(Number(value) / 1000).toFixed(1)}k`
                             : `R$${formatCurrency(Number(value))}`;
                           return (
-                            <text 
-                              x={Number(x) + Number(width) / 2} 
-                              y={Number(y) - 10} 
-                              fill="#64748b" 
-                              fontSize={9} 
+                            <text
+                              x={Number(x) + Number(width) / 2}
+                              y={Number(y) - 10}
+                              fill="#64748b"
+                              fontSize={9}
                               fontWeight={900}
                               textAnchor="middle"
                             >
                               {formatted}
                             </text>
                           );
-                        }} 
+                        }}
                       />
                     </Bar>
                   </BarChart>
@@ -2198,7 +2216,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
               <div className="space-y-1">
                 <div className="flex justify-between items-end">
-                  <h3 className="text-lg font-black text-slate-900 tracking-tight italic leading-none">R$ {formatCurrency(stats.teamTotalVolume)} <span className="text-[9px] text-slate-400 font-bold not-italic">/ R$ {formatCurrency(user.teamGoal || 0)}</span></h3>
+                  <h3 className="text-lg font-black text-slate-900 tracking-tight italic leading-none">R$ {formatCurrency(stats.teamTotalVolume)} <span className="text-[9px] text-slate-400 font-bold not-italic">/ R$ {formatCurrency(stats.effectiveTeamGoal || 0)}</span></h3>
                   <span className="text-[10px] font-black text-[#002b5c]">{stats.goalProgress.toFixed(0)}%</span>
                 </div>
                 <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
@@ -2214,10 +2232,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
             {[
               { label: 'Total', count: team.length, icon: <Users size={16} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-              { label: '1º Nível', count: team.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
-              { label: '2º Nível', count: team.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={16} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
-              { label: '3º Nível', count: team.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={16} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
-              { label: '4º Nível', count: team.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={16} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
+              { label: 'Gestores', count: team.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={16} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
               { label: 'Afiliados', count: team.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={16} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
             ].map((stat, i) => (
               <button
@@ -2242,39 +2257,49 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-              <div className="p-4 border-b border-slate-50 bg-slate-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                  <h3 className="text-lg font-black text-slate-900 italic tracking-tight">Membros da Minha Rede</h3>
-                  <p className="text-[10px] text-slate-400 font-medium">Acompanhe a performance de todos os níveis da sua rede.</p>
-                </div>
-                <div className="flex items-center gap-3 w-full md:w-auto">
-                  <select
-                    value={teamRoleFilter}
-                    onChange={(e) => setTeamRoleFilter(e.target.value)}
-                    className="bg-white border border-slate-200 text-slate-700 text-[10px] font-black uppercase rounded-xl px-3 py-2 outline-none focus:border-[#002b5c] transition-all shadow-sm flex-1 md:flex-none appearance-none pr-8 cursor-pointer"
-                    style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '0.8rem', backgroundPosition: 'right 0.8rem center', backgroundRepeat: 'no-repeat' }}
-                  >
-                    <option value="ALL">Todas as Funções</option>
-                    <option value={UserRole.MANAGER}>1º Nível</option>
-                    <option value={UserRole.SUPERVISORA}>2º Nível</option>
-                    <option value={UserRole.EMBAIXADORA}>3º Nível</option>
-                    <option value={UserRole.DIRETORA_EXECUTIVA}>4º Nível</option>
-                    <option value={UserRole.AFFILIATE}>Afiliados</option>
-                  </select>
-                  <button
-                    onClick={() => setShowAddAffiliateModal(true)}
-                    className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[9px] font-black tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
-                  >
-                    <UserPlus size={14} /> <span className="hidden md:inline">Adicionar Novo Afiliado</span>
-                  </button>
-                </div>
+            <div className="p-4 border-b border-slate-50 bg-slate-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 italic tracking-tight">Membros da Minha Rede</h3>
+                <p className="text-[10px] text-slate-400 font-medium">Acompanhe a performance de todos os níveis da sua rede.</p>
               </div>
+              <div className="flex items-center gap-3 w-full md:w-auto">
+                <select
+                  value={teamManagerFilter}
+                  onChange={(e) => setTeamManagerFilter(e.target.value)}
+                  className="bg-white border border-slate-200 text-slate-700 text-[10px] font-black uppercase rounded-xl px-3 py-2 outline-none focus:border-[#002b5c] transition-all shadow-sm flex-1 md:flex-none appearance-none pr-8 cursor-pointer"
+                  style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '0.8rem', backgroundPosition: 'right 0.8rem center', backgroundRepeat: 'no-repeat' }}
+                >
+                  <option value="ALL">Todos os Gestores</option>
+                  {team.filter(m => m.role === UserRole.MANAGER).sort((a, b) => a.name.localeCompare(b.name)).map(m => (
+                    <option key={m.id} value={m.id}>{m.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={teamRoleFilter}
+                  onChange={(e) => setTeamRoleFilter(e.target.value)}
+                  className="bg-white border border-slate-200 text-slate-700 text-[10px] font-black uppercase rounded-xl px-3 py-2 outline-none focus:border-[#002b5c] transition-all shadow-sm flex-1 md:flex-none appearance-none pr-8 cursor-pointer"
+                  style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '0.8rem', backgroundPosition: 'right 0.8rem center', backgroundRepeat: 'no-repeat' }}
+                >
+                  <option value="ALL">Todas as Funções</option>
+                  <option value={UserRole.MANAGER}>Gestores</option>
+                  <option value={UserRole.AFFILIATE}>Afiliados</option>
+                </select>
+                <button
+                  onClick={() => setShowAddAffiliateModal(true)}
+                  className="bg-[#002b5c] text-white px-4 py-2 rounded-xl text-[9px] font-black tracking-widest flex items-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition-all"
+                >
+                  <UserPlus size={14} /> <span className="hidden md:inline">Adicionar Novo Afiliado</span>
+                </button>
+              </div>
+            </div>
             <table className="w-full text-left">
               <thead className="bg-slate-50 text-slate-400 text-[9px] uppercase font-black tracking-widest border-b border-slate-100">
                 <tr>
                   {renderSortHeader('Afiliado', 'affiliate', networkSort, setNetworkSort as any)}
                   {renderSortHeader('Código', 'code', networkSort, setNetworkSort as any)}
-                  {renderSortHeader('Função (Comissão)', 'role', networkSort, setNetworkSort as any)}
+                  {renderSortHeader('Cargo', 'role', networkSort, setNetworkSort as any)}
+                  {renderSortHeader('Gestor Direto', 'manager', networkSort, setNetworkSort as any)}
+                  {renderSortHeader('Nível / Comissão', 'role', networkSort, setNetworkSort as any)}
                   {renderSortHeader('Cadastro', 'createdAt', networkSort, setNetworkSort as any)}
                   {renderSortHeader(`Volume Vendas (${months[filterMonth].slice(0, 3)})`, 'volume', networkSort, setNetworkSort as any, true)}
                   {renderSortHeader('Sua Comissão (Gerada)', 'commission', networkSort, setNetworkSort as any, true)}
@@ -2282,9 +2307,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {(() => {
-                  const filteredTeam = team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter);
+                  const filteredTeam = team.filter(m => 
+                    (teamRoleFilter === 'ALL' || m.role === teamRoleFilter) &&
+                    (teamManagerFilter === 'ALL' || m.managerId === teamManagerFilter)
+                  );
                   if (filteredTeam.length === 0) {
-                    return <tr><td colSpan={6} className="py-10 text-center text-slate-300 font-black text-[10px] tracking-widest">Nenhum membro encontrado.</td></tr>;
+                    return <tr><td colSpan={7} className="py-10 text-center text-slate-300 font-black text-[10px] tracking-widest">Nenhum membro encontrado.</td></tr>;
                   }
 
                   const teamWithStats = filteredTeam.map(member => {
@@ -2295,8 +2323,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         const order = orders.find(o => o.id === c.orderId);
                         const orderDate = order ? new Date(order.createdAt) : null;
                         return isDownlineOf(order?.affiliateId, member.id) &&
-                               orderDate?.getMonth() === filterMonth &&
-                               orderDate?.getFullYear() === filterYear;
+                          orderDate?.getMonth() === filterMonth &&
+                          orderDate?.getFullYear() === filterYear;
                       })
                       .reduce((acc, c) => acc + c.amount, 0);
                     return { ...member, memberVolume, managerCommission };
@@ -2343,6 +2371,17 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   return paginatedTeam.map(member => {
                     const { memberVolume, managerCommission } = member;
 
+                    // Calcula a geração (distância) deste membro em relação ao usuário logado
+                    const calcGeneration = (nodeId: string | undefined, depth: number): number => {
+                      if (!nodeId || depth > 10) return -1;
+                      if (nodeId === user.id) return depth;
+                      const node = allUsers.find(u => u.id === nodeId);
+                      if (!node || !node.managerId) return -1;
+                      return calcGeneration(node.managerId, depth + 1);
+                    };
+                    const memberGeneration = calcGeneration(member.managerId, 1);
+                    const directManagerName = allUsers.find(u => u.id === member.managerId)?.name || '—';
+
                     return (
                       <tr key={member.id} className="hover:bg-slate-50 transition-colors group">
                         <td className="px-4 py-2.5">
@@ -2357,13 +2396,27 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         <td className="px-4 py-2.5">
                           <div className="bg-slate-100 px-2 py-0.5 rounded-lg w-fit text-[9px] font-mono font-black text-slate-600 tracking-widest">#{member.affiliateCode}</div>
                         </td>
+                        {/* Cargo do membro */}
+                        <td className="px-4 py-2.5">
+                          <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest ${
+                            member.role === UserRole.MANAGER 
+                              ? 'bg-purple-50 text-purple-600 border border-purple-100' 
+                              : 'bg-blue-50 text-blue-600 border border-blue-100'
+                          }`}>
+                            {member.role === UserRole.MANAGER ? 'Gestor' : 'Afiliado'}
+                          </span>
+                        </td>
+                        {/* Gestor Direto: mostra quem é o gestor imediato deste membro */}
+                        <td className="px-4 py-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <div className="w-5 h-5 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center font-black text-[9px] uppercase flex-shrink-0">{directManagerName.charAt(0)}</div>
+                            <span className="text-[10px] font-bold text-slate-600 truncate max-w-[100px]">{directManagerName}</span>
+                          </div>
+                        </td>
                         <td className="px-4 py-2.5">
                           <div className="flex flex-col">
                             <span className="text-[10px] font-black text-slate-700 uppercase">
-                              {member.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
-                               member.role === UserRole.EMBAIXADORA ? '3º Nível' :
-                               member.role === UserRole.SUPERVISORA ? '2º Nível' :
-                               member.role === UserRole.MANAGER ? '1º Nível' : 'Afiliado'}
+                              {memberGeneration > 0 ? `${memberGeneration}ª Geração` : (member.role === UserRole.AFFILIATE ? 'Afiliado' : 'Nível ?')}
                             </span>
                             <span className="text-[9px] font-bold text-slate-400">
                               {getUserEarnedPercentage(member.id)}%
@@ -2393,15 +2446,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               </tbody>
               <tfoot className="bg-slate-50/50 border-t border-slate-200">
                 <tr>
-                  <td colSpan={4} className="px-4 py-2.5 text-right text-[10px] font-black text-slate-500 tracking-widest">Totais (Filtrados):</td>
+                  <td colSpan={6} className="px-4 py-2.5 text-right text-[10px] font-black text-slate-500 tracking-widest">Totais (Filtrados):</td>
                   <td className="px-4 py-2.5 text-right">
                     <p className="text-xs font-black text-slate-900 tracking-tight italic">
-                      R$ {formatCurrency(team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).reduce((acc, m) => acc + getMemberVolume(m.id), 0))}
+                      R$ {formatCurrency(team.filter(m => 
+                        (teamRoleFilter === 'ALL' || m.role === teamRoleFilter) &&
+                        (teamManagerFilter === 'ALL' || m.managerId === teamManagerFilter)
+                      ).reduce((acc, m) => acc + getMemberVolume(m.id), 0))}
                     </p>
                   </td>
                   <td className="px-4 py-2.5 text-right">
                     <p className="text-xs font-black text-indigo-600 tracking-tight italic">
-                      R$ {formatCurrency(team.filter(m => teamRoleFilter === 'ALL' || m.role === teamRoleFilter).reduce((acc, m) => acc + commissions.filter(c => c.type === 'INDIRECT' && c.userId === user.id).filter(c => { const order = orders.find(o => o.id === c.orderId); const orderDate = order ? new Date(order.createdAt) : null; return order?.affiliateId === m.id && orderDate?.getMonth() === filterMonth && orderDate?.getFullYear() === filterYear; }).reduce((sum, c) => sum + c.amount, 0), 0))}
+                      R$ {formatCurrency(team.filter(m => 
+                        (teamRoleFilter === 'ALL' || m.role === teamRoleFilter) &&
+                        (teamManagerFilter === 'ALL' || m.managerId === teamManagerFilter)
+                      ).reduce((acc, m) => acc + commissions.filter(c => c.type === 'INDIRECT' && c.userId === user.id).filter(c => { const order = orders.find(o => o.id === c.orderId); const orderDate = order ? new Date(order.createdAt) : null; return order?.affiliateId === m.id && orderDate?.getMonth() === filterMonth && orderDate?.getFullYear() === filterYear; }).reduce((sum, c) => sum + c.amount, 0), 0))}
                     </p>
                   </td>
                 </tr>
@@ -2502,9 +2561,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           </span>
                         )}
                         {w.invoiceUrl && (
-                          <a 
-                            href={w.invoiceUrl} 
-                            target="_blank" 
+                          <a
+                            href={w.invoiceUrl}
+                            target="_blank"
                             rel="noopener noreferrer"
                             className="px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[8px] font-black rounded uppercase flex items-center gap-0.5 hover:bg-blue-200 transition-colors"
                             title="Ver Nota Fiscal"
@@ -2534,8 +2593,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${
-                          w.pixKey?.startsWith('PAGAMENTO_PEDIDO_')
+                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${w.pixKey?.startsWith('PAGAMENTO_PEDIDO_')
                             ? (w.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700')
                             : w.status === 'APPROVED' ? 'bg-green-50 text-green-700' :
                               w.status === 'PENDING' ? 'bg-orange-50 text-orange-700' :
@@ -2543,7 +2601,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           }`}>
                           {w.pixKey?.startsWith('PAGAMENTO_PEDIDO_')
                             ? (w.status === 'REJECTED' ? 'ESTORNADO / DEVOLVIDO' : 'ABATIDO NO PEDIDO')
-                            : w.status === 'APPROVED' ? 'EFETUADO' : 
+                            : w.status === 'APPROVED' ? 'EFETUADO' :
                               w.status === 'PENDING' ? 'PROCESSANDO' : 'NEGADO'}
                         </span>
                       </td>
@@ -2702,7 +2760,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
 
                         <div className="bg-slate-50 p-6 rounded-3xl space-y-4">
-                           <div className="flex justify-between items-center text-[10px] font-black tracking-widest">
+                          <div className="flex justify-between items-center text-[10px] font-black tracking-widest">
                             <span className="text-slate-400">PAGAMENTO</span>
                             <span className="text-[#002b5c]">
                               {(() => {
@@ -2710,11 +2768,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                 const balanceUsed = order.payment_data?.commissionBalanceUsed;
                                 const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!order.paymentMethod || (order.paymentMethod === 'MERCADO_PAGO' && (!order.paymentId || order.total === 0))));
                                 const hasPartBalance = balanceUsed && balanceUsed > 0;
-                                
+
                                 let label = order.paymentMethod === 'PIX' ? 'PIX' :
-                                            (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão' :
-                                            order.paymentMethod === 'BOLETO' ? 'Boleto' :
-                                            isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
+                                  (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão' :
+                                    order.paymentMethod === 'BOLETO' ? 'Boleto' :
+                                      isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
 
                                 if (isBalance) {
                                   return (
@@ -2933,10 +2991,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <h3 className="text-2xl font-black text-slate-900 tracking-tight italic">{user.name}</h3>
             <p className="text-[10px] font-black tracking-widest text-[#002b5c] bg-blue-50 px-3 py-1 rounded-full w-fit mx-auto mt-4">
               {user.role === UserRole.ADMIN ? 'Administrador' :
-                user.role === UserRole.MANAGER ? '1º Nível' :
-                user.role === UserRole.SUPERVISORA ? '2º Nível' :
-                user.role === UserRole.EMBAIXADORA ? '3º Nível' :
-                user.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
+                user.role === UserRole.MANAGER ? 'Gestor' :
                   user.role === UserRole.AFFILIATE ? 'Afiliado' :
                     'Cliente'}
             </p>
@@ -3151,17 +3206,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     : linkCategories.find(category => category.id === categoryId)?.name || 'Geral';
 
                   return (
-                  <button
-                    key={categoryId}
-                    onClick={() => setSelectedLinkCategory(categoryId)}
-                    className={`px-4 py-2 rounded-xl text-[10px] font-black tracking-wider transition-all whitespace-nowrap ${
-                      selectedLinkCategory === categoryId
-                        ? 'bg-[#002b5c] text-white shadow-md'
-                        : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
-                    }`}
-                  >
-                    {categoryName}
-                  </button>
+                    <button
+                      key={categoryId}
+                      onClick={() => setSelectedLinkCategory(categoryId)}
+                      className={`px-4 py-2 rounded-xl text-[10px] font-black tracking-wider transition-all whitespace-nowrap ${selectedLinkCategory === categoryId
+                          ? 'bg-[#002b5c] text-white shadow-md'
+                          : 'text-slate-400 bg-slate-50 hover:bg-slate-100'
+                        }`}
+                    >
+                      {categoryName}
+                    </button>
                   );
                 })}
               </div>
@@ -3221,11 +3275,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                         setCopyFeedback(`${product.id}-${size}`);
                                         setTimeout(() => setCopyFeedback(null), 2000);
                                       }}
-                                      className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black tracking-wider flex items-center gap-1 transition-all ${
-                                        isCopied 
-                                          ? 'bg-emerald-100 text-emerald-800' 
+                                      className={`px-2.5 py-1.5 rounded-lg text-[8px] font-black tracking-wider flex items-center gap-1 transition-all ${isCopied
+                                          ? 'bg-emerald-100 text-emerald-800'
                                           : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                                      }`}
+                                        }`}
                                     >
                                       {isCopied ? <Check size={8} /> : <Copy size={8} />}
                                       {isCopied ? 'Copiado' : 'Copiar'}
@@ -3247,11 +3300,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                       setCopyFeedback(product.id);
                                       setTimeout(() => setCopyFeedback(null), 2000);
                                     }}
-                                    className={`w-full md:w-auto px-5 py-2.5 rounded-xl text-[9px] font-black tracking-widest flex items-center justify-center gap-2 transition-all ${
-                                      isCopied 
-                                        ? 'bg-emerald-100 text-emerald-800' 
+                                    className={`w-full md:w-auto px-5 py-2.5 rounded-xl text-[9px] font-black tracking-widest flex items-center justify-center gap-2 transition-all ${isCopied
+                                        ? 'bg-emerald-100 text-emerald-800'
                                         : 'bg-[#002b5c] text-white hover:brightness-110 shadow-md'
-                                    }`}
+                                      }`}
                                   >
                                     {isCopied ? <Check size={10} /> : <Copy size={10} />}
                                     {isCopied ? 'Link Copiado!' : 'Copiar Link de Divulgação'}

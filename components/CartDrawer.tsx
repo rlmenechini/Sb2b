@@ -30,10 +30,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setShouldRender(true);
       
       const fetchCampaign = async () => {
+        const now = new Date().toISOString();
         const { data } = await supabase.from('campaigns')
           .select('*')
           .eq('status', 'ACTIVE')
           .eq('campaign_type', 'VALUE_TIERS')
+          .lte('start_date', now)
+          .gte('end_date', now)
           .maybeSingle();
         if (data) {
           setValueCampaign(data);
@@ -44,7 +47,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         const { data: bogoData } = await supabase.from('campaigns')
           .select('*')
           .eq('status', 'ACTIVE')
-          .eq('campaign_type', 'BOGO');
+          .eq('campaign_type', 'BOGO')
+          .lte('start_date', now)
+          .gte('end_date', now);
         if (bogoData) {
           setBogoCampaigns(bogoData);
         } else {
@@ -100,11 +105,44 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   let nextTier = null;
   let progress = 0;
 
+  // Calcula subtotal apenas dos itens elegíveis para a campanha de valor
+  let eligibleCartSubtotal = 0;
+  if (valueCampaign) {
+    const targetType = valueCampaign.target_type || 'ALL';
+    const targetIds = (valueCampaign.target_ids && valueCampaign.target_ids.length > 0)
+      ? valueCampaign.target_ids
+      : (valueCampaign.product_ids || []);
+      
+    cart.forEach(item => {
+      let isEligible = false;
+      if (targetType === 'ALL') {
+        isEligible = true;
+      } else if (targetType === 'CATEGORY' && targetIds.includes(String(item.categoryId))) {
+        isEligible = true;
+      } else if (targetType === 'SUBCATEGORY' && item.subCategoryId && targetIds.includes(String(item.subCategoryId))) {
+        isEligible = true;
+      } else if (targetType === 'PRODUCT') {
+        const pId = item.id || (item as any).productId;
+        if (targetIds.includes(pId)) isEligible = true;
+        else if (item.selectedSize && targetIds.includes(`${pId}:::${item.selectedSize}`)) isEligible = true;
+        else if (item.selectedVariation && targetIds.includes(`${pId}:::${item.selectedVariation}`)) isEligible = true;
+      }
+      
+      if (isEligible) {
+        let currentPrice = item.price;
+        if (item.discountPrice && item.discountPrice < item.price) {
+          currentPrice = item.discountPrice;
+        }
+        eligibleCartSubtotal += (currentPrice * item.quantity);
+      }
+    });
+  }
+
   if (valueCampaign && valueCampaign.value_tiers && valueCampaign.value_tiers.length > 0) {
     const sortedTiers = [...valueCampaign.value_tiers].sort((a, b) => a.minValue - b.minValue);
     
     for (let i = 0; i < sortedTiers.length; i++) {
-      if (cartSubtotal >= sortedTiers[i].minValue) {
+      if (eligibleCartSubtotal >= sortedTiers[i].minValue) {
         currentTier = sortedTiers[i];
       } else {
         nextTier = sortedTiers[i];
@@ -113,7 +151,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
     
     if (nextTier) {
-       progress = (cartSubtotal / nextTier.minValue) * 100; 
+       progress = (eligibleCartSubtotal / nextTier.minValue) * 100; 
     } else if (currentTier) {
        progress = 100;
     }
@@ -240,7 +278,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             {nextTier ? (
                <>
                  <div className="text-xs text-indigo-600 mb-2">
-                   Faltam <strong className="font-black">R$ {(nextTier.minValue - cartSubtotal).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong> para ganhar: {nextTier.giftDescription}
+                   Faltam <strong className="font-black">R$ {(nextTier.minValue - eligibleCartSubtotal).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong> para ganhar: {nextTier.giftDescription}
                  </div>
                  <div className="w-full bg-indigo-200 rounded-full h-1.5 overflow-hidden">
                    <div className="bg-indigo-600 h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${Math.min(progress, 100)}%` }} />

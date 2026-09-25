@@ -828,10 +828,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   const TRIGGER_LABELS: Record<string, string> = { goal_miss: 'Meta não atingida', no_sales: 'Sem vendas há N dias', monthly: 'Mensal (dia fixo)', weekly: 'Semanal (dia da semana)' };
   const ROLE_OPTIONS = [
     { value: 'AFFILIATE', label: 'Afiliado' },
-    { value: 'MANAGER', label: '1º Nível' },
-    { value: 'SUPERVISORA', label: '2º Nível' },
-    { value: 'EMBAIXADORA', label: '3º Nível' },
-    { value: 'DIRETORA_EXECUTIVA', label: '4º Nível' },
+    { value: 'MANAGER', label: 'Gestor' },
   ];
 
   // Estados para Config Mercado Pago
@@ -1176,7 +1173,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   // Totais de comissões: "em aberto" = PENDING + RELEASED; "a pagar" = apenas PENDING
   const commissionTotals = useMemo(() => {
     const userMap = new Map<string, User>(users.map(u => [u.id, u] as [string, User]));
-    const managerRoles = [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA];
+    const managerRoles = [UserRole.MANAGER];
 
     const openTotals = { affiliateTotal: 0, managerTotal: 0, grandTotal: 0 };
     const pendingTotals = { affiliateTotal: 0, managerTotal: 0, grandTotal: 0 };
@@ -1662,7 +1659,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                       Array.from(userMapCsv.values()).forEach(userStats => {
                         const usr = users.find(u => u.id === userStats.userId);
                         const manager = usr?.managerId ? users.find(u => u.id === usr.managerId) : null;
-                        const roleLabel = usr?.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' : usr?.role === UserRole.EMBAIXADORA ? '3º Nível' : usr?.role === UserRole.SUPERVISORA ? '2º Nível' : usr?.role === UserRole.MANAGER ? '1º Nível' : 'Afiliada';
+                        const roleLabel = usr?.role === UserRole.MANAGER ? 'Gestora' : 'Afiliada';
                         const uniqueOrderIds = Array.from(new Set<string>(userStats.myCommissions.map((c: any) => c.orderId)));
                         const totalSales = uniqueOrderIds.reduce((acc: number, id: string) => {
                           const order = orders.find(o => o.id === id);
@@ -1936,23 +1933,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                               <td className="px-4 py-1.5">
                                 <div className="flex items-center gap-2">
                                   <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-[10px] border ${
-                                    data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? 'bg-rose-50 text-rose-600 border-rose-100' :
-                                    data.usr?.role === UserRole.EMBAIXADORA ? 'bg-amber-50 text-amber-600 border-amber-100' :
-                                    data.usr?.role === UserRole.SUPERVISORA ? 'bg-teal-50 text-teal-600 border-teal-100' :
                                     data.usr?.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border-purple-100' : 'bg-blue-50 text-blue-600 border-blue-100'
                                   }`}>
-                                    {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? '4N' :
-                                     data.usr?.role === UserRole.EMBAIXADORA ? '3N' :
-                                     data.usr?.role === UserRole.SUPERVISORA ? '2N' :
-                                     data.usr?.role === UserRole.MANAGER ? '1N' : 'A'}
+                                    {data.usr?.role === UserRole.MANAGER ? '1N' : 'A'}
                                   </div>
                                   <div>
                                     <p className="font-black text-slate-900 leading-none mb-0.5 group-hover:text-[#002b5c] transition-colors text-xs">{data.usr?.name || 'Parceiro'}</p>
                                     <p className="text-[8px] font-bold text-slate-400 tracking-widest uppercase">
-                                      {data.usr?.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
-                                       data.usr?.role === UserRole.EMBAIXADORA ? '3º Nível' :
-                                       data.usr?.role === UserRole.SUPERVISORA ? '2º Nível' :
-                                       data.usr?.role === UserRole.MANAGER ? '1º Nível' : 'Afiliado'}
+                                      {data.usr?.role === UserRole.MANAGER ? '1º Nível' : 'Afiliado'}
                                     </p>
                                   </div>
                                 </div>
@@ -3681,10 +3669,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           <option value="ALL">Geral (Todos os cargos)</option>
                           <option value="CUSTOMER">Cliente</option>
                           <option value="AFFILIATE">Afiliado</option>
-                          <option value="MANAGER">1º Nível</option>
-                          <option value="SUPERVISORA">2º Nível</option>
-                          <option value="EMBAIXADORA">3º Nível</option>
-                          <option value="DIRETORA_EXECUTIVA">4º Nível</option>
+                          <option value="MANAGER">Gestor</option>
                           <option value="ADMIN">Administrador</option>
                         </select>
                       </div>
@@ -3750,10 +3735,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                             <span className="inline-block bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-slate-200">
                               {c.target_role ? (
                                 c.target_role === 'AFFILIATE' ? 'Afiliado' :
-                                c.target_role === 'MANAGER' ? '1º Nível' :
-                                c.target_role === 'SUPERVISORA' ? '2º Nível' :
-                                c.target_role === 'EMBAIXADORA' ? '3º Nível' :
-                                c.target_role === 'DIRETORA_EXECUTIVA' ? '4º Nível' :
+                                c.target_role === 'MANAGER' ? 'Gestor' :
                                 c.target_role === 'CUSTOMER' ? 'Cliente' :
                                 c.target_role === 'ADMIN' ? 'Administrador' : c.target_role
                               ) : 'Geral (Todos)'}

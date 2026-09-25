@@ -334,10 +334,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                     >
                       <option value="ALL">TODAS AS FUNÇÕES</option>
                       <option value={UserRole.ADMIN}>ADMINISTRADOR</option>
-                      <option value={UserRole.MANAGER}>1º NÍVEL</option>
-                      <option value={UserRole.SUPERVISORA}>2º NÍVEL</option>
-                      <option value={UserRole.EMBAIXADORA}>3º NÍVEL</option>
-                      <option value={UserRole.DIRETORA_EXECUTIVA}>4º NÍVEL</option>
+                      <option value={UserRole.MANAGER}>GESTOR</option>
                       <option value={UserRole.AFFILIATE}>AFILIADO</option>
                       <option value={UserRole.CUSTOMER}>CLIENTE</option>
                       <option value="DEACTIVATED">DESATIVADOS</option>
@@ -352,9 +349,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                       style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
                     >
                       <option value="ALL">TODOS OS GESTORES</option>
-                      {users.filter(u => userRoleFilter === 'ALL' 
-                        ? [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role)
-                        : u.role === userRoleFilter
+                      {users.filter(u => [UserRole.MANAGER, UserRole.ADMIN].includes(u.role)
                       ).map(m => (
                         <option key={m.id} value={m.id}>{m.name}</option>
                       ))}
@@ -408,10 +403,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                   {[
                     { label: 'Total', count: filteredUsers.length, icon: <Users size={14} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
                     { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={14} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
-                    { label: '1º Nível', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={14} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
-                    { label: '2º Nível', count: filteredUsers.filter(u => u.role === UserRole.SUPERVISORA).length, icon: <Award size={14} />, color: 'bg-teal-50 text-teal-600', role: UserRole.SUPERVISORA },
-                    { label: '3º Nível', count: filteredUsers.filter(u => u.role === UserRole.EMBAIXADORA).length, icon: <Crown size={14} />, color: 'bg-yellow-50 text-yellow-600', role: UserRole.EMBAIXADORA },
-                    { label: '4º Nível', count: filteredUsers.filter(u => u.role === UserRole.DIRETORA_EXECUTIVA).length, icon: <Star size={14} />, color: 'bg-purple-50 text-purple-600', role: UserRole.DIRETORA_EXECUTIVA },
+                    { label: 'Gestores', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={14} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
                     { label: 'Afiliados', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={14} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
                     { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={14} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
                   ].map((stat, i) => (
@@ -472,11 +464,11 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                           onChange={(e) => setTransferTeamNewManager(e.target.value)}
                         >
                           <option value="">Selecione um gestor...</option>
-                          {users
-                            .filter(u => 
-                              u.id !== transferTeamModal.managerId &&
-                              [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role as any)
-                            )
+                            {users
+                              .filter(u => 
+                                u.id !== transferTeamModal.managerId &&
+                                [UserRole.MANAGER].includes(u.role as any)
+                              )
                             .sort((a, b) => a.name.localeCompare(b.name))
                             .map(m => (
                               <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
@@ -583,10 +575,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                     className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer"
                                   >
                                     <option value={UserRole.ADMIN}>Administrador</option>
-                                    <option value={UserRole.MANAGER}>1º Nível</option>
-                                    <option value={UserRole.SUPERVISORA}>2º Nível</option>
-                                    <option value={UserRole.EMBAIXADORA}>3º Nível</option>
-                                    <option value={UserRole.DIRETORA_EXECUTIVA}>4º Nível</option>
+                                    <option value={UserRole.MANAGER}>Gestor</option>
                                     <option value={UserRole.AFFILIATE}>Afiliado</option>
                                     <option value={UserRole.CUSTOMER}>Cliente</option>
                                     <option value="DEACTIVATED">Desativado</option>
@@ -614,26 +603,22 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                   <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">CÓDIGO DE AFILIADO</label>
                                   <input placeholder="Ex: BOB2024" value={userForm.affiliateCode} onChange={e => setUserForm({ ...userForm, affiliateCode: e.target.value.toUpperCase() })} readOnly={!!editingUser?.affiliateCode} disabled={!!editingUser?.affiliateCode} className={`w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-black text-sm uppercase ${editingUser?.affiliateCode ? 'opacity-50 cursor-not-allowed' : ''}`} />
                                 </div>
-                                {userForm.role !== UserRole.DIRETORA_EXECUTIVA && (
-                                  <div className="space-y-1">
-                                    <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">LÍDER DIRETO</label>
-                                    <div className="relative">
-                                      <select value={userForm.managerId || ''} onChange={e => setUserForm({ ...userForm, managerId: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer focus:outline-none focus:border-[#002b5c] transition-all">
-                                        <option value="">Sem líder vinculado</option>
-                                        {users.filter(u => {
-                                          const allowedLeaderRoles = {
-                                            [UserRole.EMBAIXADORA]: [UserRole.DIRETORA_EXECUTIVA, UserRole.ADMIN],
-                                            [UserRole.SUPERVISORA]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.ADMIN],
-                                            [UserRole.MANAGER]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.SUPERVISORA, UserRole.ADMIN],
-                                            [UserRole.AFFILIATE]: [UserRole.DIRETORA_EXECUTIVA, UserRole.EMBAIXADORA, UserRole.SUPERVISORA, UserRole.MANAGER, UserRole.ADMIN],
-                                          }[userForm.role as UserRole] || [UserRole.ADMIN];
-                                          return allowedLeaderRoles.includes(u.role) && u.id !== editingUser?.id;
-                                        }).sort((a, b) => a.name.localeCompare(b.name)).map(m => (<option key={m.id} value={m.id}>{m.name} ({getRoleDisplayName(m.role)})</option>))}
-                                      </select>
-                                      <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={13} />
-                                    </div>
+                                <div className="space-y-1">
+                                  <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">LÍDER DIRETO</label>
+                                  <div className="relative">
+                                    <select value={userForm.managerId || ''} onChange={e => setUserForm({ ...userForm, managerId: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer focus:outline-none focus:border-[#002b5c] transition-all">
+                                      <option value="">Sem líder vinculado</option>
+                                      {users.filter(u => {
+                                        const allowedLeaderRoles = {
+                                          [UserRole.MANAGER]: [UserRole.MANAGER, UserRole.ADMIN],
+                                          [UserRole.AFFILIATE]: [UserRole.MANAGER, UserRole.ADMIN],
+                                        }[userForm.role as UserRole] || [UserRole.MANAGER, UserRole.ADMIN];
+                                        return allowedLeaderRoles.includes(u.role) && u.id !== editingUser?.id && !u.deletedAt;
+                                      }).sort((a, b) => a.name.localeCompare(b.name)).map(m => (<option key={m.id} value={m.id}>{m.name} ({getRoleDisplayName(m.role)})</option>))}
+                                    </select>
+                                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={13} />
                                   </div>
-                                )}
+                                </div>
                               </div>
                             </section>
                           )}
@@ -653,8 +638,8 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                   className="w-full bg-white border border-amber-200 px-3 py-2.5 rounded-xl font-bold text-sm text-slate-700 outline-none focus:border-amber-400"
                                 >
                                   <option value="">Selecione o novo gestor da equipe...</option>
-                                  {users
-                                    .filter(u => [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== editingUser.id && !u.deletedAt)
+                                    {users
+                                      .filter(u => [UserRole.MANAGER, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== editingUser.id && !u.deletedAt)
                                     .sort((a, b) => a.name.localeCompare(b.name))
                                     .map(m => (
                                       <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
@@ -789,21 +774,15 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                 <td className="px-4 py-2.5 text-center">
                                   <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${u.deletedAt ? 'bg-slate-100 text-slate-400 border border-slate-200' :
                                     u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
-                                    u.role === UserRole.DIRETORA_EXECUTIVA ? 'bg-rose-50 text-rose-600 border border-rose-100' :
-                                      u.role === UserRole.EMBAIXADORA ? 'bg-amber-50 text-amber-600 border border-amber-100' :
-                                        u.role === UserRole.SUPERVISORA ? 'bg-teal-50 text-teal-600 border border-teal-100' :
-                                          u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
-                                            u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
-                                              'bg-slate-50 text-slate-500 border border-slate-200'
+                                    u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
+                                    u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
+                                      'bg-slate-50 text-slate-500 border border-slate-200'
                                     }`}>
                                     {u.deletedAt ? 'Desativado' :
                                       u.role === UserRole.ADMIN ? 'Administrador' :
-                                      u.role === UserRole.DIRETORA_EXECUTIVA ? '4º Nível' :
-                                        u.role === UserRole.EMBAIXADORA ? '3º Nível' :
-                                          u.role === UserRole.SUPERVISORA ? '2º Nível' :
-                                            u.role === UserRole.MANAGER ? '1º Nível' :
-                                              u.role === UserRole.AFFILIATE ? 'Afiliado' :
-                                                'Cliente'}
+                                      u.role === UserRole.MANAGER ? 'Gestor' :
+                                      u.role === UserRole.AFFILIATE ? 'Afiliado' :
+                                        'Cliente'}
                                   </span>
                                 </td>
                                 <td className="px-4 py-2.5 text-center">
@@ -818,7 +797,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                 </td>
                                 <td className="px-4 py-2.5 text-right">
                                   <div className="flex justify-end gap-1.5">
-                                    {[UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role as any) && (
+                                    {[UserRole.MANAGER].includes(u.role as any) && (
                                       <button
                                         onClick={() => setTransferTeamModal({ managerId: u.id, managerName: u.name })}
                                         className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
@@ -884,8 +863,8 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                     className="w-full bg-white border border-amber-200 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 outline-none focus:border-amber-400"
                   >
                     <option value="">Selecione o novo gestor da equipe...</option>
-                    {users
-                      .filter(u => [UserRole.MANAGER, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== deletingUser.id && !u.deletedAt)
+                      {users
+                        .filter(u => [UserRole.MANAGER, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== deletingUser.id && !u.deletedAt)
                       .sort((a, b) => a.name.localeCompare(b.name))
                       .map(m => (
                         <option key={m.id} value={m.id}>{m.name} ({m.role})</option>

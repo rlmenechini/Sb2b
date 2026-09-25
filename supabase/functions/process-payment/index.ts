@@ -29,10 +29,10 @@ serve(async (req) => {
         // Extracted variables with fallback mapping
         const action = body.action || 'process-payment';
         const orderId = body.orderId || body.order?.id;
-        
+
         // Amount logic: extract from multiple possible sources
         const rawAmount = body.transaction_amount ?? body.amount ?? body.order?.total ?? body.total;
-        
+
         if (action === 'process-payment' && (rawAmount === undefined || rawAmount === null || isNaN(parseFloat(String(rawAmount))))) {
             console.error('[MP ERROR] Missing amount in body:', JSON.stringify(body));
             throw new Error(`O valor do pagamento (transaction_amount) é obrigatório.`);
@@ -46,7 +46,7 @@ serve(async (req) => {
         const description = body.description || `Pagamento Onbio #${orderId}`;
         const payer = body.payer;
         const items = body.items || body.order?.items || [];
-        
+
         // Fetch Mercadopago config from database
         const { data: config, error: configError } = await supabaseClient
             .from('payment_config')
@@ -69,6 +69,7 @@ serve(async (req) => {
                     items: items.map((item: any) => ({
                         id: item.id || item.productId,
                         title: item.title || item.name || 'Produto Onbio',
+                        description: item.description || item.title || item.name || 'Produto Onbio',
                         quantity: Number(item.quantity),
                         unit_price: Number(item.price || item.unit_price),
                         currency_id: 'BRL'
@@ -216,7 +217,7 @@ serve(async (req) => {
         console.error('[MP] Error:', error.message);
         const status = error.api_response?.status || 400;
         const errorResponse = error.api_response?.body || { error: error.message };
-        
+
         return new Response(JSON.stringify(errorResponse), {
             status: status,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },

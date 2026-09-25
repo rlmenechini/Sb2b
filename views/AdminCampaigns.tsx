@@ -281,14 +281,26 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     }
   };
 
-  const getStatusBadge = (status: CampaignStatus) => {
+  const getStatusBadge = (status: CampaignStatus, startDate?: string, endDate?: string) => {
+    let finalStatus = status;
+    const now = new Date();
+    
+    if (status === 'ACTIVE') {
+      if (startDate && new Date(startDate) > now) {
+        return <span className="text-[10px] px-2.5 py-1 rounded-full font-black uppercase tracking-wider border bg-blue-100 text-blue-700 border-blue-200">Agendada</span>;
+      }
+      if (endDate && new Date(endDate) < now) {
+        return <span className="text-[10px] px-2.5 py-1 rounded-full font-black uppercase tracking-wider border bg-indigo-100 text-indigo-700 border-indigo-200">Encerrada</span>;
+      }
+    }
+
     const map = {
       DRAFT: { label: 'Rascunho', color: 'bg-slate-100 text-slate-700 border-slate-200' },
       ACTIVE: { label: 'Ativa', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
       PAUSED: { label: 'Pausada', color: 'bg-amber-100 text-amber-700 border-amber-200' },
       ENDED: { label: 'Encerrada', color: 'bg-indigo-100 text-indigo-700 border-indigo-200' }
     };
-    const s = map[status];
+    const s = map[finalStatus];
     return <span className={`text-[10px] px-2.5 py-1 rounded-full font-black uppercase tracking-wider border ${s.color}`}>{s.label}</span>;
   };
 
@@ -415,7 +427,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                       </td>
 
                       <td className="p-4 align-top text-center">
-                        {getStatusBadge(camp.status)}
+                        {getStatusBadge(camp.status, camp.startDate, camp.endDate)}
                       </td>
 
                       <td className="p-4 align-top text-right">
