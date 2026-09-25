@@ -1097,7 +1097,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         return { label: 'Postado', icon: <Truck className="text-cyan-500" size={18} />, color: 'text-cyan-600' };
       case OrderStatus.DELIVERED:
         return { label: 'Entregue', icon: <CheckCircle className="text-emerald-500" size={18} />, color: 'text-emerald-600' };
-      case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
+      case OrderStatus.CANCELLED:
+        if (paymentStatus === 'rejected') {
+          return { label: 'Pagamento Recusado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
+        }
+        return { label: 'Cancelado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
       default: return { label: 'Estornado', icon: <X className="text-red-500" size={18} />, color: 'text-red-600' };
     }
   };

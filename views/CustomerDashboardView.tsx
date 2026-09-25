@@ -780,7 +780,11 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         return { label: 'Postado', icon: <Truck className="text-cyan-500" size={18} />, color: 'text-cyan-600' };
       case OrderStatus.DELIVERED:
         return { label: 'Entregue', icon: <CheckCircle className="text-emerald-500" size={18} />, color: 'text-emerald-600' };
-      case OrderStatus.CANCELLED: return { label: 'Cancelado', icon: <ShoppingBag className="text-red-500" size={18} />, color: 'text-red-600' };
+      case OrderStatus.CANCELLED:
+        if (paymentStatus === 'rejected') {
+          return { label: 'Pagamento Recusado', icon: <ShoppingBag className="text-red-500" size={18} />, color: 'text-red-600' };
+        }
+        return { label: 'Cancelado', icon: <ShoppingBag className="text-red-500" size={18} />, color: 'text-red-600' };
       default: return { label: 'Processando', icon: <Clock className="text-blue-500" size={18} />, color: 'text-blue-600' };
     }
   };
