@@ -251,17 +251,20 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
         customerCpf = '00000000000';
       }
 
-      // USE EXACT SUM OF MAPPED PRODUCTS TO PREVENT API VALIDATION ERROR
-      let exactProductsSubtotal = Number(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0).toFixed(2));
+      // BUGFIX: SuperFrete truncates (floor) the float sum of products to 2 decimal places.
+      // JS .toFixed(2) rounds up, SuperFrete floors → mismatch (e.g. 155.32999... → 155.33 vs 155.32)
+      // Solution: use Math.floor on the raw float sum to match SuperFrete's behavior.
+      const rawFloatSum = mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0);
+      let exactProductsSubtotal = Math.floor(rawFloatSum * 100) / 100;
 
       // SuperFrete requirement: Minimum insurance/declared value is R$ 25.63
       if (exactProductsSubtotal > 0 && exactProductsSubtotal < 25.63 && mappedProducts.length > 0) {
         console.log(`[SuperFrete] Ajustando subtotal de R$ ${exactProductsSubtotal} para o mínimo de R$ 25.63`);
-        const diff = Number((25.63 - exactProductsSubtotal).toFixed(2));
-        // Adiciona a diferença ao valor unitário do primeiro item (dividido pela quantidade)
-        mappedProducts[0].unitary_value = Number((mappedProducts[0].unitary_value + (diff / mappedProducts[0].quantity)).toFixed(2));
-        // Recalcula para garantir precisão centesimal
-        exactProductsSubtotal = Number(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0).toFixed(2));
+        const diffCents = Math.round(25.63 * 100) - Math.round(exactProductsSubtotal * 100);
+        // Adiciona a diferença ao valor unitário do primeiro item (em centavos)
+        mappedProducts[0].unitary_value = Number(((Math.round(mappedProducts[0].unitary_value * 100) + Math.ceil(diffCents / mappedProducts[0].quantity)) / 100).toFixed(2));
+        // Recalcula usando floor para manter consistência com SuperFrete
+        exactProductsSubtotal = Math.floor(mappedProducts.reduce((sum, p) => sum + (p.unitary_value * p.quantity), 0) * 100) / 100;
       }
 
       let totalWeight = 0;
@@ -337,7 +340,7 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
         products: mappedProducts,
         options: {
           use_insurance_value: true,
-          insurance_value: Math.max(25.63, exactProductsSubtotal), // SuperFrete minimum is 25.63
+          insurance_value: exactProductsSubtotal, // Garantia de paridade centesimal com mappedProducts
           receipt: false,
           own_hand: false,
           non_commercial: true
@@ -346,6 +349,13 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
 
       if (admin.address.complement) orderData.from.complemento = admin.address.complement;
       if (order.shippingAddress?.complement) orderData.to.complemento = order.shippingAddress.complement;
+
+      // Garantia final: usar Math.floor na soma float bruta para replicar o comportamento
+      // de truncamento do SuperFrete (evita 155.32999... ser arredondado para 155.33).
+      if (orderData.options && orderData.options.use_insurance_value && Array.isArray(orderData.products)) {
+        const rawSum = orderData.products.reduce((acc: number, p: any) => acc + Number(p.unitary_value) * Number(p.quantity), 0);
+        orderData.options.insurance_value = Math.floor(rawSum * 100) / 100;
+      }
 
       console.log("=== [ADMIN] Gerando Etiqueta ===");
       console.log("OrderData completo:", JSON.stringify(orderData, null, 2));
@@ -899,7 +909,7 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                         >
                           <option value="ALL">Todos os Afiliados / Parceiros</option>
                           {users.filter(u => 
-                            [UserRole.AFFILIATE, UserRole.SUPERVISORA, UserRole.EMBAIXADORA, UserRole.DIRETORA_EXECUTIVA].includes(u.role) ||
+                            [UserRole.AFFILIATE].includes(u.role) ||
                             orders.some(o => o.affiliateId === u.id)
                           ).sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(a => (
                             <option key={a.id} value={a.id}>{a.name}</option>
@@ -1511,11 +1521,18 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                           {/* Itens */}
                           <div className="lg:col-span-8">
                             <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                              <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
-                                <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
-                                  <BoxIcon size={12} className="text-[#002b5c]" />
+                              <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                    <BoxIcon size={12} className="text-[#002b5c]" />
+                                  </div>
+                                  <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Itens Comprados</p>
                                 </div>
-                                <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Itens Comprados</p>
+                                {selectedOrderForView.campaignId && campaigns && campaigns.find(c => c.id === selectedOrderForView.campaignId) && (
+                                  <span className="bg-purple-50 text-purple-700 px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border border-purple-100 flex items-center gap-1.5 shadow-sm">
+                                    <Tag size={10} /> Campanha: {campaigns.find(c => c.id === selectedOrderForView.campaignId)?.name}
+                                  </span>
+                                )}
                               </div>
                               <div className="p-4 space-y-2.5">
                                 {selectedOrderForView.items.map((item, idx) => {
@@ -1845,14 +1862,19 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                                       {orderComms.map((comm) => {
                                         const commUser = users.find(u => u.id === comm.userId);
                                         const isDirect = comm.type === 'DIRECT';
+                                        const commPercent = netSales > 0 ? Math.round(((comm.amount / netSales) * 100) * 10) / 10 : 0;
+                                        const percentFormatted = commPercent.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 1 }) + '%';
                                         return (
                                           <div key={comm.id} className="p-3 bg-slate-50/70 rounded-xl border border-slate-100 flex items-center justify-between gap-3">
                                             <div className="min-w-0 flex-1">
-                                              <div className="flex items-center gap-1.5 mb-1">
+                                              <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                                                 <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${
                                                   isDirect ? 'bg-blue-50 text-blue-700 border border-blue-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'
                                                 }`}>
                                                   {isDirect ? 'Comissão Direta' : 'Comissão de Equipe'}
+                                                </span>
+                                                <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                  {percentFormatted}
                                                 </span>
                                                 <span className={`text-[8px] font-bold uppercase px-1.5 py-0.5 rounded ${
                                                   comm.status === 'RELEASED' ? 'bg-emerald-50 text-emerald-700' :
@@ -1873,7 +1895,7 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                                               )}
                                             </div>
                                             <div className="text-right flex-shrink-0">
-                                              <p className="text-[8px] font-bold text-slate-400 uppercase">Valor</p>
+                                              <p className="text-[8px] font-bold text-slate-400 uppercase">Valor ({percentFormatted})</p>
                                               <p className="text-base font-black text-emerald-600">R$ {formatCurrency(comm.amount)}</p>
                                             </div>
                                           </div>

@@ -26,14 +26,14 @@ export async function createMercadoPagoPreference(order: Order, items: CartItem[
                 title: item.name,
                 quantity: item.quantity,
                 unit_price: item.discountPrice || item.price,
-                description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim()
+                description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
             }))
         }
     });
 
     if (error) {
         console.error('Error invoking Mercado Pago function:', error);
-        
+
         let errorData: any = null;
         try {
             if ((error as any).context?.json) {
@@ -118,58 +118,68 @@ export async function processDirectPayment(
         items
     };
 
-    console.log('[MP Service] Invoking process-payment with payload:', JSON.stringify(payload, null, 2));
+    console.log('[MP Service] Inserting payment job to queue:', JSON.stringify(payload, null, 2));
 
-    const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
-        body: payload
+    if (!orderId) {
+        throw new Error('O ID do pedido é obrigatório para processamento em fila.');
+    }
+
+    // 1. Insere na fila do banco de dados (que vai disparar a Edge Function via Trigger)
+    const { error: insertError } = await supabaseDirect.from('payment_queue').insert({
+        order_id: orderId,
+        payload: payload
     });
 
-    if (error) {
-        console.error('Error invoking process-payment function:', error);
+    if (insertError) {
+        console.error('Error inserting payment to queue:', insertError);
+        throw new Error(`Erro ao iniciar processamento de pagamento. Verifique sua conexão.`);
+    }
 
-        let errorData: any = null;
-        try {
-            // Superior error extraction for Supabase Edge Functions
-            if ((error as any).context?.json) {
-                errorData = await (error as any).context.json();
-            } else if ((error as any).message && (error as any).message.includes('{')) {
-                // Sometimes the error message itself contains the JSON string
-                const jsonMatch = (error as any).message.match(/\{.*\}/);
-                if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
-            }
+    console.log('[MP Service] Payment queued successfully. Polling for results...');
 
-            if (errorData) {
-                console.error('[MP Debug] Extracted error data:', JSON.stringify(errorData, null, 2));
-            }
-        } catch (parseErr) {
-            console.error('[MP Debug] Could not parse error body:', parseErr);
+    // 2. Fica perguntando ao banco de dados pelo resultado (Polling de até 40s)
+    const maxAttempts = 20; // 20 tentativas * 2s = 40 segundos
+    for (let i = 0; i < maxAttempts; i++) {
+        await new Promise(resolve => setTimeout(resolve, 2000)); // Espera 2 segundos
+        
+        // Verifica o status do Job na fila
+        const { data: job, error: jobError } = await supabaseDirect
+            .from('payment_queue')
+            .select('status, error_log')
+            .eq('order_id', orderId)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .single();
+
+        if (jobError || !job) continue;
+
+        if (job.status === 'COMPLETED') {
+            // Sucesso! Pega o status real no pedido e retorna como se fosse a resposta da API
+            const { data: order } = await supabaseDirect.from('orders').select('payment_status').eq('id', orderId).single();
+            return { status: order?.payment_status || 'approved' } as PaymentResponse;
         }
 
-        const msg = errorData?.error || errorData?.message || error.message;
+        if (job.status === 'FAILED') {
+            // Ocorreu um erro de negócio (ex: cartão recusado)
+            let errorData: any = null;
+            try {
+                if (job.error_log && job.error_log.includes('{')) {
+                    const jsonMatch = job.error_log.match(/\{.*\}/s);
+                    if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
+                }
+            } catch (e) {}
 
-        const collectorInfo = errorData?.debug_info?.collector_extracted
-            ? `\n\nID do seu Token (Extraído): ${errorData.debug_info.collector_extracted}${errorData.debug_info.actual_owner_id ? `\nID Real da sua Conta: ${errorData.debug_info.actual_owner_id} (${errorData.debug_info.site_id || '?'})` : ''}${errorData.debug_info.email_id_payer ? `\nID do seu E-mail de Teste: ${errorData.debug_info.email_id_payer}` : ''}`
-            : '';
-
-        const mpDetails = (errorData?.mp_error || errorData?.mercadopago_response)
-            ? `\n\nDetalhes MP: ${JSON.stringify(errorData.mp_error || errorData.mercadopago_response, null, 2)}`
-            : '';
-
-        const payloadDetails = (errorData?.mp_payload || errorData?.sent_payload)
-            ? `\n\nPayload Encomendo ao MP: ${JSON.stringify(errorData?.mp_payload || errorData?.sent_payload, null, 2)}`
-            : '';
-
-        const tip = errorData?.debug_info?.tip
-            ? `\n\nDICA: ${errorData.debug_info.tip}`
-            : '';
-
-        throw new Error(`${msg}${collectorInfo}${tip}${mpDetails}${payloadDetails}`);
+            const msg = errorData?.error || errorData?.message || job.error_log || "Pagamento recusado";
+            const mpDetails = (errorData?.mp_error || errorData?.mercadopago_response)
+                ? `\n\nDetalhes MP: ${JSON.stringify(errorData.mp_error || errorData.mercadopago_response, null, 2)}`
+                : '';
+                
+            throw new Error(`${msg}${mpDetails}`);
+        }
     }
 
-    if (data?.error) {
-        const details = data.detail ? `\n\nDetalhes MP: ${JSON.stringify(data.detail, null, 2)}` : '';
-        throw new Error(`${data.error}${details}`);
-    }
-
-    return data as PaymentResponse;
+    // Se esgotar o tempo (Mercado Pago demorando demais), libera o usuário com 'in_process'
+    // O Worker continuará tentando em background sem prender o navegador!
+    console.warn('[MP Service] Polling timeout reached. Releasing UI as in_process.');
+    return { status: 'in_process' } as PaymentResponse;
 }
