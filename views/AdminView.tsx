@@ -1672,7 +1672,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const myW = withdrawalRequests.filter(w => w.userId === userStats.userId);
                         const totalWithdrawn = myW.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + w.amount, 0);
                         const totalWithdrawalPending = myW.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
-                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawn - totalWithdrawalPending);
+                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawalPending);
                         const futureDates = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).map((c: any) => new Date(c.releaseDate).getTime());
                         const nextRelease = futureDates.length > 0 ? new Date(Math.min(...futureDates)).toLocaleDateString('pt-BR') : '';
                         csvRows.push([usr?.name || 'Parceiro', roleLabel, manager?.name || '', totalSales.toFixed(2).replace('.', ','), actualPending.toFixed(2).replace('.', ','), availableBalance.toFixed(2).replace('.', ','), nextRelease]);
@@ -1889,8 +1889,8 @@ const AdminView: React.FC<AdminViewProps> = ({
                         const totalWithdrawn = myWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + w.amount, 0);
                         const totalWithdrawalPending = myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
 
-                        // Descontar saques aprovados E pendentes do saldo disponível
-                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawn - totalWithdrawalPending);
+                        // Descontar APENAS saques pendentes do saldo disponível (pois os aprovados já mudaram o status da comissão para RELEASED/PAID)
+                        const availableBalance = Math.max(0, rawAvailable - totalWithdrawalPending);
 
                         const futureDates = pendingComms.filter((c: any) => new Date(c.releaseDate) > today).map((c: any) => new Date(c.releaseDate).getTime());
                         const nextReleaseDate = futureDates.length > 0 ? new Date(Math.min(...futureDates)) : null;
