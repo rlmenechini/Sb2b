@@ -123,10 +123,10 @@ export async function processDirectPayment(
         const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
             body: payload
         });
-        
+
         if (error) throw new Error(`Erro ao processar PIX: ${error.message}`);
         if (data?.error) throw new Error(data.error);
-        
+
         return data as PaymentResponse;
     }
 
