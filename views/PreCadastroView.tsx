@@ -1320,8 +1320,8 @@ export default function PreCadastroView({
                   {/* Summary Box */}
                   <div className="bg-slate-50 border border-slate-100 rounded-3xl p-5 space-y-3">
                     <div className="flex justify-between items-center text-xs font-bold text-slate-500">
-                      <span>Kit de Adesão Onbio</span>
-                      <span>R$ 80,00</span>
+                      <span>{kitProduct?.name || 'Kit de Adesão Onbio'}</span>
+                      <span>R$ {Number(kitProduct?.price ?? 80).toFixed(2).replace('.', ',')}</span>
                     </div>
                     {selectedShipping && (
                       <div className="flex justify-between items-center text-xs font-bold text-slate-500">
