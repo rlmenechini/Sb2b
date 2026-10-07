@@ -39,7 +39,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       .map(cat => ({
         category: cat,
         products: products
-          .filter(p => p.categoryId === cat.id && p.is_enabled !== false && p.id !== 'p_kit_adesao')
+          .filter(p => p.categoryId === cat.id && p.is_enabled !== false && p.id !== 'p_kit_adesao' && !p.isMarketingKit)
           .sort((a, b) => {
             // 1. Prioridade: Em estoque primeiro
             const aOut = a.stock <= 0;
@@ -366,7 +366,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
                 const subCategories = cat.subCategories ? [...cat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
                 const catProducts = products
-                  .filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false)
+                  .filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false && !p.isMarketingKit)
                   .sort((a, b) => {
                     // Prioridade: Em estoque primeiro
                     const aOut = a.stock <= 0;
@@ -505,7 +505,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Todos os Produtos</h2>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
-                {products.filter(p => p.is_enabled !== false && p.id !== 'p_kit_adesao').map(p => <ProductCard key={p.id} product={p} />)}
+                {products.filter(p => p.is_enabled !== false && p.id !== 'p_kit_adesao' && !p.isMarketingKit).map(p => <ProductCard key={p.id} product={p} />)}
               </div>
             </section>
           ) : null}

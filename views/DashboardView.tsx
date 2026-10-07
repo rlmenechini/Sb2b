@@ -51,12 +51,13 @@ interface DashboardViewProps {
   paymentConfig?: PaymentConfig;
   onSubmitTestimonial?: (t: any) => Promise<void>;
   onGoToStore?: () => void;
+  onAddToCart?: (product: Product, quantity: number, options?: any) => void;
 }
 
 const DashboardView: React.FC<DashboardViewProps> = ({
   user, orders, commissions, allUsers, onUpdateProfile, onRequestAffiliate,
   onWithdrawalRequest, withdrawalRequests = [], team = [], tiers = [], rules, onDeleteUser,
-  products = [], categories = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore
+  products = [], categories = [], onUpdateOrder, logisticsConfig, paymentConfig, onSubmitTestimonial, onGoToStore, onAddToCart
 }) => {
   // Segurança: bloquear acesso ao dashboard completo para contas desativadas
   if (user.deletedAt) {
@@ -1628,7 +1629,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="text-slate-400 text-xs font-medium">Gestão de resultados Onbio.</p>
         </div>
         <div className="flex gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm overflow-x-auto lg:overflow-x-visible scrollbar-hide">
-          {['overview', 'product-links', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'profile'].filter(Boolean).map(tab => (
+          {['overview', 'product-links', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'marketing-kits', 'profile'].filter(Boolean).map(tab => (
             <button key={tab} onClick={() => setActiveSubTab(tab as any)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black tracking-wider transition-all whitespace-nowrap ${activeSubTab === tab ? 'bg-[#002b5c] text-white shadow-md' : 'text-slate-400 hover:bg-slate-50'}`}>
               {tab === 'overview' && 'Início'}
               {tab === 'product-links' && 'Links de Produtos'}
@@ -1638,6 +1639,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               {tab === 'purchases' && 'Minhas Compras'}
               {tab === 'team' && 'Sua Rede'}
               {tab === 'invites' && 'Meus Convites'}
+              {tab === 'marketing-kits' && 'Kits de Divulgação'}
               {tab === 'profile' && 'Perfil'}
             </button>
           ))}
@@ -2989,6 +2991,53 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {/* Perfil */}
+            {activeSubTab === 'marketing-kits' && (
+        <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-500">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center shadow-inner">
+              <Package size={20} />
+            </div>
+            <div>
+              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Kits de Divulgação</h2>
+              <p className="text-xs font-medium text-slate-500">Produtos exclusivos para apoiar suas vendas</p>
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {products.filter(p => p.isMarketingKit && p.is_enabled !== false).map(product => (
+              <div key={product.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col items-center text-center">
+                {product.images?.[0] ? (
+                  <img src={product.images[0]} alt={product.name} className="w-32 h-32 object-contain mb-3" />
+                ) : (
+                  <div className="w-32 h-32 bg-slate-50 rounded-xl mb-3 flex items-center justify-center text-slate-300">
+                    <Package size={32} />
+                  </div>
+                )}
+                <h3 className="text-sm font-black text-[#002b5c] line-clamp-2 leading-tight mb-2">{product.name}</h3>
+                <p className="text-xs text-slate-500 mb-4 line-clamp-2">{product.description}</p>
+                <div className="mt-auto w-full">
+                  <div className="text-lg font-black text-slate-900 mb-3">
+                    R$ {product.price.toFixed(2).replace('.', ',')}
+                  </div>
+                  <button 
+                    onClick={() => onAddToCart && onAddToCart(product, 1)}
+                    className="w-full bg-[#002b5c] text-white py-2 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-blue-900 transition-colors shadow-md active:scale-95"
+                  >
+                    Comprar Kit
+                  </button>
+                </div>
+              </div>
+            ))}
+            {products.filter(p => p.isMarketingKit && p.is_enabled !== false).length === 0 && (
+              <div className="col-span-full py-12 text-center text-slate-400">
+                <Package size={48} className="mx-auto mb-3 opacity-20" />
+                <p className="font-medium text-sm">Nenhum kit de divulgação disponível no momento.</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {activeSubTab === 'profile' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 animate-in slide-in-from-bottom-4 duration-500">
           <div className="bg-white p-10 rounded-[2.5rem] border border-slate-200 shadow-sm text-center h-fit">

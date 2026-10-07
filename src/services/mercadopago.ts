@@ -130,27 +130,18 @@ export async function processDirectPayment(
         return data as PaymentResponse;
     }
 
-    console.log('[MP Service] Inserting payment job to queue:', JSON.stringify(payload, null, 2));
+    console.log('[MP Service] Calling process-payment directly for card.');
 
-    if (!orderId) {
-        throw new Error('O ID do pedido é obrigatório para processamento em fila.');
-    }
-
-    // 1. Insere na fila do banco de dados (que vai disparar a Edge Function via Trigger)
-    const { error: insertError } = await supabaseDirect.from('payment_queue').insert({
-        order_id: orderId,
-        payload: payload
+    const { data: cardData, error: cardError } = await supabaseDirect.functions.invoke('process-payment', {
+        body: payload
     });
 
-    if (insertError) {
-        console.error('Error inserting payment to queue:', insertError);
+    if (cardError) {
+        console.error('Error invoking process-payment for card:', cardError);
         throw new Error(`Erro ao iniciar processamento de pagamento. Verifique sua conexão.`);
     }
 
-    console.log('[MP Service] Payment queued successfully. Fast-forwarding to My Orders...');
+    if (cardData?.error) throw new Error(cardData.error);
 
-    // 2. Não aguardamos mais a fila processar (Polling removido).
-    // O usuário é liberado imediatamente para a tela de 'Meus Pedidos', e o pagamento 
-    // será atualizado em background pela Edge Function.
-    return { status: 'in_process' } as PaymentResponse;
+    return cardData as PaymentResponse;
 }

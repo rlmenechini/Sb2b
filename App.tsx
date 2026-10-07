@@ -895,6 +895,7 @@ const App: React.FC = () => {
         length: p.length ? parseFloat(p.length) : undefined,
         is_enabled: p.is_enabled ?? true,
         showFragrance: p.show_fragrance ?? true,
+        isMarketingKit: p.is_marketing_kit || p.isMarketingKit || false,
       });
 
       // Timeout de 8s para queries em rede móvel lenta
@@ -4310,7 +4311,8 @@ const App: React.FC = () => {
         important_info: product.importantInfo,
         included_items: product.includedItems,
         is_enabled: product.is_enabled,
-        show_fragrance: product.showFragrance ?? true
+        show_fragrance: product.showFragrance ?? true,
+        is_marketing_kit: product.isMarketingKit ?? false
       });
 
       const { error } = await supabase.from('products').insert(payload);
@@ -4361,7 +4363,8 @@ const App: React.FC = () => {
         important_info: updatedProduct.importantInfo,
         included_items: updatedProduct.includedItems,
         is_enabled: updatedProduct.is_enabled,
-        show_fragrance: updatedProduct.showFragrance ?? true
+        show_fragrance: updatedProduct.showFragrance ?? true,
+        is_marketing_kit: updatedProduct.isMarketingKit ?? false
       });
 
       const { error } = await supabase.from('products').update(payload).eq('id', updatedProduct.id);
@@ -5113,6 +5116,8 @@ const App: React.FC = () => {
                   logisticsConfig={logisticsConfig}
                   paymentConfig={paymentConfig}
                   onSubmitTestimonial={handleAddTestimonial}
+                  onAddToCart={handleAddToCart}
+
                   onGoToStore={() => { setView('store'); window.scrollTo(0, 0); }}
                 />
               </Suspense>
