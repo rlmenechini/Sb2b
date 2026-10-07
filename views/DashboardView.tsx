@@ -3017,7 +3017,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 <p className="text-xs text-slate-500 mb-4 line-clamp-2">{product.description}</p>
                 <div className="mt-auto w-full">
                   <div className="text-lg font-black text-slate-900 mb-3">
-                    R$ {product.price.toFixed(2).replace('.', ',')}
+                    R$ {(product.price || 0).toFixed(2).replace('.', ',')}
                   </div>
                   <button 
                     onClick={() => onAddToCart && onAddToCart(product, 1)}
