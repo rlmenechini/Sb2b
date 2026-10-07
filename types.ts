@@ -1,4 +1,4 @@
-export enum UserRole {
+﻿export enum UserRole {
   CUSTOMER = 'CUSTOMER',
   AFFILIATE = 'AFFILIATE',
   MANAGER = 'MANAGER',
@@ -152,6 +152,7 @@ export interface Product {
   showFragrance?: boolean;
   isMarketingKit?: boolean;
   isOneTimePurchase?: boolean;
+  isAdhesionKit?: boolean;
 }
 
 export interface UserAddress {
@@ -263,7 +264,7 @@ export interface Order {
   shippingAddress?: UserAddress;
   shippingLabelUrl?: string;
   labelId?: string; // ID da etiqueta no Super Frete
-  shippingServiceId?: number; // ID do serviço de frete no Super Frete
+  shippingServiceId?: number; // ID do serviÃ§o de frete no Super Frete
   trackingHistory?: TrackingEvent[];
   paymentId?: string;
   paymentStatus?: string;
@@ -301,7 +302,7 @@ export interface CommissionTier {
   id: string;
   name: string;
   minSales: number;
-  managerBonusPercentage: number; // Agora representa o bônus adicional para o gestor
+  managerBonusPercentage: number; // Agora representa o bÃ´nus adicional para o gestor
 }
 
 export interface Commission {
@@ -420,3 +421,4 @@ export interface Campaign {
   targetType?: 'CATEGORY' | 'SUBCATEGORY' | 'PRODUCT' | 'ALL';
   targetIds?: string[];
 }
+

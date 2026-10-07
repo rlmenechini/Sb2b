@@ -1,4 +1,4 @@
-
+﻿
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense, useCallback } from 'react';
 import { User, UserRole, Product, CartItem, Order, OrderStatus, PaymentMethod, Commission, Category, CommissionTier, SiteCustomization, Coupon, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, BlingConfig, BlingOrderQueue, Campaign } from './types';
 // Mock data imports removed
@@ -896,7 +896,7 @@ const App: React.FC = () => {
         is_enabled: p.is_enabled ?? true,
         showFragrance: p.show_fragrance ?? true,
         isMarketingKit: p.is_marketing_kit || p.isMarketingKit || false,
-        isOneTimePurchase: p.is_one_time_purchase || p.isOneTimePurchase || false,
+        isOneTimePurchase: p.is_one_time_purchase, isAdhesionKit: p.is_adhesion_kit || p.isOneTimePurchase || false,
       });
 
       // Timeout de 8s para queries em rede móvel lenta
@@ -5209,3 +5209,4 @@ const App: React.FC = () => {
 };
 
 export default App;
+

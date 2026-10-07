@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { getCampaigns, createCampaign, updateCampaign, deleteCampaign, getCampaignRanking } from '../src/services/analytics';
 import { Campaign, CampaignStatus, Product, Coupon, CampaignPrize } from '../types';
 import { Megaphone, Plus, Edit, Trash2, Calendar, Target, CheckCircle, Activity, Search, X, Ticket, Trophy, Trash, ChevronDown, ChevronRight, Layers } from 'lucide-react';
@@ -734,7 +734,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                       <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1.5">
                         {formData.targetType === 'PRODUCT' && products
                           .filter(p => {
-                            if (p.is_enabled === false || p.id === 'p_kit_adesao') return false;
+                            if (p.is_enabled === false || p.id === 'p_kit_adesao' || p.isAdhesionKit) return false;
                             if (!productSearch.trim()) return true;
                             const term = productSearch.toLowerCase().trim();
                             const nameMatch = p.name?.toLowerCase().includes(term);
@@ -992,3 +992,4 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     </div>
   );
 };
+

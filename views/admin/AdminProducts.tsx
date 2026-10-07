@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+﻿import React, { useState, useMemo } from 'react';
 import { supabase } from '../../src/lib/supabase';
 import { Product, Category, SubCategory } from '../../types';
 import { PlusCircle, Search, Edit2, Trash2, ArrowRight, X, AlertCircle, Save, Info, RefreshCw, Filter, Image as ImageIcon, Upload, ChevronDown, Package, ClipboardList, Ruler, Layers, Scale, Edit, ArrowLeft } from 'lucide-react';
@@ -753,3 +753,4 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
 };
 
 export default AdminProducts;
+

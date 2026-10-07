@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../src/lib/supabase';
 import { calculateFreight, ShippingQuoteResponse } from '../src/services/superfrete';
 import {
@@ -50,7 +50,9 @@ export default function PreCadastroView({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
-  const [kitProduct, setKitProduct] = useState<any>(null);
+  const [kitProducts, setKitProducts] = useState<any[]>([]);
+  const [selectedKitId, setSelectedKitId] = useState<string | null>(null);
+  const kitProduct = useMemo(() => kitProducts.find(k => k.id === selectedKitId) || kitProducts[0] || null, [kitProducts, selectedKitId]);
   const [isRecovered, setIsRecovered] = useState(false);
 
   // Form Fields
@@ -155,7 +157,7 @@ export default function PreCadastroView({
         const { data, error } = await supabase
           .from('products')
           .select('*')
-          .eq('id', 'p_kit_adesao')
+          .or('id.eq.p_kit_adesao,is_adhesion_kit.eq.true')
           .single();
         if (data) {
           setKitProduct(data);
@@ -204,7 +206,7 @@ export default function PreCadastroView({
                   const { data: kitProd } = await supabase
                     .from('products')
                     .select('*')
-                    .eq('id', 'p_kit_adesao')
+                    .or('id.eq.p_kit_adesao,is_adhesion_kit.eq.true')
                     .single();
 
                   if (kitProd?.variation_dimensions && typeof kitProd.variation_dimensions === 'object') {
@@ -682,7 +684,7 @@ export default function PreCadastroView({
       // Add order items details: 'p_kit_adesao'
       const orderItemPayload = {
         order_id: orderId,
-        product_id: 'p_kit_adesao',
+        product_id: kitProduct?.id || 'p_kit_adesao',
         quantity: 1,
         price: kitPrice,
         selected_variation: 'Kit Adesão ',
@@ -716,7 +718,7 @@ export default function PreCadastroView({
           formData.name.split(' ').slice(1).join(' ') || 'Silva',
           `att_precad_${Date.now()}`,
           (window as any).MP_DEVICE_SESSION_ID || '',
-          [{ id: 'p_kit_adesao', title: 'Kit de Adesão', quantity: 1, unit_price: kitPrice }],
+          [{ id: kitProduct?.id || 'p_kit_adesao', title: kitProduct?.name || 'Kit de Adesão', quantity: 1, unit_price: kitPrice }],
           formData.address,
           cleanPhone
         );
@@ -798,7 +800,7 @@ export default function PreCadastroView({
           formData.name.split(' ').slice(1).join(' ') || 'Silva',
           `att_precad_${Date.now()}`,
           (window as any).MP_DEVICE_SESSION_ID || '',
-          [{ id: 'p_kit_adesao', title: 'Kit de Adesão', quantity: 1, unit_price: kitPrice }],
+          [{ id: kitProduct?.id || 'p_kit_adesao', title: kitProduct?.name || 'Kit de Adesão', quantity: 1, unit_price: kitPrice }],
           formData.address,
           cleanPhone
         );
@@ -1599,3 +1601,5 @@ export default function PreCadastroView({
     </div>
   );
 }
+
+

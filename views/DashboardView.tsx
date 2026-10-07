@@ -1,4 +1,4 @@
-
+﻿
 import React, { useMemo, useState, useEffect } from 'react';
 import { supabase } from '../src/lib/supabase';
 import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod, Category, Product } from '../types';
@@ -3250,7 +3250,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Conteúdo de Links de Produtos */}
       {activeSubTab === 'product-links' && (() => {
         // Obter categorias únicas
-        const availableProducts = products.filter(product => product.is_enabled !== false && product.id !== 'p_kit_adesao');
+        const availableProducts = products.filter(product => product.is_enabled !== false && product.id !== 'p_kit_adesao' && !product.isAdhesionKit);
         const linkCategories = categories.filter(category =>
           category.is_enabled !== false && availableProducts.some(product => product.categoryId === category.id)
         );
@@ -3475,3 +3475,4 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 };
 
 export default DashboardView;
+
