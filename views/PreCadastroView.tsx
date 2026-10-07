@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../src/lib/supabase';
 import { calculateFreight, ShippingQuoteResponse } from '../src/services/superfrete';
 import {
@@ -158,9 +158,11 @@ export default function PreCadastroView({
           .from('products')
           .select('*')
           .or('id.eq.p_kit_adesao,is_adhesion_kit.eq.true')
-          .single();
-        if (data) {
-          setKitProduct(data);
+          .order('price', { ascending: true });
+        if (error) throw error;
+        if (data && data.length > 0) {
+          setKitProducts(data);
+          setSelectedKitId(prev => prev ?? data[0].id);
         }
       } catch (err) {
         console.error('[PreCadastro] Error fetching kit product:', err);
@@ -203,11 +205,7 @@ export default function PreCadastroView({
                   const superFreteToken = logisticsConfig.superFreteToken || '';
 
                   let varDim: any = null;
-                  const { data: kitProd } = await supabase
-                    .from('products')
-                    .select('*')
-                    .or('id.eq.p_kit_adesao,is_adhesion_kit.eq.true')
-                    .single();
+                  const kitProd = kitProduct;
 
                   if (kitProd?.variation_dimensions && typeof kitProd.variation_dimensions === 'object') {
                     const keys = Object.keys(kitProd.variation_dimensions);
@@ -1097,6 +1095,34 @@ export default function PreCadastroView({
             <div className="space-y-6">
               {currentStep === 'ident' && (
                 <div className="space-y-5 animate-in fade-in-50 duration-300">
+                  {kitProducts.length > 0 && (
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-black text-[#002b5c] uppercase tracking-wider">Escolha seu Kit de Adesão</h3>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {kitProducts.map(kit => {
+                          const active = kitProduct?.id === kit.id;
+                          const img = kit.image || kit.image_url || (Array.isArray(kit.images) ? kit.images[0] : null);
+                          return (
+                            <button
+                              key={kit.id}
+                              id={`kit-option-${kit.id}`}
+                              type="button"
+                              onClick={() => { setSelectedKitId(kit.id); setSelectedShipping(null); setShippingOptions([]); }}
+                              className={`flex items-center gap-3 p-3 rounded-2xl border-2 text-left transition-all ${active ? 'border-emerald-500 bg-emerald-50 shadow-md' : 'border-slate-100 bg-slate-50 hover:border-slate-300'}`}
+                            >
+                              {img && <img src={img} alt={kit.name} className="w-12 h-12 rounded-xl object-cover" />}
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs font-black text-[#002b5c] truncate">{kit.name}</p>
+                                <p className="text-sm font-black text-emerald-600">R$ {Number(kit.price || 0).toFixed(2).replace('.', ',')}</p>
+                              </div>
+                              <span className={`w-4 h-4 rounded-full border-2 ${active ? 'border-emerald-500 bg-emerald-500' : 'border-slate-300'}`} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <h3 className="text-sm font-black text-[#002b5c] uppercase tracking-wider mb-2">1. Dados de Identificação</h3>
 
                   <div className="space-y-1">
