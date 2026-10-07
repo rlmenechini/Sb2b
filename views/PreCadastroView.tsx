@@ -1036,15 +1036,6 @@ export default function PreCadastroView({
               </p>
             </div>
           </div>
-
-          <div className="z-10 pt-8 border-t border-white/10">
-            <div className="flex items-center gap-3 mb-2 text-emerald-400">
-              <Heart className="w-4 h-4" />
-              <span className="text-[10px] font-black uppercase tracking-widest">Kit de Adesão</span>
-            </div>
-            <p className="text-2xl font-black italic">R$ 80,00</p>
-            <p className="text-[9px] text-white/50 font-bold leading-none mt-1">+ Valor do frete calculado na próxima etapa</p>
-          </div>
         </div>
 
         {/* Right Side: Multi-step Form */}
