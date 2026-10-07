@@ -31,7 +31,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
     variationImages: {} as { [key: string]: string },
     fragranceIcon: '',
     is_enabled: true,
-    showFragrance: true, isMarketingKit: false
+    showFragrance: true, isMarketingKit: false, isOneTimePurchase: false
   });
   const [productStatusFilter, setProductStatusFilter] = useState('ALL');
   const [productCategoryFilter, setProductCategoryFilter] = useState('ALL');
@@ -152,7 +152,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
       variationImages: Object.keys(productForm.variationImages).length > 0 ? productForm.variationImages : undefined,
       fragranceIcon: productForm.fragranceIcon,
       is_enabled: productForm.is_enabled,
-      showFragrance: productForm.showFragrance, isMarketingKit: productForm.isMarketingKit
+      showFragrance: productForm.showFragrance, isMarketingKit: productForm.isMarketingKit, isOneTimePurchase: productForm.isOneTimePurchase
     };
     if (editingProduct) onUpdateProduct(data);
     else onAddProduct(data);
@@ -285,7 +285,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                 </div>
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true, showFragrance: true, isMarketingKit: false }); setProductFormTab('info'); setShowAddProduct(true); }}
+                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true, showFragrance: true, isMarketingKit: false, isOneTimePurchase: false }); setProductFormTab('info'); setShowAddProduct(true); }}
                     className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-md active:scale-95"
                   >
                     <PlusCircle size={16} /> Novo Produto
@@ -413,11 +413,27 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                                   <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
                                 </div>
                                 <div className="flex flex-col">
-                                  <span className="text-[9px] font-black uppercase text-[#002b5c] group-hover:text-blue-800 transition-colors leading-tight">Kit de Divulgação</span>
-                                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Esconder da loja principal</span>
+                                  <span className="text-[9px] font-black uppercase text-[#002b5c] group-hover:text-blue-800 transition-colors leading-tight">Lançamento / Kit</span>
+                                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Painel de Performance</span>
                                 </div>
                               </label>
                             </div>
+
+                            {/* TOGGLE COMPRA ÚNICA */}
+                            {productForm.isMarketingKit && (
+                              <div className="flex items-center">
+                                <label className="flex items-center gap-2 cursor-pointer group">
+                                  <div className="relative">
+                                    <input type="checkbox" className="sr-only peer" checked={productForm.isOneTimePurchase} onChange={e => setProductForm({ ...productForm, isOneTimePurchase: e.target.checked })} />
+                                    <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
+                                  </div>
+                                  <div className="flex flex-col">
+                                    <span className="text-[9px] font-black uppercase text-purple-600 group-hover:text-purple-800 transition-colors leading-tight">Compra Única</span>
+                                    <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Limitar a 1 por afiliado</span>
+                                  </div>
+                                </label>
+                              </div>
+                            )}
 
                           </div>
 
@@ -707,7 +723,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                               </td>
                               <td className="px-4 py-2.5 text-right">
                                 <div className="flex justify-end gap-1.5">
-                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false, showFragrance: p.showFragrance !== false, isMarketingKit: p.isMarketingKit || false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false, showFragrance: p.showFragrance !== false, isMarketingKit: p.isMarketingKit || false, isOneTimePurchase: p.isOneTimePurchase || false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
                                   <button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-lg"><Trash2 size={16} /></button>
                                 </div>
                               </td>

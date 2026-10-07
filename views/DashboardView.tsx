@@ -2998,19 +2998,29 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <Package size={20} />
             </div>
             <div>
-              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Kits de Divulgação</h2>
-              <p className="text-xs font-medium text-slate-500">Produtos exclusivos para apoiar suas vendas</p>
+              <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Kits & Lançamentos</h2>
+              <p className="text-xs font-medium text-slate-500">Produtos exclusivos e ofertas de lançamento para apoiar suas vendas</p>
             </div>
           </div>
           
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {products.filter(p => p.isMarketingKit && p.is_enabled !== false).map(product => (
+            {marketingKitsAndLaunches.map(product => (
               <div key={product.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col items-center text-center">
                 {product.images?.[0] ? (
                   <img src={product.images[0]} alt={product.name} className="w-32 h-32 object-contain mb-3" />
                 ) : (
                   <div className="w-32 h-32 bg-slate-50 rounded-xl mb-3 flex items-center justify-center text-slate-300">
                     <Package size={32} />
+                  </div>
+                )}
+                {product.isOneTimePurchase && (
+                  <div className="bg-purple-100 text-purple-700 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full mb-2">
+                    Oferta Única
+                  </div>
+                )}
+                {product.isOneTimePurchase && (
+                  <div className="bg-purple-100 text-purple-700 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full mb-2">
+                    Oferta �nica
                   </div>
                 )}
                 <h3 className="text-sm font-black text-[#002b5c] line-clamp-2 leading-tight mb-2">{product.name}</h3>
@@ -3023,15 +3033,15 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => onAddToCart && onAddToCart(product, 1)}
                     className="w-full bg-[#002b5c] text-white py-2 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-blue-900 transition-colors shadow-md active:scale-95"
                   >
-                    Comprar Kit
+                    Comprar Agora
                   </button>
                 </div>
               </div>
             ))}
-            {products.filter(p => p.isMarketingKit && p.is_enabled !== false).length === 0 && (
+            {marketingKitsAndLaunches.length === 0 && (
               <div className="col-span-full py-12 text-center text-slate-400">
                 <Package size={48} className="mx-auto mb-3 opacity-20" />
-                <p className="font-medium text-sm">Nenhum kit de divulgação disponível no momento.</p>
+                <p className="font-medium text-sm">Nenhum kit ou lançamento disponível no momento.</p>
               </div>
             )}
           </div>
@@ -3455,3 +3465,5 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 };
 
 export default DashboardView;
+
+

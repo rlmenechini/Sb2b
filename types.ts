@@ -151,6 +151,7 @@ export interface Product {
   is_enabled?: boolean;
   showFragrance?: boolean;
   isMarketingKit?: boolean;
+  isOneTimePurchase?: boolean;
 }
 
 export interface UserAddress {
