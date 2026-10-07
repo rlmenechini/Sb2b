@@ -841,6 +841,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     return orders.filter(o => o.customerId === user.id);
   }, [orders, user.id]);
 
+  // Produtos: Kits de Divulgação e Lançamentos (Compra Única)
+  const marketingKitsAndLaunches = useMemo(() => {
+    return products.filter(p => {
+      if (!p.isMarketingKit || p.is_enabled === false) return false;
+      if (p.isOneTimePurchase) {
+        const alreadyBought = myPurchases.some(order => 
+          order.status !== 'cancelled' && order.status !== 'rejected' &&
+          order.items.some(item => item.productId === p.id)
+        );
+        if (alreadyBought) return false;
+      }
+      return true;
+    });
+  }, [products, myPurchases]);
+
   // Handlers de Pagamento e Rastreio (Reutilizados do CustomerDashboardView)
   const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
     if (mp) {
@@ -1639,7 +1654,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               {tab === 'purchases' && 'Minhas Compras'}
               {tab === 'team' && 'Sua Rede'}
               {tab === 'invites' && 'Meus Convites'}
-              {tab === 'marketing-kits' && 'Kits de Divulgação'}
+              {tab === 'marketing-kits' && 'Kits & Lançamentos'}
               {tab === 'profile' && 'Perfil'}
             </button>
           ))}
@@ -3018,11 +3033,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                     Oferta Única
                   </div>
                 )}
-                {product.isOneTimePurchase && (
-                  <div className="bg-purple-100 text-purple-700 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full mb-2">
-                    Oferta �nica
-                  </div>
-                )}
                 <h3 className="text-sm font-black text-[#002b5c] line-clamp-2 leading-tight mb-2">{product.name}</h3>
                 <p className="text-xs text-slate-500 mb-4 line-clamp-2">{product.description}</p>
                 <div className="mt-auto w-full">
@@ -3465,5 +3475,3 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 };
 
 export default DashboardView;
-
-
