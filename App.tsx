@@ -896,7 +896,7 @@ const App: React.FC = () => {
         is_enabled: p.is_enabled ?? true,
         showFragrance: p.show_fragrance ?? true,
         isMarketingKit: p.is_marketing_kit || p.isMarketingKit || false,
-        isOneTimePurchase: p.is_one_time_purchase, isAdhesionKit: p.is_adhesion_kit || p.isOneTimePurchase || false,
+        isOneTimePurchase: p.is_one_time_purchase, isAdhesionKit: p.is_adhesion_kit ?? false,
       });
 
       // Timeout de 8s para queries em rede móvel lenta
@@ -4314,7 +4314,7 @@ const App: React.FC = () => {
         is_enabled: product.is_enabled,
         show_fragrance: product.showFragrance ?? true,
         is_marketing_kit: product.isMarketingKit ?? false,
-        is_one_time_purchase: product.isOneTimePurchase ?? false
+        is_one_time_purchase: product.isOneTimePurchase ?? false, is_adhesion_kit: product.isAdhesionKit ?? false
       });
 
       const { error } = await supabase.from('products').insert(payload);
@@ -4367,7 +4367,7 @@ const App: React.FC = () => {
         is_enabled: updatedProduct.is_enabled,
         show_fragrance: updatedProduct.showFragrance ?? true,
         is_marketing_kit: updatedProduct.isMarketingKit ?? false,
-        is_one_time_purchase: updatedProduct.isOneTimePurchase ?? false
+        is_one_time_purchase: updatedProduct.isOneTimePurchase ?? false, is_adhesion_kit: updatedProduct.isAdhesionKit ?? false
       });
 
       const { error } = await supabase.from('products').update(payload).eq('id', updatedProduct.id);
@@ -5209,4 +5209,6 @@ const App: React.FC = () => {
 };
 
 export default App;
+
+
 
