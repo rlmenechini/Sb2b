@@ -1160,7 +1160,7 @@ export default function PreCadastroView({
 
               {currentStep === 'address' && (
                 <div className="space-y-5 animate-in fade-in-50 duration-300">
-                  <h3 className="text-sm font-black text-[#002b5c] uppercase tracking-wider mb-2">2. Endereço e Cálculo do Frete</h3>
+                  <h3 className="text-sm font-black text-[#002b5c] uppercase tracking-wider mb-2">{kitProducts.length > 1 ? '3. Endereço e Cálculo do Frete' : '2. Endereço e Cálculo do Frete'}</h3>
 
                   <div className="grid grid-cols-3 gap-4">
                     <div className="col-span-1 space-y-1">
@@ -1601,5 +1601,6 @@ export default function PreCadastroView({
     </div>
   );
 }
+
 
 
