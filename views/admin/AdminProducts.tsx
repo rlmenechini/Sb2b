@@ -404,6 +404,21 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                                 </div>
                               </label>
                             </div>
+                            
+                            {/* TOGGLE KIT DE DIVULGAÇÃO */}
+                            <div className="flex items-center">
+                              <label className="flex items-center gap-2 cursor-pointer group">
+                                <div className="relative">
+                                  <input type="checkbox" className="sr-only peer" checked={productForm.isMarketingKit} onChange={e => setProductForm({ ...productForm, isMarketingKit: e.target.checked })} />
+                                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
+                                </div>
+                                <div className="flex flex-col">
+                                  <span className="text-[9px] font-black uppercase text-[#002b5c] group-hover:text-blue-800 transition-colors leading-tight">Kit de Divulgação</span>
+                                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Esconder da loja principal</span>
+                                </div>
+                              </label>
+                            </div>
+
                           </div>
 
                           {productForm.fragranceIcon && (
