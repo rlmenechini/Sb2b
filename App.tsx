@@ -1,4 +1,4 @@
-﻿
+
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense, useCallback } from 'react';
 import { User, UserRole, Product, CartItem, Order, OrderStatus, PaymentMethod, Commission, Category, CommissionTier, SiteCustomization, Coupon, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, BlingConfig, BlingOrderQueue, Campaign } from './types';
 // Mock data imports removed
@@ -4317,6 +4317,7 @@ const App: React.FC = () => {
         is_one_time_purchase: product.isOneTimePurchase ?? false, is_adhesion_kit: product.isAdhesionKit ?? false
       });
 
+      payload.description = payload.description ?? '';
       const { error } = await supabase.from('products').insert(payload);
 
       if (error) throw error;
@@ -4370,6 +4371,7 @@ const App: React.FC = () => {
         is_one_time_purchase: updatedProduct.isOneTimePurchase ?? false, is_adhesion_kit: updatedProduct.isAdhesionKit ?? false
       });
 
+      payload.description = payload.description ?? '';
       const { error } = await supabase.from('products').update(payload).eq('id', updatedProduct.id);
 
       if (error) throw error;
