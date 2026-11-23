@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../src/lib/supabase';
+import { formatPersonName } from '../src/utils/formatName';
 import { calculateFreight, ShippingQuoteResponse } from '../src/services/superfrete';
 import {
   User as UserIcon, MapPin, CreditCard, Landmark, Check, AlertCircle, Copy,
@@ -577,6 +578,7 @@ export default function PreCadastroView({
       if (!addr.zipCode) return setErrorMessage('CEP é obrigatório.');
       if (!addr.street.trim()) return setErrorMessage('Logradouro é obrigatório.');
       if (!addr.number.trim()) return setErrorMessage('Número do endereço é obrigatório.');
+      if (!addr.complement.trim()) return setErrorMessage('Complemento de endereço é obrigatório.');
       if (!addr.neighborhood.trim()) return setErrorMessage('Bairro é obrigatório.');
       if (!addr.city.trim()) return setErrorMessage('Cidade é obrigatória.');
       if (!addr.state.trim()) return setErrorMessage('UF é obrigatória.');
@@ -689,14 +691,20 @@ export default function PreCadastroView({
         selected_size: 'Kit Adesão '
       };
 
-      const { error: ordError } = await supabase.from('orders').upsert(orderPayload);
-      if (ordError) throw ordError;
+      const { error: ordError } = await supabase.from('orders').insert(orderPayload);
+      // Em caso de retentativa de pagamento no Pré-Cadastro, o pedido já existe (23505) ou o upsert anônimo sofre RLS (42501).
+      // A Edge Function process-payment (com SERVICE_ROLE_KEY) reabre e atualiza o pedido com segurança.
+      if (ordError && ordError.code !== '23505' && ordError.code !== '42501') {
+        throw ordError;
+      }
 
       // Use upsert to handle retries without duplicate items or RLS delete failures
       const { error: itemError } = await supabase
         .from('order_items')
         .upsert(orderItemPayload, { onConflict: 'order_id,product_id,selected_variation,selected_size' });
-      if (itemError) throw itemError;
+      if (itemError && itemError.code !== '23505' && itemError.code !== '42501') {
+        throw itemError;
+      }
 
       // Step 2: Trigger Mercado Pago
       const { processDirectPayment } = await import('../src/services/mercadopago');
@@ -771,16 +779,27 @@ export default function PreCadastroView({
           throw new Error('Não foi possível gerar a autorização do cartão. Revise os dados.');
         }
 
-        // Get card brand
+        // Get card brand (MP SDK v2 returns { results: [{ id }] })
         const bin = cardData.number.replace(/\s/g, '').substring(0, 6);
-        let paymentMethodId = 'visa';
+        let paymentMethodId = '';
         try {
           const methodResult = await mercadoPago.getPaymentMethods({ bin });
-          if (methodResult && methodResult.length > 0) {
+          if (methodResult?.results?.length > 0) {
+            paymentMethodId = methodResult.results[0].id;
+          } else if (Array.isArray(methodResult) && methodResult.length > 0) {
             paymentMethodId = methodResult[0].id;
           }
         } catch (err) {
-          console.warn('[PreCadastro MP] Card Brand Detection failed, default to visa', err);
+          console.warn('[PreCadastro MP] Card Brand Detection failed, using BIN fallback', err);
+        }
+        if (!paymentMethodId) {
+          if (bin.startsWith('4')) paymentMethodId = 'visa';
+          else if (bin.startsWith('5') || bin.startsWith('2')) paymentMethodId = 'master';
+          else if (bin.startsWith('37') || bin.startsWith('34')) paymentMethodId = 'amex';
+          else if (bin.startsWith('606282') || bin.startsWith('3841')) paymentMethodId = 'hipercard';
+          else if (bin.startsWith('6') || bin.startsWith('50')) paymentMethodId = 'elo';
+          else if (bin.startsWith('38') || bin.startsWith('36')) paymentMethodId = 'diners';
+          else paymentMethodId = 'visa';
         }
 
         // Process Card Direct Payment
@@ -1121,7 +1140,8 @@ export default function PreCadastroView({
                     <input
                       type="text"
                       value={formData.name}
-                      onChange={e => setFormData({ ...formData, name: e.target.value })}
+                      onChange={e => setFormData({ ...formData, name: formatPersonName(e.target.value) })}
+                      onBlur={e => setFormData({ ...formData, name: formatPersonName(e.target.value, true) })}
                       placeholder="Ex: João da Silva"
                       className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                     />
@@ -1224,6 +1244,18 @@ export default function PreCadastroView({
                         className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Complemento *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.address.complement}
+                      onChange={e => setFormData({ ...formData, address: { ...formData.address, complement: e.target.value } })}
+                      placeholder="Ex: Apto 101, Bloco B, Casa"
+                      className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
+                    />
                   </div>
 
                   <div className="grid grid-cols-3 gap-4">

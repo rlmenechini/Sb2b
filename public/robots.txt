@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /customer-dashboard
+Disallow: /deactivated-dashboard
+Disallow: /checkout
+
+Sitemap: https://onbio.eco.br/sitemap.xml

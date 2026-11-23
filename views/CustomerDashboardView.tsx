@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { supabase } from '../src/lib/supabase';
+import { formatPersonName } from '../src/utils/formatName';
 import { User, Order, OrderStatus, Product, TrackingEvent, LogisticsConfig, PaymentConfig, UserCard } from '../types';
 import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star, Shield, ShieldAlert, FileText, Trash2, Link as LinkIcon, Users, RefreshCcw, Plus, Wallet } from 'lucide-react';
 import { ConsentCheckbox } from '../components/LGPDConsent';
@@ -59,19 +60,19 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
 
   React.useEffect(() => {
     let intervalId: any;
-    
+
     if (user.role === 'MANAGER' && activeTab === 'indicacoes') {
       fetchInvitationLinks();
-      
+
       // Poll every 10 seconds to keep the status updated automatically
       intervalId = setInterval(fetchInvitationLinks, 10000);
-      
+
       // Also refresh on window focus for instant feedback when returning to this tab
       const handleFocus = () => {
         fetchInvitationLinks();
       };
       window.addEventListener('focus', handleFocus);
-      
+
       return () => {
         clearInterval(intervalId);
         window.removeEventListener('focus', handleFocus);
@@ -98,7 +99,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     setIsGeneratingLink(true);
     try {
       const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-      
+
       const { data, error } = await supabase
         .from('invitation_links')
         .insert([{
@@ -108,9 +109,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         }])
         .select()
         .single();
-        
+
       if (error) throw error;
-      
+
       setInvitationLinks([data, ...invitationLinks]);
       setSuccessMessage('Novo convite gerado com sucesso!');
       setTimeout(() => setSuccessMessage(null), 3000);
@@ -168,15 +169,15 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
 
   const getDisplayTrackingHistory = (order: Order): TrackingEvent[] => {
     if (!order) return [];
-    
+
     const history = order.trackingHistory ? [...order.trackingHistory] : [];
-    
+
     // Se o status principal for DELIVERED, mas não há evento de entrega no histórico:
-    const hasDeliveredEvent = history.some(h => 
-      h.status.toLowerCase().includes('entregue') || 
+    const hasDeliveredEvent = history.some(h =>
+      h.status.toLowerCase().includes('entregue') ||
       h.status.toLowerCase().includes('delivered')
     );
-    
+
     if (order.status === OrderStatus.DELIVERED && !hasDeliveredEvent) {
       history.unshift({
         status: 'DELIVERED',
@@ -185,14 +186,14 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Destino'
       });
     }
-    
+
     // Se o status principal for CANCELLED, mas não há evento de cancelamento no histórico:
-    const hasCancelledEvent = history.some(h => 
-      h.status.toLowerCase().includes('cancelado') || 
-      h.status.toLowerCase().includes('cancelled') || 
+    const hasCancelledEvent = history.some(h =>
+      h.status.toLowerCase().includes('cancelado') ||
+      h.status.toLowerCase().includes('cancelled') ||
       h.status.toLowerCase().includes('canceled')
     );
-    
+
     if (order.status === OrderStatus.CANCELLED && !hasCancelledEvent) {
       history.unshift({
         status: 'CANCELLED',
@@ -211,7 +212,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         location: order.shippingAddress ? `${order.shippingAddress.city}/${order.shippingAddress.state}` : 'Origem'
       });
     }
-    
+
     return history;
   };
 
@@ -222,7 +223,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   };
   const [showFullTracking, setShowFullTracking] = useState<string | null>(null);
   const processingRef = React.useRef(false);
-  
+
   const maskCPF = (v: string) => {
     v = v.replace(/\D/g, "");
     if (v.length <= 11) {
@@ -245,8 +246,8 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
 
   React.useEffect(() => {
     const syncActiveOrders = async () => {
-      const ordersToSync = orders.filter(o => 
-        o.labelId && 
+      const ordersToSync = orders.filter(o =>
+        o.labelId &&
         [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(o.status)
       );
 
@@ -521,9 +522,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           cardExpirationMonth: expMonth,
           cardExpirationYear: expYear,
           securityCode: cardData.cvv,
-          identification: { 
-            type: (user.cpf?.replace(/\D/g, '').length || 0) > 11 ? 'CNPJ' : 'CPF', 
-            number: user.cpf || '' 
+          identification: {
+            type: (user.cpf?.replace(/\D/g, '').length || 0) > 11 ? 'CNPJ' : 'CPF',
+            number: user.cpf || ''
           }
         };
 
@@ -595,7 +596,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                 console.error('Error saving card:', saveErr);
               }
             }
-            
+
             if (paymentResult.status === 'approved') {
               setSuccessMessage("Pagamento aprovado com sucesso! Se o status não atualizar em instantes, recarregue a página.");
             } else {
@@ -755,20 +756,20 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
 
   const getStatusInfo = (order: Order) => {
     const { status, shippingLabelUrl, paymentStatus, createdAt } = order;
-    
+
     // Profissionalismo: Forçar status de processamento por pelo menos 15 segundos para transição suave
     const secondsSinceCreation = (now - new Date(createdAt).getTime()) / 1000;
     const isUnderGracePeriod = secondsSinceCreation < 15;
 
     switch (status) {
-      case OrderStatus.APPROVED: 
+      case OrderStatus.APPROVED:
         if (isUnderGracePeriod) {
           return { label: 'Pagamento em processamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
         }
-        return shippingLabelUrl 
+        return shippingLabelUrl
           ? { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' }
           : { label: 'Pagamento Aprovado', icon: <CheckCircle className="text-green-500" size={18} />, color: 'text-green-600' };
-      case OrderStatus.PENDING: 
+      case OrderStatus.PENDING:
         if (paymentStatus === 'rejected') {
           return { label: 'Pagamento Recusado', icon: <ShoppingBag className="text-red-500" size={18} />, color: 'text-red-600' };
         }
@@ -777,7 +778,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         }
         return { label: 'Aguardando Pagamento', icon: <Clock className="text-orange-500" size={18} />, color: 'text-orange-600' };
       case OrderStatus.LABEL_GENERATED:
-      case OrderStatus.PRINT_LABEL: 
+      case OrderStatus.PRINT_LABEL:
         return { label: 'Preparando Envio', icon: <Package className="text-blue-500" size={18} />, color: 'text-blue-600' };
       case OrderStatus.IN_TRANSIT:
         return { label: 'Postado', icon: <Truck className="text-cyan-500" size={18} />, color: 'text-cyan-600' };
@@ -906,14 +907,14 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                             {/* Visual Progress Bar */}
                             <div className="relative pt-2 pb-4">
                               <div className="absolute top-[26px] left-0 w-full h-1 bg-slate-200 rounded-full overflow-hidden">
-                                <div 
-                                   className="h-full bg-[#5c56e9] transition-all duration-1000" 
-                                   style={{ 
-                                     width: order.status === OrderStatus.REFUNDED || order.status === OrderStatus.CANCELLED ? '0%' :
-                                            order.status === OrderStatus.APPROVED ? '25%' :
-                                            order.status === OrderStatus.LABEL_GENERATED || order.status === OrderStatus.PRINT_LABEL ? '50%' :
-                                            getDisplayTrackingHistory(order).some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered') ? '100%' : '75%'
-                                   }} 
+                                <div
+                                  className="h-full bg-[#5c56e9] transition-all duration-1000"
+                                  style={{
+                                    width: order.status === OrderStatus.REFUNDED || order.status === OrderStatus.CANCELLED ? '0%' :
+                                      order.status === OrderStatus.APPROVED ? '25%' :
+                                        order.status === OrderStatus.LABEL_GENERATED || order.status === OrderStatus.PRINT_LABEL ? '50%' :
+                                          getDisplayTrackingHistory(order).some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered') ? '100%' : '75%'
+                                  }}
                                 />
                               </div>
                               <div className="relative flex justify-between">
@@ -923,12 +924,12 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                   { s: 'TRÂNSITO', label: 'Em Rota', icon: Truck },
                                   { s: 'ENTREGUE', label: 'Entregue', icon: ShoppingBag }
                                 ].map((step, idx) => {
-                                  const isCompleted = 
-                                     (idx === 0 && [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
-                                     (idx === 1 && [OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
-                                     (idx === 2 && getDisplayTrackingHistory(order).length > 0) ||
-                                     (idx === 3 && getDisplayTrackingHistory(order).some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered'));
-                                  
+                                  const isCompleted =
+                                    (idx === 0 && [OrderStatus.APPROVED, OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
+                                    (idx === 1 && [OrderStatus.LABEL_GENERATED, OrderStatus.PRINT_LABEL].includes(order.status)) ||
+                                    (idx === 2 && getDisplayTrackingHistory(order).length > 0) ||
+                                    (idx === 3 && getDisplayTrackingHistory(order).some(h => h.status.toLowerCase().includes('entregue') || h.status.toLowerCase() === 'delivered'));
+
                                   const Icon = step.icon;
                                   return (
                                     <div key={idx} className="flex flex-col items-center gap-2">
@@ -951,7 +952,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                   <p className="text-xs font-mono font-bold text-[#002b5c] truncate">{order.trackingCode}</p>
                                 </div>
                                 <div className="flex gap-1">
-                                  <button 
+                                  <button
                                     onClick={(e) => { e.stopPropagation(); handleCopyCode(order.trackingCode!, order.id); }}
                                     className="p-2 hover:bg-slate-50 rounded-lg text-slate-400 hover:text-[#5c56e9] transition-all"
                                     title="Copiar código"
@@ -959,7 +960,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                     {copyFeedback === order.id ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
                                   </button>
                                   {getTrackingUrl(order.trackingCode, order.carrier, order.shippingServiceId) && (
-                                    <a 
+                                    <a
                                       href={getTrackingUrl(order.trackingCode, order.carrier, order.shippingServiceId)!}
                                       target="_blank"
                                       rel="noopener noreferrer"
@@ -975,32 +976,30 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                             )}
 
                             {getDisplayTrackingHistory(order).length > 0 ? (
-                                <div className="space-y-3 pl-2">
-                                  {getDisplayTrackingHistory(order).map((event, idx) => {
-                                    const isDelivered = event.status.toLowerCase().includes('entregue') || event.status.toLowerCase() === 'delivered';
-                                    const isCancelled = event.status.toLowerCase().includes('cancelado') || event.status.toLowerCase().includes('cancelada') || event.status.toLowerCase() === 'cancelled' || event.status.toLowerCase() === 'canceled';
-                                    return (
+                              <div className="space-y-3 pl-2">
+                                {getDisplayTrackingHistory(order).map((event, idx) => {
+                                  const isDelivered = event.status.toLowerCase().includes('entregue') || event.status.toLowerCase() === 'delivered';
+                                  const isCancelled = event.status.toLowerCase().includes('cancelado') || event.status.toLowerCase().includes('cancelada') || event.status.toLowerCase() === 'cancelled' || event.status.toLowerCase() === 'canceled';
+                                  return (
                                     <div key={idx} className="flex gap-3 relative">
                                       {(idx < getDisplayTrackingHistory(order).length - 1) && <div className="absolute left-1.5 top-4 w-px h-full bg-slate-200" />}
-                                      <div className={`w-3 h-3 rounded-full mt-1 shrink-0 border-2 border-white ${
-                                        idx === 0 
+                                      <div className={`w-3 h-3 rounded-full mt-1 shrink-0 border-2 border-white ${idx === 0
                                           ? isDelivered
                                             ? 'bg-emerald-500 shadow-sm shadow-emerald-100'
                                             : isCancelled
                                               ? 'bg-rose-500 shadow-sm shadow-rose-100'
-                                              : 'bg-indigo-500 shadow-sm shadow-indigo-100' 
+                                              : 'bg-indigo-500 shadow-sm shadow-indigo-100'
                                           : 'bg-slate-300'
-                                      }`} />
+                                        }`} />
                                       <div className="min-w-0">
-                                        <p className={`text-[10px] font-bold uppercase tracking-tight leading-none mb-0.5 ${
-                                          idx === 0 
+                                        <p className={`text-[10px] font-bold uppercase tracking-tight leading-none mb-0.5 ${idx === 0
                                             ? isDelivered
                                               ? 'text-emerald-600'
                                               : isCancelled
                                                 ? 'text-rose-600'
-                                                : 'text-indigo-600' 
+                                                : 'text-indigo-600'
                                             : 'text-slate-500'
-                                        }`}>{event.status}</p>
+                                          }`}>{event.status}</p>
                                         <div className="flex items-center gap-2">
                                           <p className="text-[9px] text-slate-400 tracking-tight">{event.description}</p>
                                           <span className="text-[8px] text-slate-300 font-mono flex-shrink-0">{event.date}</span>
@@ -1009,7 +1008,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                     </div>
                                   );
                                 })}
-                                </div>
+                              </div>
                             ) : (
                               <div className="flex items-center gap-3 py-1 opacity-40">
                                 <div className="w-2.5 h-2.5 rounded-full bg-slate-300" />
@@ -1073,11 +1072,11 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                     const balanceUsed = order.payment_data?.commissionBalanceUsed;
                                     const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!order.paymentMethod || (order.paymentMethod === 'MERCADO_PAGO' && (!order.paymentId || order.total === 0))));
                                     const hasPartBalance = balanceUsed && balanceUsed > 0;
-                                    
+
                                     let label = order.paymentMethod === 'PIX' ? 'PIX' :
-                                                (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
-                                                order.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
-                                                isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
+                                      (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
+                                        order.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
+                                          isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
 
                                     if (isBalance) {
                                       return (
@@ -1128,31 +1127,31 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                             <div className="space-y-3 mt-4">
                               {/* Pix QR Code Display (Persisted or Session) */}
                               {((pixData && showPaymentSelector === order.id && tempPaymentMethod === PaymentMethod.PIX) ||
-                               (order.paymentMethod === PaymentMethod.PIX && order.payment_data?.qr_code)) && (
-                                <div className="bg-slate-50 border border-slate-200 p-6 rounded-2xl flex flex-col items-center gap-4 animate-in zoom-in-95">
-                                  <img 
-                                    src={(showPaymentSelector === order.id && pixData?.qrCodeUrl) || `data:image/png;base64,${order.payment_data?.qr_code_base64}`} 
-                                    alt="QR Pix" 
-                                    className="w-40 h-40 rounded-xl shadow-sm border border-slate-200 p-2 bg-white" 
-                                  />
-                                  <PixTimer createdAt={(showPaymentSelector === order.id && pixData?.createdAt) || order.createdAt} />
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const payload = (showPaymentSelector === order.id && pixData?.payload) || order.payment_data?.qr_code;
-                                      if (payload) {
-                                        navigator.clipboard.writeText(payload);
-                                        setSuccessMessage("Código copiado!");
-                                        setTimeout(() => setSuccessMessage(null), 3000);
-                                      }
-                                    }}
-                                    className="flex items-center gap-2 text-[10px] font-black text-[#002b5c] uppercase tracking-widest hover:brightness-125 transition-all"
-                                  >
-                                    <Copy size={14} /> Copiar Código Pix
-                                  </button>
-                                  <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Pague via PIX para aprovação imediata</p>
-                                </div>
-                              )}
+                                (order.paymentMethod === PaymentMethod.PIX && order.payment_data?.qr_code)) && (
+                                  <div className="bg-slate-50 border border-slate-200 p-6 rounded-2xl flex flex-col items-center gap-4 animate-in zoom-in-95">
+                                    <img
+                                      src={(showPaymentSelector === order.id && pixData?.qrCodeUrl) || `data:image/png;base64,${order.payment_data?.qr_code_base64}`}
+                                      alt="QR Pix"
+                                      className="w-40 h-40 rounded-xl shadow-sm border border-slate-200 p-2 bg-white"
+                                    />
+                                    <PixTimer createdAt={(showPaymentSelector === order.id && pixData?.createdAt) || order.createdAt} />
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const payload = (showPaymentSelector === order.id && pixData?.payload) || order.payment_data?.qr_code;
+                                        if (payload) {
+                                          navigator.clipboard.writeText(payload);
+                                          setSuccessMessage("Código copiado!");
+                                          setTimeout(() => setSuccessMessage(null), 3000);
+                                        }
+                                      }}
+                                      className="flex items-center gap-2 text-[10px] font-black text-[#002b5c] uppercase tracking-widest hover:brightness-125 transition-all"
+                                    >
+                                      <Copy size={14} /> Copiar Código Pix
+                                    </button>
+                                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Pague via PIX para aprovação imediata</p>
+                                  </div>
+                                )}
 
 
                               {!showPaymentSelector || showPaymentSelector !== order.id ? (
@@ -1506,16 +1505,16 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       ) : (
         <div className="bg-white p-8 md:p-12 animate-in slide-in-from-bottom-4 duration-500 max-w-4xl mx-auto rounded-[2.5rem] shadow-xl shadow-slate-100">
           <div className="flex flex-col">
-            
+
             {/* Top Section: Profile */}
             <div className="flex flex-col items-start text-left mb-12">
               <div className="w-20 h-20 bg-gradient-to-tr from-blue-50 to-indigo-100 text-[#002b5c] rounded-[1.5rem] flex items-center justify-center mb-6 shadow-sm border border-white">
                 <UserIcon size={32} strokeWidth={1.5} />
               </div>
-              
+
               {isEditing ? (
                 <div className="space-y-4 mb-6 w-full max-w-md">
-                  <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} placeholder="Seu Nome" className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" />
+                  <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: formatPersonName(e.target.value) })} onBlur={e => setEditForm({ ...editForm, name: formatPersonName(e.target.value, true) })} placeholder="Seu Nome" className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" />
                   <input value={editForm.cpf || ''} onChange={e => setEditForm({ ...editForm, cpf: maskCPF(e.target.value) })} placeholder="CPF ou CNPJ" className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" />
                 </div>
               ) : (
@@ -1527,13 +1526,13 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                   </div>
                 </div>
               )}
-              
+
               <div className="w-full max-w-md space-y-3 font-bold text-slate-500 text-sm">
                 <div className="flex items-center gap-3 bg-slate-50/50 p-3.5 rounded-xl"><Mail size={16} className="text-[#002b5c]" /><span className="truncate text-xs">{user.email}</span></div>
                 <div className="flex items-center gap-3 bg-slate-50/50 p-3.5 rounded-xl"><Calendar size={16} className="text-[#002b5c]" /><span className="text-xs">Membro desde 2024</span></div>
               </div>
             </div>
-            
+
             {/* Middle Section: Address */}
             <div className="flex flex-col justify-center mb-12">
               <div className="flex items-center gap-3 border-b border-slate-100 pb-5 mb-8">
@@ -1542,7 +1541,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                 </div>
                 <h4 className="text-sm font-black uppercase tracking-widest text-[#002b5c]">Endereço de Entrega Principal</h4>
               </div>
-              
+
               {isEditing ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
                   <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Rua / Av</label><input value={editForm.address?.street || ''} onChange={e => setEditForm({ ...editForm, address: { ...editForm.address!, street: e.target.value } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>

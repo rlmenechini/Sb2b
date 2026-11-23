@@ -1,4 +1,4 @@
-﻿export enum UserRole {
+export enum UserRole {
   CUSTOMER = 'CUSTOMER',
   AFFILIATE = 'AFFILIATE',
   MANAGER = 'MANAGER',
@@ -33,7 +33,9 @@ export enum PaymentMethod {
   CARD = 'CARD',
   BOLETO = 'BOLETO',
   MERCADO_PAGO = 'MERCADO_PAGO',
-  COMMISSION_BALANCE = 'COMMISSION_BALANCE'
+  COMMISSION_BALANCE = 'COMMISSION_BALANCE',
+  CARD_PIX = 'CARD_PIX',
+  CARD_CARD = 'CARD_CARD'
 }
 
 export interface LogisticsConfig {
@@ -147,6 +149,9 @@ export interface Product {
   variationImages?: {
     [key: string]: string;
   };
+  variationStock?: {
+    [key: string]: number;
+  };
   fragranceIcon?: string;
   is_enabled?: boolean;
   showFragrance?: boolean;
@@ -197,6 +202,7 @@ export interface User {
     pixKey: string;
   };
   marketing_opt_in?: boolean;
+  can_buy_marketing_kit?: boolean;
   deletedAt?: string;
 }
 
@@ -264,6 +270,7 @@ export interface Order {
   shippingAddress?: UserAddress;
   shippingLabelUrl?: string;
   labelId?: string; // ID da etiqueta no Super Frete
+  shippingLabels?: Array<{ labelId: string; labelUrl?: string; trackingCode?: string; carrier?: string; volumeIndex?: number; totalVolumes?: number; weight?: number; }>;
   shippingServiceId?: number; // ID do serviÃ§o de frete no Super Frete
   trackingHistory?: TrackingEvent[];
   paymentId?: string;

@@ -1,4 +1,4 @@
-﻿
+
 import React, { useMemo, useState, useEffect } from 'react';
 import { supabase } from '../src/lib/supabase';
 import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod, Category, Product } from '../types';
@@ -20,6 +20,7 @@ import { getSavedCards, saveCard } from '../src/services/payment';
 import { PixTimer } from '../src/components/PixTimer';
 import { Alert } from '../components/Alert';
 import { sendInactivityAlertEmail } from '../src/services/email';
+import { isSingleUnitProduct } from '../src/utils/singleUnitRule';
 
 // Statuses that represent a valid, counted sale
 const VALID_SALE_STATUSES = [
@@ -43,7 +44,7 @@ interface DashboardViewProps {
   team?: User[];
   tiers?: CommissionTier[];
   rules?: any;
-  onDeleteUser?: (userId: string) => void;
+  onDeleteUser?: (userId: string, skipConfirm?: boolean) => void | Promise<void>;
   products?: Product[]; // productsWithDiscounts
   categories?: Category[];
   onUpdateOrder: (id: string, updates: Partial<Order>) => void;
@@ -87,7 +88,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     return isDownlineOf(affiliate.managerId, memberId);
   };
 
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals' | 'invites' | 'product-links'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'sales' | 'direct-sales' | 'purchases' | 'profile' | 'team' | 'withdrawals' | 'invites' | 'product-links' | 'marketing-kits'>('overview');
   const [invitationLinks, setInvitationLinks] = useState<any[]>([]);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -114,6 +115,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   });
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [isUploadingInvoice, setIsUploadingInvoice] = useState(false);
+
+  const [showDeactivateModal, setShowDeactivateModal] = useState(false);
+  const [isProcessingDeactivation, setIsProcessingDeactivation] = useState(false);
+  const [deactivatePixKey, setDeactivatePixKey] = useState(user.bankAccount?.pixKey || '');
+  const [deactivateError, setDeactivateError] = useState<string | null>(null);
 
   const [filterMonth, setFilterMonth] = useState(new Date().getMonth());
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
@@ -523,19 +529,21 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     const actualPending = pendingCommissions.filter(c => new Date(c.releaseDate) > today).reduce((acc, c) => acc + c.amount, 0);
 
     // Volume direto (vendas próprias do gestor/afiliado) - PERÍODO FILTRADO
+    // Inclui pedidos onde o usuário é o afiliado responsável (mesmo pedidos 100% kit sem comissão monetária contam para meta)
     const currentMonth = filterMonth;
     const currentYear = filterYear;
 
-    const directOrderIds = new Set(myCommissions.filter(c => c.type === 'DIRECT').map(c => c.orderId));
-    const totalSalesVolume = orders
-      .filter(o => {
-        const orderDate = new Date(o.createdAt);
-        return directOrderIds.has(o.id) &&
-          VALID_SALE_STATUSES.includes(o.status as any) &&
-          orderDate.getMonth() === currentMonth &&
-          orderDate.getFullYear() === currentYear;
-      })
-      .reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
+    const directOrders = orders.filter(o => {
+      const orderDate = new Date(o.createdAt);
+      const isMyDirectOrder = o.affiliateId === user.id;
+      return isMyDirectOrder &&
+        VALID_SALE_STATUSES.includes(o.status as any) &&
+        orderDate.getMonth() === currentMonth &&
+        orderDate.getFullYear() === currentYear;
+    });
+
+    const totalSalesVolume = directOrders.reduce((acc, o) => acc + (o.total - (o.shippingCost || 0)), 0);
+    const directOrderIds = new Set(directOrders.map(o => o.id));
 
     // Volume da equipe (vendas dos afiliados vinculados) - APENAS APROVADOS E MÊS ATUAL
     const teamTotalVolume = orders
@@ -841,20 +849,48 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     return orders.filter(o => o.customerId === user.id);
   }, [orders, user.id]);
 
-  // Produtos: Kits de Divulgação e Lançamentos (Compra Única)
+  // Produtos: Kits de Divulgação e Lançamentos
+  // REGRA: 
+  // 1. Somente itens marcados como Compra Única (isOneTimePurchase) no cadastro do produto desaparecem
+  //    quando o usuário já comprou ou está desabilitado pelo admin (can_buy_marketing_kit === false).
+  // 2. Os demais itens da aba Kits & Lançamentos continuam sempre visíveis ao usuário.
+  // 3. Se can_buy_marketing_kit for true (reabilitado pelo admin), o item de compra única volta a aparecer mesmo com compra anterior aprovada.
   const marketingKitsAndLaunches = useMemo(() => {
     return products.filter(p => {
-      if (!p.isMarketingKit || p.is_enabled === false) return false;
-      if (p.isOneTimePurchase) {
-        const alreadyBought = myPurchases.some(order => 
-          order.status !== 'cancelled' && order.status !== 'rejected' &&
-          order.items.some(item => item.productId === p.id)
-        );
-        if (alreadyBought) return false;
+      if (p.id === 'p_kit_adesao' || p.isAdhesionKit || (p as any).is_adhesion_kit || p.is_enabled === false) {
+        return false;
       }
+
+      // Deve ser marcado como Kit/Lançamento para o painel de performance
+      const isKitOrLaunch = p.isMarketingKit || (p as any).is_marketing_kit;
+      if (!isKitOrLaunch) return false;
+
+      // Somente itens marcados como Compra Única no cadastro do produto sofrem bloqueio
+      const isSingle = !!(p.isOneTimePurchase || (p as any).is_one_time_purchase);
+      if (isSingle) {
+        // Se o usuário foi desabilitado para o Kit Lançamento / Compra Única, oculta apenas este item
+        if (user.can_buy_marketing_kit === false) {
+          return false;
+        }
+
+        // Se o admin reabilitou explicitamente (can_buy_marketing_kit === true), o item aparece mesmo se já tiver compra anterior!
+        // Caso contrário, checa se já comprou com aprovação
+        if (user.can_buy_marketing_kit !== true) {
+          const alreadyBoughtAndApproved = myPurchases.some(order => {
+            const isApproved = VALID_SALE_STATUSES.includes(order.status as any);
+            const hasThisProduct = (order.items || []).some(item => 
+              item.productId === p.id || (item as any).id === p.id
+            );
+            return isApproved && hasThisProduct;
+          });
+          if (alreadyBoughtAndApproved) return false;
+        }
+      }
+
+      // Demais itens da aba continuam sempre visíveis
       return true;
     });
-  }, [products, myPurchases]);
+  }, [products, myPurchases, user.can_buy_marketing_kit]);
 
   // Handlers de Pagamento e Rastreio (Reutilizados do CustomerDashboardView)
   const getPaymentMethodId = async (bin: string, mp?: any): Promise<string> => {
@@ -1485,6 +1521,239 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 {isProcessingWithdrawal ? 'Enviando...' : 'Confirmar Saque'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Solicitação de Desativação de Acesso */}
+      {showDeactivateModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 p-5 bg-gradient-to-r from-red-50 to-amber-50">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shadow-sm">
+                  <AlertCircle size={20} />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Solicitar Desativação de Acesso</h3>
+                  <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Encerramento de Conta de Afiliado</p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  if (!isProcessingDeactivation) {
+                    setShowDeactivateModal(false);
+                    setDeactivateError(null);
+                  }
+                }}
+                disabled={isProcessingDeactivation}
+                className="text-slate-400 hover:text-red-500 p-1 rounded-lg transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {deactivateError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-bold text-red-600 flex items-center gap-2">
+                  <AlertCircle size={16} className="shrink-0" />
+                  <span>{deactivateError}</span>
+                </div>
+              )}
+
+              {stats.availableBalance > 0 ? (
+                /* Usuário POSSUI saldo disponível */
+                <div className="space-y-4">
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-amber-900 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-700">Saldo Disponível Identificado</span>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-black">Resgate Pendente</span>
+                    </div>
+                    <div className="text-3xl font-black text-[#002b5c] italic tracking-tight">
+                      R$ {formatCurrency(stats.availableBalance)}
+                    </div>
+                    <p className="text-xs font-medium text-amber-800 leading-relaxed">
+                      Você possui saldo disponível para resgate. <strong>Deseja solicitar o saque deste valor antes de desativar seu acesso?</strong>
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                    <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <Banknote size={14} className="text-[#002b5c]" /> Chave PIX para Depósito do Saldo
+                    </label>
+                    <input
+                      type="text"
+                      value={deactivatePixKey}
+                      onChange={e => setDeactivatePixKey(e.target.value)}
+                      placeholder="CPF, CNPJ, E-mail, Celular ou Chave Aleatória"
+                      className="w-full bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 font-bold text-xs text-slate-800 outline-none focus:border-[#002b5c] transition-all"
+                      disabled={isProcessingDeactivation}
+                    />
+                    <p className="text-[10px] text-slate-400 font-medium">
+                      O valor de R$ {formatCurrency(stats.availableBalance)} será enviado para a fila de pagamentos do setor financeiro.
+                    </p>
+                  </div>
+
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    ⚠️ Ao desativar, seus links de indicação serão suspensos imediatamente e novos pedidos não gerarão comissões.
+                  </p>
+                </div>
+              ) : (
+                /* Usuário NÃO possui saldo disponível */
+                <div className="space-y-4">
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Saldo Disponível</span>
+                    <div className="text-2xl font-black text-slate-600 italic">R$ 0,00</div>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Você não possui comissões liberadas para saque no momento.
+                    </p>
+                  </div>
+
+                  <div className="bg-red-50/70 border border-red-100 rounded-2xl p-4 text-xs text-red-700 leading-relaxed space-y-1">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <AlertCircle size={14} /> O que acontece ao desativar:
+                    </p>
+                    <ul className="list-disc pl-5 space-y-1 text-[11px] text-red-600/90 font-medium pt-1">
+                      <li>Seu link exclusivo de afiliado deixará de funcionar.</li>
+                      <li>Você não receberá comissões por novas vendas da loja.</li>
+                      <li>O acesso a este painel de performance será encerrado.</li>
+                    </ul>
+                  </div>
+
+                  <p className="text-xs font-medium text-slate-600">
+                    Tem certeza de que deseja prosseguir com a solicitação de desativação do seu acesso?
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Actions */}
+            <div className="p-5 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDeactivateModal(false);
+                  setDeactivateError(null);
+                }}
+                disabled={isProcessingDeactivation}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-100 transition-all disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+
+              {stats.availableBalance > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (window.confirm(`Confirma a desativação do acesso SEM solicitar o saque do saldo de R$ ${formatCurrency(stats.availableBalance)}?`)) {
+                        setIsProcessingDeactivation(true);
+                        try {
+                          if (onDeleteUser) {
+                            await onDeleteUser(user.id, true);
+                          }
+                          setShowDeactivateModal(false);
+                        } catch (err: any) {
+                          setDeactivateError(err.message || 'Erro ao desativar acesso');
+                        } finally {
+                          setIsProcessingDeactivation(false);
+                        }
+                      }
+                    }}
+                    disabled={isProcessingDeactivation}
+                    className="px-4 py-2.5 rounded-xl border border-red-200 text-red-600 bg-white hover:bg-red-50 font-bold text-xs transition-all disabled:opacity-50"
+                  >
+                    Desativar sem Saque
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!deactivatePixKey.trim()) {
+                        setDeactivateError('Por favor, informe a chave PIX para receber o saldo disponível.');
+                        return;
+                      }
+
+                      setIsProcessingDeactivation(true);
+                      setDeactivateError(null);
+                      try {
+                        // 1. Criar solicitação de saque com o saldo total
+                        if (onWithdrawalRequest) {
+                          await onWithdrawalRequest({
+                            id: `wr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                            userId: user.id,
+                            amount: stats.availableBalance,
+                            status: 'PENDING',
+                            pixKey: deactivatePixKey.trim(),
+                            bankName: user.bankAccount?.bankName || 'PIX (Rescisão)',
+                            createdAt: new Date().toISOString(),
+                            declarationCommissions: true,
+                            declarationTaxes: true,
+                            declarationNoEmployment: true
+                          });
+                        }
+
+                        // 2. Desativar o usuário
+                        if (onDeleteUser) {
+                          await onDeleteUser(user.id, true);
+                        }
+
+                        setShowDeactivateModal(false);
+                      } catch (err: any) {
+                        console.error('Erro na solicitação:', err);
+                        setDeactivateError(err.message || 'Erro ao processar solicitação.');
+                      } finally {
+                        setIsProcessingDeactivation(false);
+                      }
+                    }}
+                    disabled={isProcessingDeactivation}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-lg shadow-emerald-900/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    {isProcessingDeactivation ? (
+                      <>
+                        <Clock className="animate-spin" size={14} /> Processando...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle size={14} /> Solicitar Saque e Desativar
+                      </>
+                    )}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setIsProcessingDeactivation(true);
+                    setDeactivateError(null);
+                    try {
+                      if (onDeleteUser) {
+                        await onDeleteUser(user.id, true);
+                      }
+                      setShowDeactivateModal(false);
+                    } catch (err: any) {
+                      setDeactivateError(err.message || 'Erro ao desativar acesso.');
+                    } finally {
+                      setIsProcessingDeactivation(false);
+                    }
+                  }}
+                  disabled={isProcessingDeactivation}
+                  className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs shadow-lg shadow-red-900/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isProcessingDeactivation ? (
+                    <>
+                      <Clock className="animate-spin" size={14} /> Desativando...
+                    </>
+                  ) : (
+                    <>
+                      <AlertCircle size={14} /> Confirmar Desativação
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -3096,6 +3365,20 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             <button onClick={() => setIsEditing(!isEditing)} className="w-full mt-10 bg-[#002b5c] text-white py-4 rounded-2xl font-black text-[10px] tracking-[0.2em] shadow-xl hover:brightness-110 transition-all flex items-center justify-center gap-2">
               {isEditing ? <X size={16} /> : <Edit size={16} />} {isEditing ? 'Cancelar Edição' : 'Editar Dados'}
             </button>
+
+            {onDeleteUser && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeactivateError(null);
+                  setDeactivatePixKey(user.bankAccount?.pixKey || '');
+                  setShowDeactivateModal(true);
+                }}
+                className="w-full mt-3 bg-red-50 text-red-600 border border-red-200 py-3.5 rounded-2xl font-black text-[10px] tracking-[0.15em] hover:bg-red-100 transition-all flex items-center justify-center gap-2 shadow-sm"
+              >
+                <AlertCircle size={14} /> Solicitar Desativação de Acesso
+              </button>
+            )}
           </div>
 
           <div className="lg:col-span-2 space-y-8">
@@ -3250,7 +3533,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Conteúdo de Links de Produtos */}
       {activeSubTab === 'product-links' && (() => {
         // Obter categorias únicas
-        const availableProducts = products.filter(product => product.is_enabled !== false && product.id !== 'p_kit_adesao' && !product.isAdhesionKit);
+        const availableProducts = products.filter(product => product.is_enabled !== false && product.id !== 'p_kit_adesao' && !product.isAdhesionKit && !product.isMarketingKit);
         const linkCategories = categories.filter(category =>
           category.is_enabled !== false && availableProducts.some(product => product.categoryId === category.id)
         );

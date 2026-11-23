@@ -12,7 +12,7 @@ const invokeEdgeFunction = async (functionName: string, body: any): Promise<any>
     if (typeof window !== 'undefined' && import.meta.env.PROD) {
         const hostname = window.location.hostname;
         const isVercel = hostname.includes('vercel.app');
-        
+
         // Se for produção E NÃO for Vercel, assume que é Hostinger e usa o proxy PHP
         if (!isVercel) {
             const EDGE_PROXY_URL = `${window.location.origin}/edge-function-proxy.php`;
@@ -30,12 +30,12 @@ const invokeEdgeFunction = async (functionName: string, body: any): Promise<any>
         },
         body: JSON.stringify(payload)
     });
-    
+
     if (!response.ok) {
         const errText = await response.text().catch(() => response.statusText);
         throw new Error(`[v1.2.1] Edge Function error (${response.status}): ${errText.substring(0, 200)}`);
     }
-    
+
     try {
         return await response.json();
     } catch (e) {
@@ -45,6 +45,8 @@ const invokeEdgeFunction = async (functionName: string, body: any): Promise<any>
 };
 
 export interface ShippingItem {
+    name?: string;
+    selectedSize?: string;
     weight: number; // kg
     height: number; // cm
     width: number; // cm
@@ -96,14 +98,14 @@ export const calculateFreight = async (
 
 
         const data = await invokeEdgeFunction('calculate-shipping', {
-                action: 'calculate',
-                items,
-                originZip,
-                destinationZip,
-                token,
-                isSandbox,
-                totalValue
-            });
+            action: 'calculate',
+            items,
+            originZip,
+            destinationZip,
+            token,
+            isSandbox,
+            totalValue
+        });
 
         if (data && (data.error || data.message)) {
             if (!Array.isArray(data)) {
@@ -111,7 +113,23 @@ export const calculateFreight = async (
             }
         }
 
-        return Array.isArray(data) ? data : (data ? [data] : []);
+        const rawList: ShippingQuoteResponse[] = Array.isArray(data) ? data : (data ? [data] : []);
+
+        // Acrescenta +2 dias úteis para tempo hábil de separação da mercadoria (aplicado a todas as opções)
+        const HANDLING_DAYS = 2;
+        return rawList.map(quote => ({
+            ...quote,
+            delivery_time: (quote.delivery_time || 0) + HANDLING_DAYS,
+            custom_delivery_time: (quote.custom_delivery_time || quote.delivery_time || 0) + HANDLING_DAYS,
+            delivery_range: quote.delivery_range ? {
+                min: (quote.delivery_range.min || 0) + HANDLING_DAYS,
+                max: (quote.delivery_range.max || 0) + HANDLING_DAYS
+            } : quote.delivery_range,
+            custom_delivery_range: quote.custom_delivery_range ? {
+                min: (quote.custom_delivery_range.min || 0) + HANDLING_DAYS,
+                max: (quote.custom_delivery_range.max || 0) + HANDLING_DAYS
+            } : quote.custom_delivery_range
+        }));
     } catch (err: any) {
         console.error("Erro no cálculo de frete:", err);
         throw err;
@@ -147,14 +165,39 @@ export const emitShippingLabel = async (
     isSandbox?: boolean
 ): Promise<{ tracking: string; labelUrl: string; labelId: string }> => {
     try {
+        let data = await invokeEdgeFunction('calculate-shipping', {
+            action: 'emit-label',
+            orderData,
+            token,
+            isSandbox
+        });
 
-
-        const data = await invokeEdgeFunction('calculate-shipping', {
-                action: 'emit-label',
-                orderData,
-                token,
-                isSandbox
-            });
+        // Self-healing fallback: se a SuperFrete retornar divergência de centavos no seguro,
+        // extrai o valor exato esperado pela SuperFrete da mensagem de erro e tenta novamente.
+        if (data?.error || data?.message) {
+            const rawDetails = data?.details ? JSON.stringify(data.details) : '';
+            const fullErrStr = `${data?.error || ''} ${data?.message || ''} ${rawDetails}`;
+            const match = fullErrStr.match(/valor declarado dos produtos\s*\((\d+(?:[.,]\d+)?)\)/i);
+            if (match && match[1]) {
+                const expectedInsurance = Number(match[1].replace(',', '.'));
+                if (!isNaN(expectedInsurance) && expectedInsurance > 0) {
+                    const retryOrderData = {
+                        ...orderData,
+                        options: {
+                            ...(orderData?.options || {}),
+                            use_insurance_value: true,
+                            insurance_value: expectedInsurance
+                        }
+                    };
+                    data = await invokeEdgeFunction('calculate-shipping', {
+                        action: 'emit-label',
+                        orderData: retryOrderData,
+                        token,
+                        isSandbox
+                    });
+                }
+            }
+        }
 
         if (data?.error || data?.message) {
             const errorMsg = data?.error || data?.message || 'Erro desconhecido na geração da etiqueta';
@@ -186,12 +229,12 @@ export const syncTrackingInfo = async (
 ): Promise<{ tracking: string; status: string; history: any[]; labelUrl?: string; isSandboxMock?: boolean }> => {
     try {
         const data = await invokeEdgeFunction('calculate-shipping', {
-                action: 'sync-tracking',
-                labelId,
-                token,
-                isSandbox,
-                orderCreatedAt
-            });
+            action: 'sync-tracking',
+            labelId,
+            token,
+            isSandbox,
+            orderCreatedAt
+        });
 
 
 
@@ -212,7 +255,7 @@ export const syncTrackingInfo = async (
         }));
 
         const labelUrl = findLabelUrl(data) || data.print?.url || data.receipt?.url || data.receipt || '';
-        
+
         return {
             tracking: data.tracking || data.tracking_code || data.protocol || '',
             status: data.status || 'PENDENTE',

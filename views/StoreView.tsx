@@ -1,7 +1,8 @@
-﻿import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Product, Category, Testimonial } from '../types';
 import { Plus, ShoppingBag, LayoutGrid, Droplets, Wind, ChevronRight, Sparkles, Star, ArrowRight, Quote, Home, Edit, Trash2 } from 'lucide-react';
 import { trackEvent } from '../src/services/analytics';
+import { isVariationSoldOut } from '../src/utils/stock';
 
 interface StoreViewProps {
   products: Product[];
@@ -99,8 +100,10 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       return product.images[0] || 'https://placehold.co/400';
     }, [selectedSize, product.variationImages, product.images]);
 
+    const isCurrentSoldOut = product.stock <= 0 || (selectedSize ? isVariationSoldOut(product, selectedSize) : false);
+
     const getBuyButtonColor = () => {
-      if (product.stock <= 0) return 'bg-slate-300 pointer-events-none text-slate-500';
+      if (isCurrentSoldOut) return 'bg-slate-300 pointer-events-none text-slate-500';
       const name = product.name.toLowerCase();
       if (name.includes('lavanda')) return 'bg-indigo-700 hover:bg-indigo-850';
       if (name.includes('algas') || name.includes('azul')) return 'bg-[#0052a3] hover:bg-[#003d7a]';
@@ -226,23 +229,31 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
         {product.sizes && product.sizes.length > 0 ? (
           <div className="flex flex-wrap gap-1 sm:gap-2 justify-center items-center">
-            {product.sizes.map((size) => (
-              <button
-                key={size}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  trackEvent('product_click', product.id);
-                  setSelectedSize(size);
-                }}
-                className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[8px] sm:text-[9px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${selectedSize === size
-                    ? 'bg-white border-indigo-600 text-indigo-900 shadow-sm'
-                    : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
+            {product.sizes.map((size) => {
+              const isVarSold = isVariationSoldOut(product, size);
+              return (
+                <button
+                  key={size}
+                  type="button"
+                  disabled={isVarSold}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isVarSold) return;
+                    trackEvent('product_click', product.id);
+                    setSelectedSize(size);
+                  }}
+                  className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[8px] sm:text-[9px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${
+                    isVarSold
+                      ? 'bg-slate-100 border-slate-200 text-slate-300 line-through cursor-not-allowed opacity-60'
+                      : selectedSize === size
+                        ? 'bg-white border-indigo-600 text-indigo-900 shadow-sm'
+                        : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
                   }`}
-              >
-                {size}
-              </button>
-            ))}
+                >
+                  {size}
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="h-[38px]" />
@@ -275,11 +286,11 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
         <button
           type="button"
-          disabled={product.stock <= 0}
+          disabled={isCurrentSoldOut}
           onClick={handleBuyClick}
-          className={`w-full py-2.5 sm:py-4 rounded-xl sm:rounded-2xl text-white font-black text-[9px] sm:text-[10px] uppercase tracking-widest transition-all ${getBuyButtonColor()} ${product.stock > 0 ? 'active:scale-98 shadow-md' : 'opacity-80'}`}
+          className={`w-full py-2.5 sm:py-4 rounded-xl sm:rounded-2xl text-white font-black text-[9px] sm:text-[10px] uppercase tracking-widest transition-all ${getBuyButtonColor()} ${!isCurrentSoldOut ? 'active:scale-98 shadow-md' : 'opacity-80'}`}
         >
-          {product.stock <= 0 ? 'ESGOTADO' : 'COMPRAR'}
+          {isCurrentSoldOut ? 'ESGOTADO' : 'COMPRAR'}
         </button>
       </div>
     );

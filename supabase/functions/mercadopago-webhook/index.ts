@@ -170,7 +170,7 @@ serve(async (req) => {
                 if (!signatureValid) {
                     const { data: orderToCheck, error: orderCheckErr } = await supabaseClient
                         .from('orders')
-                        .select('id, total')
+                        .select('id, total, payment_data')
                         .eq('id', orderId)
                         .maybeSingle();
 
@@ -184,7 +184,13 @@ serve(async (req) => {
 
                     const orderTotal = Number(orderToCheck.total);
                     const mpAmount = Number(transaction_amount);
-                    if (Math.abs(orderTotal - mpAmount) > 2.0) {
+                    const splitPayments = Array.isArray(orderToCheck.payment_data?.splitPayments)
+                        ? orderToCheck.payment_data.splitPayments
+                        : [];
+                    const matchesSplitAmount = splitPayments.some(
+                        (sp: any) => Math.abs(Number(sp.amount || 0) - mpAmount) <= 2.0
+                    );
+                    if (Math.abs(orderTotal - mpAmount) > 2.0 && !matchesSplitAmount) {
                         console.error(`[ERROR] Direct validation failed: Amount mismatch. Order: R$ ${orderTotal}, MP: R$ ${mpAmount}`);
                         return new Response(JSON.stringify({ error: 'Amount mismatch' }), {
                             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -207,7 +213,7 @@ serve(async (req) => {
                 for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
                     const { data: fetchedOrder, error: fetchOrderError } = await supabaseClient
                         .from('orders')
-                        .select('status, commission_calculated')
+                        .select('status, commission_calculated, payment_data')
                         .eq('id', orderId)
                         .maybeSingle();
 
@@ -242,26 +248,73 @@ serve(async (req) => {
 
                 const currentStatus = currentOrder.status;
                 let nextStatus = currentStatus;
+                let nextPaymentStatus = status;
+                let updatedPaymentData = currentOrder.payment_data;
 
-                if (status === 'approved') {
-                    if (currentStatus === 'PENDING') {
-                        nextStatus = 'APPROVED';
+                const splitPayments = Array.isArray(currentOrder.payment_data?.splitPayments)
+                    ? [...currentOrder.payment_data.splitPayments]
+                    : null;
+
+                if (splitPayments && splitPayments.length > 0) {
+                    const splitIdxMeta = paymentData.metadata?.split_index ? Number(paymentData.metadata.split_index) : null;
+                    const matchedIdx = splitPayments.findIndex((sp: any) =>
+                        String(sp.payment_id || '') === String(resourceId) ||
+                        (splitIdxMeta !== null && Number(sp.index) === splitIdxMeta)
+                    );
+
+                    if (matchedIdx !== -1) {
+                        splitPayments[matchedIdx] = {
+                            ...splitPayments[matchedIdx],
+                            payment_id: String(resourceId),
+                            status,
+                            status_detail
+                        };
                     }
-                } else if (status === 'cancelled' || status === 'rejected') {
-                    if (currentStatus === 'PENDING' || currentStatus === 'APPROVED') {
+
+                    updatedPaymentData = {
+                        ...(currentOrder.payment_data || {}),
+                        splitPayments
+                    };
+
+                    const allApproved = splitPayments.every((sp: any) => sp.status === 'approved');
+                    const anyRejected = splitPayments.some((sp: any) => sp.status === 'cancelled' || sp.status === 'rejected');
+
+                    if (allApproved) {
+                        if (currentStatus === 'PENDING') {
+                            nextStatus = 'APPROVED';
+                        }
+                        nextPaymentStatus = 'approved';
+                    } else if (anyRejected && currentStatus === 'PENDING') {
                         nextStatus = 'CANCELLED';
+                        nextPaymentStatus = 'rejected';
+                    } else {
+                        nextPaymentStatus = 'pending';
+                    }
+                } else {
+                    if (status === 'approved') {
+                        if (currentStatus === 'PENDING') {
+                            nextStatus = 'APPROVED';
+                        }
+                    } else if (status === 'cancelled' || status === 'rejected') {
+                        if (currentStatus === 'PENDING' || currentStatus === 'APPROVED') {
+                            nextStatus = 'CANCELLED';
+                        }
                     }
                 }
 
                 console.log(`[LOG] Attempting to update database for order ID: ${orderId} with status: ${status}. Safe next status: ${nextStatus}`);
+                const orderUpdatePayload: Record<string, any> = {
+                    payment_id: resourceId.toString(),
+                    payment_status: nextPaymentStatus,
+                    payment_status_detail: status_detail,
+                    status: nextStatus
+                };
+                if (updatedPaymentData !== undefined) {
+                    orderUpdatePayload.payment_data = updatedPaymentData;
+                }
                 const { data: updateData, error: updateError } = await supabaseClient
                     .from('orders')
-                    .update({
-                        payment_id: resourceId.toString(),
-                        payment_status: status,
-                        payment_status_detail: status_detail,
-                        status: nextStatus
-                    })
+                    .update(orderUpdatePayload)
                     .eq('id', orderId)
                     .select();
 
@@ -344,7 +397,7 @@ serve(async (req) => {
                                     if (customerEmail) recipients.push(customerEmail);
 
                                     console.log(`[LOG] Sending approved order notifications to: ${recipients.join(', ')}`);
-                                    
+
                                     const notificationPayload = {
                                         type: 'order_approved',
                                         data: {
@@ -365,16 +418,16 @@ serve(async (req) => {
                                         },
                                         body: JSON.stringify(notificationPayload)
                                     })
-                                    .then(async r => {
-                                        if (!r.ok) console.error(`[ERROR] Notification failed with status ${r.status}:`, await r.text());
-                                        else console.log('[LOG] Notification sent successfully');
-                                    })
-                                    .catch(e => console.error('[ERROR] Background notification failed:', e));
+                                        .then(async r => {
+                                            if (!r.ok) console.error(`[ERROR] Notification failed with status ${r.status}:`, await r.text());
+                                            else console.log('[LOG] Notification sent successfully');
+                                        })
+                                        .catch(e => console.error('[ERROR] Background notification failed:', e));
                                 }
                             } else if ((status === 'rejected' || status === 'cancelled') && customerEmail) {
                                 // Notification for Rejection
                                 console.log(`[LOG] Sending rejection notification for order ${orderId} to: ${customerEmail}`);
-                                
+
                                 await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/send-notification`, {
                                     method: 'POST',
                                     headers: {
@@ -391,8 +444,8 @@ serve(async (req) => {
                                         }
                                     })
                                 })
-                                .then(r => r.ok || console.error(`[ERROR] Rejection notification failed: ${r.status}`))
-                                .catch(e => console.error('[ERROR] Background rejection notification failed:', e));
+                                    .then(r => r.ok || console.error(`[ERROR] Rejection notification failed: ${r.status}`))
+                                    .catch(e => console.error('[ERROR] Background rejection notification failed:', e));
                             }
                         }
                     } catch (innerError) {

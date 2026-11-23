@@ -47,17 +47,17 @@ serve(async (req) => {
             // Situacao 6 is "Autorizada"
             if (orderId && linkPDF && situacao === 6) {
                 console.log(`[Bling Webhook] Atualizando link da nota para o pedido ${orderId}`);
-                
+
                 const { error: updateError } = await supabase
                     .from('orders')
-                    .update({ 
+                    .update({
                         invoice_url: linkPDF,
                         updated_at: new Date().toISOString()
                     })
                     .eq('id', orderId);
 
                 if (updateError) throw updateError;
-                
+
                 return new Response(JSON.stringify({ success: true, message: 'Updated invoice URL' }), {
                     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                 });
@@ -70,9 +70,9 @@ serve(async (req) => {
 
     } catch (err: any) {
         console.error('[Bling Webhook] Erro:', err.message);
-        return new Response(JSON.stringify({ error: err.message }), { 
-            status: 400, 
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+        return new Response(JSON.stringify({ error: err.message }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
     }
 });

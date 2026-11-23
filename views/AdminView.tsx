@@ -8,6 +8,7 @@ const AdminWithdrawals = lazy(() => import('./admin/AdminWithdrawals'));
 const AdminCoupons = lazy(() => import('./admin/AdminCoupons'));
 const AdminCategories = lazy(() => import('./admin/AdminCategories'));
 const AdminTestimonials = lazy(() => import('./admin/AdminTestimonials'));
+const AdminReports = lazy(() => import('./admin/AdminReports'));
 import { formatCurrency, maskCPF, maskPhone, maskCEP } from '../src/utils/formatters';
 import { User, Order, OrderStatus, Category, Commission, Product, UserRole, CommissionTier, SiteCustomization, Coupon, UserAddress, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, TrackingEvent, PaymentConfig, BlingConfig, BlingOrderQueue, Campaign } from '../types';
 import {
@@ -20,7 +21,7 @@ import {
   Upload, MessageSquare, Star, Phone, UserCheck, Ruler, Scale, Box as BoxIcon,
   ChevronRight, Filter, Ban, Banknote, ClipboardList, ArrowRight, UserPlus, FileText, Truck, Receipt,
   Link2, Eye, EyeOff, Globe, Printer, Clock, CreditCard, Copy, Database, RefreshCw, ArrowLeft, ShieldCheck, ChevronDown, Zap, Send, History, Activity, Megaphone, Menu, Crown, Award,
-  Bell, MessageCircle, Target, PlayCircle, ToggleLeft, ToggleRight, ChevronUp, Pencil
+  Bell, MessageCircle, Target, PlayCircle, ToggleLeft, ToggleRight, ChevronUp, Pencil, BarChart3
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
@@ -88,7 +89,7 @@ interface AdminViewProps {
   onUpdateOrder: (id: string, updates: Partial<Order>) => void;
   paymentConfig: PaymentConfig;
   onUpdatePaymentConfig: (config: PaymentConfig) => void;
-  onDeleteUser?: (id: string) => void;
+  onDeleteUser?: (id: string, skipConfirm?: boolean) => void | Promise<void>;
   onLoadUsers?: () => void;
   blingConfig: BlingConfig;
   onUpdateBlingConfig: (config: BlingConfig) => void;
@@ -98,6 +99,11 @@ interface AdminViewProps {
   onForceSyncBling: () => void;
   currentUser: User | null;
   onWithdrawalRequest: (req: WithdrawalRequest) => Promise<void>;
+  onRefreshProducts?: () => void;
+  totalOrdersCount?: number;
+  isLoadingOrdersPage?: boolean;
+  onLoadOrdersPage?: (page: number, pageSize?: number) => Promise<string[]>;
+  onLoadAllOrders?: () => Promise<void>;
 }
 
 const getTrackingUrl = (code: string, carrier?: string, serviceId?: number) => {
@@ -192,9 +198,10 @@ const AdminView: React.FC<AdminViewProps> = ({
   paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers,
   blingConfig, onUpdateBlingConfig, blingQueue, onRefreshBlingQueue,
   onReprocessBlingOrder, onForceSyncBling,
-  currentUser, onWithdrawalRequest, campaigns, withdrawals = [], onUpdateWithdrawal = () => {}, onUpdateCategory = () => {}, onDeleteCategory = () => {}, onUpdateCoupon = () => {}, onDeleteCoupon = () => {}, onUpdateTestimonial = () => {}, onDeleteTestimonial = () => {}
+  currentUser, onWithdrawalRequest, campaigns, withdrawals = [], onUpdateWithdrawal = () => {}, onUpdateCategory = () => {}, onDeleteCategory = () => {}, onUpdateCoupon = () => {}, onDeleteCoupon = () => {}, onUpdateTestimonial = () => {}, onDeleteTestimonial = () => {},
+  onRefreshProducts, totalOrdersCount, isLoadingOrdersPage, onLoadOrdersPage, onLoadAllOrders
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns' | 'performance'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns' | 'performance' | 'reports' | 'reports-products' | 'reports-finance'>('orders');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Filtros de Pedidos
@@ -857,13 +864,26 @@ const AdminView: React.FC<AdminViewProps> = ({
     setTempBling(blingConfig);
   }, [blingConfig]);
 
-  // Carregar usuários quando a aba Usuários for aberta
+  // Carregar usuários quando a aba Usuários ou Saque Plataforma for aberta
   React.useEffect(() => {
-    if (activeTab === 'users' && onLoadUsers) {
+    if ((activeTab === 'users' || activeTab === 'finance') && onLoadUsers) {
       onLoadUsers();
     }
   }, [activeTab, onLoadUsers]);
 
+  // Carregar todos os pedidos sob demanda apenas ao abrir abas que consolidam relatórios/KPIs globais
+  React.useEffect(() => {
+    const FULL_ORDERS_TABS = ['reports', 'reports-products', 'reports-finance', 'analytics', 'performance', 'finance', 'users', 'affiliations'];
+    if (FULL_ORDERS_TABS.includes(activeTab) && onLoadAllOrders) {
+      onLoadAllOrders();
+    }
+  }, [activeTab, onLoadAllOrders]);
+
+  const adminUserIds = useMemo(() => {
+    const ids = new Set((users || []).filter(u => u.role === UserRole.ADMIN || u.role === 'ADMIN').map(u => u.id));
+    if (currentUser?.id) ids.add(currentUser.id);
+    return ids;
+  }, [users, currentUser]);
 
   const platformStats = useMemo(() => {
     const safeOrders = orders || [];
@@ -884,8 +904,8 @@ const AdminView: React.FC<AdminViewProps> = ({
 
     const totalComission = paidOrders.reduce((acc, o) => acc + (o.platform_commission || 0), 0);
 
-    // Withdrawals by Admin
-    const adminWithdrawals = safeWithdrawals.filter(w => w && w.userId === currentUser?.id);
+    // Withdrawals by Admin (saques realizados por qualquer administrador da plataforma)
+    const adminWithdrawals = safeWithdrawals.filter(w => w && (adminUserIds.has(w.userId) || w.userId === currentUser?.id));
     const totalWithdrawn = adminWithdrawals.filter(w => w.status === 'APPROVED').reduce((acc, w) => acc + (Number(w.amount) || 0), 0);
     const withdrawRequestsProcessing = adminWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + (Number(w.amount) || 0), 0);
 
@@ -903,7 +923,7 @@ const AdminView: React.FC<AdminViewProps> = ({
       processing: withdrawRequestsProcessing,
       available: available
     };
-  }, [orders, withdrawalRequests, currentUser]);
+  }, [orders, withdrawalRequests, currentUser, adminUserIds]);
 
   const [showPlatformWithdrawModal, setShowPlatformWithdrawModal] = useState(false);
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
@@ -1418,6 +1438,15 @@ const AdminView: React.FC<AdminViewProps> = ({
         </div>
 
         <div>
+          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1 ml-2">RELATÓRIOS</p>
+          <nav className="space-y-1">
+            <SidebarItem id="reports" label="Dashboard" icon={<BarChart3 size={18} />} />
+            <SidebarItem id="reports-products" label="Vendas por Produto" icon={<Package size={18} />} />
+            <SidebarItem id="reports-finance" label="Financeiro" icon={<DollarSign size={18} />} />
+          </nav>
+        </div>
+
+        <div>
           <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1 ml-2">CONFIGURAÇÕES</p>
           <nav className="space-y-1">
             <SidebarItem id="config" label="Configurações Gerais" icon={<Settings size={18} />} />
@@ -1612,6 +1641,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                 onUpdateOrder={onUpdateOrder}
                 onUpdateOrderStatus={onUpdateOrderStatus}
                 onLoadUsers={onLoadUsers}
+                totalOrdersCount={totalOrdersCount}
+                isLoadingOrdersPage={isLoadingOrdersPage}
+                onLoadOrdersPage={onLoadOrdersPage}
+                onLoadAllOrders={onLoadAllOrders}
                 setErrorMessage={setErrorMessage}
                 setSuccessMessage={setSuccessMessage}
               />
@@ -1624,10 +1657,15 @@ const AdminView: React.FC<AdminViewProps> = ({
                 users={users}
                 orders={orders}
                 commissions={commissions}
+                withdrawalRequests={withdrawals || []}
                 onAddUser={onAddUser}
                 onUpdateUser={onUpdateUser}
                 onDeleteUser={onDeleteUser}
                 onLoadUsers={onLoadUsers}
+                totalOrdersCount={totalOrdersCount}
+                isLoadingOrdersPage={isLoadingOrdersPage}
+                onLoadOrdersPage={onLoadOrdersPage}
+                onLoadAllOrders={onLoadAllOrders}
                 setErrorMessage={setErrorMessage}
                 setSuccessMessage={setSuccessMessage}
               />
@@ -1998,6 +2036,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 setErrorMessage={setErrorMessage}
                 setSuccessMessage={setSuccessMessage}
                 onLoadUsers={onLoadUsers}
+                onRefreshProducts={onRefreshProducts}
               />
             </Suspense>
           )}
@@ -2258,27 +2297,33 @@ const AdminView: React.FC<AdminViewProps> = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {(withdrawalRequests || []).filter(r => r && r.userId === currentUser?.id).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).map(req => (
-                            <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
-                              <td className="px-4 py-2.5 text-xs font-bold text-slate-500">
-                                {req.createdAt ? new Date(req.createdAt).toLocaleDateString('pt-BR') : '---'}
-                                {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') && (
-                                  <span className="block text-[9px] text-emerald-500 mt-0.5 flex items-center gap-1"><Wallet size={10} />Uso na Loja</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5 font-black text-slate-900 text-xs">R$ {formatCurrency(req.amount)}</td>
-                              <td className="px-4 py-2.5 text-right">
-                                <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                                  req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-600' :
-                                  req.status === 'APPROVED' ? 'bg-green-50 text-green-600' :
-                                  req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
-                                  }`}>
-                                  {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO' : req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                          {(withdrawalRequests || []).filter(r => r && r.userId === currentUser?.id).length === 0 && (
+                          {(withdrawalRequests || []).filter(r => r && (adminUserIds.has(r.userId) || r.userId === currentUser?.id)).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).map(req => {
+                            const requester = (users || []).find(u => u.id === req.userId);
+                            return (
+                              <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
+                                <td className="px-4 py-2.5 text-xs font-bold text-slate-500">
+                                  {req.createdAt ? new Date(req.createdAt).toLocaleDateString('pt-BR') : '---'}
+                                  {requester && (
+                                    <span className="block text-[10px] text-slate-400 font-medium">{requester.name?.split(' ')[0]}</span>
+                                  )}
+                                  {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') && (
+                                    <span className="block text-[9px] text-emerald-500 mt-0.5 flex items-center gap-1"><Wallet size={10} />Uso na Loja</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5 font-black text-slate-900 text-xs">R$ {formatCurrency(req.amount)}</td>
+                                <td className="px-4 py-2.5 text-right">
+                                  <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                                    req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-600' :
+                                    req.status === 'APPROVED' ? 'bg-green-50 text-green-600' :
+                                    req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
+                                    }`}>
+                                    {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO' : req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {(withdrawalRequests || []).filter(r => r && (adminUserIds.has(r.userId) || r.userId === currentUser?.id)).length === 0 && (
                             <tr>
                               <td colSpan={3} className="px-8 py-10 text-center text-slate-400 italic text-xs">Nenhum saque solicitado.</td>
                             </tr>
@@ -4914,6 +4959,22 @@ const AdminView: React.FC<AdminViewProps> = ({
               commissions={commissions}
               onUpdateCommission={onUpdateCommission}
             />
+          )}
+
+          {(activeTab === 'reports' || activeTab === 'reports-products' || activeTab === 'reports-finance') && (
+            <Suspense fallback={<div className="flex justify-center p-8"><RefreshCw className="animate-spin text-[#002b5c]" size={32} /></div>}>
+              <AdminReports
+                orders={orders}
+                users={users}
+                campaigns={campaigns}
+                products={products}
+                categories={categories}
+                commissions={commissions}
+                withdrawalRequests={withdrawalRequests}
+                currentUserId={currentUser?.id}
+                initialReport={activeTab === 'reports-products' ? 'products' : activeTab === 'reports-finance' ? 'finance' : 'dashboard'}
+              />
+            </Suspense>
           )}
         </div>
       </main>

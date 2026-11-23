@@ -41,20 +41,17 @@ const DeactivatedDashboardView: React.FC<DeactivatedDashboardViewProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [showHistory, setShowHistory] = useState(true);
 
-  const minWithdrawal = rules?.MIN_WITHDRAWAL_AMOUNT ?? 100;
+  const minWithdrawal = 0.01;
+
+  const today = useMemo(() => new Date(), []);
 
   const myCommissions = useMemo(
     () => commissions.filter(c => c.userId === user.id),
     [commissions, user.id]
   );
 
-  const availableBalance = useMemo(
-    () => myCommissions.filter(c => c.status === 'RELEASED').reduce((s, c) => s + c.amount, 0),
-    [myCommissions]
-  );
-
-  const pendingBalance = useMemo(
-    () => myCommissions.filter(c => c.status === 'PENDING').reduce((s, c) => s + c.amount, 0),
+  const pendingCommissions = useMemo(
+    () => myCommissions.filter(c => c.status === 'PENDING'),
     [myCommissions]
   );
 
@@ -62,6 +59,27 @@ const DeactivatedDashboardView: React.FC<DeactivatedDashboardViewProps> = ({
     () => withdrawalRequests.filter(w => w.userId === user.id).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     [withdrawalRequests, user.id]
   );
+
+  const totalWithdrawalPending = useMemo(
+    () => myWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0),
+    [myWithdrawals]
+  );
+
+  const totalAutoDebited = useMemo(
+    () => myWithdrawals
+      .filter(w => w.status === 'APPROVED' && w.bankName?.includes('Débito Interno'))
+      .reduce((acc, w) => acc + w.amount, 0),
+    [myWithdrawals]
+  );
+
+  const availableBalance = useMemo(() => {
+    const raw = pendingCommissions.filter(c => new Date(c.releaseDate) <= today).reduce((s, c) => s + c.amount, 0);
+    return Math.max(0, raw - totalWithdrawalPending - totalAutoDebited);
+  }, [pendingCommissions, today, totalWithdrawalPending, totalAutoDebited]);
+
+  const pendingBalance = useMemo(() => {
+    return pendingCommissions.filter(c => new Date(c.releaseDate) > today).reduce((s, c) => s + c.amount, 0);
+  }, [pendingCommissions, today]);
 
   const canWithdraw = availableBalance >= minWithdrawal;
 
@@ -71,7 +89,7 @@ const DeactivatedDashboardView: React.FC<DeactivatedDashboardViewProps> = ({
       return;
     }
     if (withdrawalAmount < minWithdrawal || withdrawalAmount > availableBalance) {
-      alert(`Valor inválido. Mínimo: ${formatCurrency(minWithdrawal)} | Disponível: ${formatCurrency(availableBalance)}`);
+      alert(`Valor inválido. Disponível para saque: ${formatCurrency(availableBalance)}`);
       return;
     }
     if (!user.bankAccount?.pixKey) {
@@ -238,11 +256,27 @@ const DeactivatedDashboardView: React.FC<DeactivatedDashboardViewProps> = ({
 
             <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 space-y-4 mb-6">
               <div>
-                <label className="text-[10px] font-black uppercase text-slate-400 flex items-center gap-1 mb-1.5"><DollarSign size={12}/> Valor do Saque (R$)</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[10px] font-black uppercase text-slate-400 flex items-center gap-1">
+                    <DollarSign size={12}/> Valor do Saque (R$)
+                  </label>
+                  {availableBalance > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWithdrawalAmount(availableBalance);
+                        setWithdrawalAmountStr(formatCurrency(availableBalance).replace('R$', '').trim());
+                      }}
+                      className="text-[10px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
+                    >
+                      Sacar valor total
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   inputMode="numeric"
-                  placeholder={`Mínimo ${formatCurrency(minWithdrawal)}`}
+                  placeholder="R$ 0,00"
                   value={withdrawalAmountStr}
                   onChange={e => {
                     const raw = e.target.value.replace(/\D/g, '');
@@ -252,8 +286,8 @@ const DeactivatedDashboardView: React.FC<DeactivatedDashboardViewProps> = ({
                   }}
                   className="w-full px-4 py-3 border border-slate-200 rounded-xl font-bold text-[#002b5c] focus:border-[#002b5c] outline-none text-base bg-white shadow-sm"
                 />
-                <p className="text-[9px] font-bold text-slate-400 mt-1.5">
-                  O valor mínimo para saque é de {formatCurrency(minWithdrawal)}
+                <p className="text-[9px] font-bold text-emerald-600 mt-1.5 flex items-center gap-1">
+                  <CheckCircle size={10} /> Conta desativada: sem valor mínimo para solicitação de saque.
                 </p>
               </div>
 
@@ -293,7 +327,7 @@ const DeactivatedDashboardView: React.FC<DeactivatedDashboardViewProps> = ({
               <button
                 onClick={handleWithdrawal}
                 disabled={isProcessing || withdrawalAmount < minWithdrawal || withdrawalAmount > availableBalance || !declarations.commissions || !declarations.taxes || !declarations.noEmployment}
-                className="flex-1 py-3.5 bg-[#829bb5] hover:bg-[#6c86a2] text-white font-black text-[11px] uppercase tracking-widest rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] uppercase tracking-widest rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isProcessing ? 'Processando...' : 'Confirmar Saque'}
               </button>

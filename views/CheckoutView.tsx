@@ -103,6 +103,20 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [shouldSaveCard, setShouldSaveCard] = useState(false);
   const [pixData, setPixData] = useState<{ payload: string; qrCodeUrl: string; orderId: string; createdAt?: string } | null>(null);
   const [installments, setInstallments] = useState(1);
+  const [splitAmount1Str, setSplitAmount1Str] = useState('');
+  const [card2Data, setCard2Data] = useState({
+    number: '',
+    name: currentUser?.name || '',
+    expiry: '',
+    cvv: ''
+  });
+  const [selectedCard2Id, setSelectedCard2Id] = useState<string>('new');
+  const [shouldSaveCard2, setShouldSaveCard2] = useState(false);
+  const [installments2, setInstallments2] = useState(1);
+  const [installment2Options, setInstallment2Options] = useState<any[]>([]);
+  const [isFetchingInstallments2, setIsFetchingInstallments2] = useState(false);
+  const [splitCardApprovedAmount, setSplitCardApprovedAmount] = useState<number | null>(null);
+  const [twoCardStep, setTwoCardStep] = useState<1 | 2>(1);
   const [mercadoPago, setMercadoPago] = useState<any>(null);
   const [lgpdAccepted, setLgpdAccepted] = useState(false);
   const [marketingAccepted, setMarketingAccepted] = useState(false);
@@ -504,7 +518,44 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return safeNum(Math.max(0, sub + ship - disc - usedBalance).toFixed(2));
   }, [subtotal, selectedShipping, discountAmount, bogoDiscountAmount, usedBalance]);
 
+  const isSplitPayment = paymentMethod === PaymentMethod.CARD_PIX || paymentMethod === PaymentMethod.CARD_CARD;
+  const isCardPayment = paymentMethod === PaymentMethod.CARD || paymentMethod === PaymentMethod.MERCADO_PAGO || isSplitPayment;
+
+  const splitAmount1 = useMemo(() => {
+    if (!isSplitPayment) return total;
+    const parsed = parseFloat(splitAmount1Str.replace(/\./g, '').replace(',', '.'));
+    if (isNaN(parsed) || parsed <= 0) return Number((total / 2).toFixed(2));
+    return Number(Math.min(Math.max(0, parsed), total).toFixed(2));
+  }, [isSplitPayment, splitAmount1Str, total]);
+
+  const splitAmount2 = useMemo(() => {
+    if (!isSplitPayment) return 0;
+    return Number(Math.max(0, total - splitAmount1).toFixed(2));
+  }, [isSplitPayment, total, splitAmount1]);
+
+  useEffect(() => {
+    if (isSplitPayment && total > 0) {
+      const parsed = parseFloat(splitAmount1Str.replace(/\./g, '').replace(',', '.'));
+      if (!splitAmount1Str || isNaN(parsed) || parsed <= 0 || parsed >= total) {
+        setSplitAmount1Str((total / 2).toFixed(2).replace('.', ','));
+      }
+    }
+  }, [isSplitPayment, total]);
+
   const totalWithInterest = useMemo(() => {
+    if (paymentMethod === PaymentMethod.CARD_PIX) {
+      const opt1 = installments > 1 ? installmentOptions.find(o => o.installments === installments) : null;
+      const amt1WithInt = opt1?.total_amount ? safeNum(opt1.total_amount) : splitAmount1;
+      return Number((amt1WithInt + splitAmount2).toFixed(2));
+    }
+    if (paymentMethod === PaymentMethod.CARD_CARD) {
+      const opt1 = installments > 1 ? installmentOptions.find(o => o.installments === installments) : null;
+      const opt2 = installments2 > 1 ? installment2Options.find(o => o.installments === installments2) : null;
+      const amt1WithInt = opt1?.total_amount ? safeNum(opt1.total_amount) : splitAmount1;
+      const amt2WithInt = opt2?.total_amount ? safeNum(opt2.total_amount) : splitAmount2;
+      return Number((amt1WithInt + amt2WithInt).toFixed(2));
+    }
+
     const isCard = paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.CARD;
     if (!isCard || installments <= 1) return total;
 
@@ -513,9 +564,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return safeNum(selectedOption.total_amount);
     }
     return total;
-  }, [total, installments, installmentOptions, paymentMethod]);
-
-  const isCardPayment = paymentMethod === PaymentMethod.CARD || paymentMethod === PaymentMethod.MERCADO_PAGO;
+  }, [total, installments, installmentOptions, installments2, installment2Options, paymentMethod, splitAmount1, splitAmount2]);
 
   // Effects
   useEffect(() => {
@@ -523,6 +572,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       if (currentUser.cpf) setCpf(currentUser.cpf);
       if (currentUser.email) setPayerEmail(currentUser.email);
       setCardData(prev => ({ ...prev, name: currentUser.name || '' }));
+      setCard2Data(prev => ({ ...prev, name: currentUser.name || '' }));
       setLgpdAccepted(true);
       setMarketingAccepted(currentUser.marketing_opt_in ?? true);
     }
@@ -534,6 +584,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
   }, [currentUser]);
 
+  const cartShippingSignature = useMemo(
+    () => cart.map(i => `${i.id}:${i.selectedSize || ''}:${i.selectedVariation || ''}:${i.quantity}:${i.selected !== false}`).join('|'),
+    [cart]
+  );
+  const prevCartShippingSignatureRef = useRef<string | null>(null);
+
   useEffect(() => {
     // Só reseta frete se não houver um PIX gerado (para não sumir a tela após sucesso)
     if (selectedItems.length === 0 && !pixData) {
@@ -543,6 +599,21 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
   }, [selectedItems.length, pixData]);
 
+  useEffect(() => {
+    if (prevCartShippingSignatureRef.current === null) {
+      prevCartShippingSignatureRef.current = cartShippingSignature;
+      return;
+    }
+    if (prevCartShippingSignatureRef.current !== cartShippingSignature) {
+      prevCartShippingSignatureRef.current = cartShippingSignature;
+      if (!pixData && !appliedCoupon?.isFreeShipping && (shippingOptions.length > 0 || selectedShipping !== null)) {
+        setSelectedShipping(null);
+        setShippingOptions([]);
+        setShippingError('Quantidade alterada. Calcule o frete novamente.');
+      }
+    }
+  }, [cartShippingSignature, pixData, appliedCoupon?.isFreeShipping, shippingOptions.length, selectedShipping]);
+
   // Fetch available installments from Mercado Pago
   useEffect(() => {
     const fetchInstallments = async () => {
@@ -550,12 +621,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       const savedCard = selectedCardId !== 'new' ? savedCards.find(c => c.id === selectedCardId) : null;
       const paymentMethodId = savedCard ? savedCard.brand : null;
 
-      if (!mercadoPago || total <= 0 || (paymentMethod !== PaymentMethod.MERCADO_PAGO && paymentMethod !== PaymentMethod.CARD)) {
+      const targetAmount = isSplitPayment ? splitAmount1 : total;
+      if (!mercadoPago || targetAmount <= 0 || !isCardPayment) {
         setInstallmentOptions([]);
         return;
       }
 
-      // Need either BIN or paymentMethodId
       if (bin.length < 6 && !paymentMethodId) {
         setInstallmentOptions([]);
         return;
@@ -564,7 +635,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       setIsFetchingInstallments(true);
       try {
         const results = await mercadoPago.getInstallments({
-          amount: total.toString(),
+          amount: targetAmount.toString(),
           bin: bin.length >= 6 ? bin : undefined,
           paymentMethodId: paymentMethodId,
           paymentTypeId: 'credit_card'
@@ -572,7 +643,6 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
         if (results && results.length > 0 && results[0].payer_costs) {
           setInstallmentOptions(results[0].payer_costs);
-          console.log('[MP SDK] Installment options updated:', results[0].payer_costs);
         } else {
           setInstallmentOptions([]);
         }
@@ -585,7 +655,48 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     };
 
     fetchInstallments();
-  }, [mercadoPago, cardData.number, total, paymentMethod, selectedCardId]);
+  }, [mercadoPago, cardData.number, total, splitAmount1, isSplitPayment, isCardPayment, selectedCardId]);
+
+  useEffect(() => {
+    const fetchInstallments2 = async () => {
+      const bin = card2Data.number.replace(/\s/g, '').slice(0, 6);
+      const savedCard = selectedCard2Id !== 'new' ? savedCards.find(c => c.id === selectedCard2Id) : null;
+      const paymentMethodId = savedCard ? savedCard.brand : null;
+
+      if (!mercadoPago || splitAmount2 <= 0 || paymentMethod !== PaymentMethod.CARD_CARD) {
+        setInstallment2Options([]);
+        return;
+      }
+
+      if (bin.length < 6 && !paymentMethodId) {
+        setInstallment2Options([]);
+        return;
+      }
+
+      setIsFetchingInstallments2(true);
+      try {
+        const results = await mercadoPago.getInstallments({
+          amount: splitAmount2.toString(),
+          bin: bin.length >= 6 ? bin : undefined,
+          paymentMethodId: paymentMethodId,
+          paymentTypeId: 'credit_card'
+        });
+
+        if (results && results.length > 0 && results[0].payer_costs) {
+          setInstallment2Options(results[0].payer_costs);
+        } else {
+          setInstallment2Options([]);
+        }
+      } catch (err) {
+        console.error('[MP SDK] Error fetching installments for card 2:', err);
+        setInstallment2Options([]);
+      } finally {
+        setIsFetchingInstallments2(false);
+      }
+    };
+
+    fetchInstallments2();
+  }, [mercadoPago, card2Data.number, splitAmount2, paymentMethod, selectedCard2Id]);
 
   // Initialize Mercado Pago SDK (for installments and tokenization)
   useEffect(() => {
@@ -860,6 +971,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               }
 
               return {
+                name: item.name,
+                selectedSize: item.selectedSize || '',
                 weight: Math.max(0.1, Number(vDim?.weight || item.weight || 0.1)),
                 height: Math.ceil(Math.max(2, Number(vDim?.height || item.height || 2))),
                 width: Math.ceil(Math.max(11, Number(vDim?.width || item.width || 11))),
@@ -930,12 +1043,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           {
             id: 'sf_pac', company: 'SuperFrete (Correios)', name: 'PAC (Simulado)',
             price: (baseFee * distanceMultiplier) + weightCost,
-            days: destinationRegion === originRegion ? 4 : 8, type: 'ECONOMICO'
+            days: (destinationRegion === originRegion ? 4 : 8) + 2, type: 'ECONOMICO'
           },
           {
             id: 'sf_sedex', company: 'SuperFrete (Correios)', name: 'SEDEX (Simulado)',
             price: (baseFee * 2 * distanceMultiplier) + (weightCost * 1.2),
-            days: destinationRegion === originRegion ? 1 : 3, type: 'EXPRESSO'
+            days: (destinationRegion === originRegion ? 1 : 3) + 2, type: 'EXPRESSO'
           }
         ] as ShippingOption[])
           .filter(opt => opt.price > 0)
@@ -971,6 +1084,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         }
 
         return {
+          name: item.name,
+          selectedSize: item.selectedSize || '',
           weight: Math.max(0.1, Number(vDim?.weight || item.weight || 0.1)),
           height: Math.ceil(Math.max(2, Number(vDim?.height || item.height || 2))),
           width: Math.ceil(Math.max(11, Number(vDim?.width || item.width || 11))),
@@ -1069,7 +1184,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         }
       }
 
-      if (paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.PIX) {
+      if (
+        paymentMethod === PaymentMethod.MERCADO_PAGO ||
+        paymentMethod === PaymentMethod.PIX ||
+        paymentMethod === PaymentMethod.CARD_PIX ||
+        paymentMethod === PaymentMethod.CARD_CARD
+      ) {
         const docLen = cpf.replace(/\D/g, '').length;
         if (!cpf) {
           errs.push(`${docLen > 11 ? 'CNPJ' : 'CPF'} é obrigatório.`);
@@ -1084,15 +1204,28 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         if (!payerEmail || !payerEmail.includes('@')) {
           errs.push(`E-mail obrigatório para pagamento via ${paymentMethod === PaymentMethod.PIX ? 'Pix' : 'Mercado Pago'}.`);
         }
-        if (paymentMethod === PaymentMethod.MERCADO_PAGO && selectedCardId === 'new') {
+        if ((paymentMethod === PaymentMethod.MERCADO_PAGO || paymentMethod === PaymentMethod.CARD_PIX || paymentMethod === PaymentMethod.CARD_CARD) && selectedCardId === 'new') {
           if (!cardData.number || !cardData.name || !cardData.expiry || !cardData.cvv) {
-            errs.push("Dados do cartão incompletos.");
+            errs.push("Dados do cartão 1 incompletos.");
+          }
+        }
+        if (paymentMethod === PaymentMethod.CARD_CARD && twoCardStep === 1) {
+          errs.push("Preencha o Cartão 1 e clique em 'Continuar para o Cartão 2'.");
+        }
+        if (paymentMethod === PaymentMethod.CARD_CARD && twoCardStep === 2 && selectedCard2Id === 'new') {
+          if (!card2Data.number || !card2Data.name || !card2Data.expiry || !card2Data.cvv) {
+            errs.push("Dados do cartão 2 incompletos.");
+          }
+        }
+        if (isSplitPayment) {
+          if (splitAmount1 < 1 || splitAmount2 < 1 || Math.abs((splitAmount1 + splitAmount2) - total) > 0.05) {
+            errs.push("Informe valores válidos (mínimo R$ 1,00 em cada forma) cuja soma seja igual ao total.");
           }
         }
       }
     }
     return errs;
-  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, savedCards, cpf, lgpdAccepted, payerEmail, total, useCommissionBalance, isFullyCoveredByBalance]);
+  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, card2Data, selectedCard2Id, twoCardStep, savedCards, cpf, lgpdAccepted, payerEmail, total, useCommissionBalance, isFullyCoveredByBalance, isSplitPayment, splitAmount1, splitAmount2]);
 
   const getFriendlyErrorMessage = (statusDetail: string): string => {
     const messages: Record<string, string> = {
@@ -1453,6 +1586,194 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       });
       return;
     }
+    if (paymentMethod === PaymentMethod.CARD_PIX || paymentMethod === PaymentMethod.CARD_CARD) {
+      const splitMode = paymentMethod;
+      console.log('[MP SPLIT] Starting split payment flow:', splitMode, { splitAmount1, splitAmount2 });
+
+      import('../src/services/mercadopago').then(async ({ processSplitPayment }) => {
+        try {
+          if (!mercadoPago) {
+            throw new Error('SDK do Mercado Pago não carregado');
+          }
+
+          const cleanCpf = cpf.replace(/\D/g, '');
+          const cleanEmail = (payerEmail || currentUser?.email || '').trim().toLowerCase();
+          const cleanPhone = (currentUser?.phone || address?.phone || '').replace(/\D/g, '');
+
+          if (!cleanEmail || !cleanEmail.includes('@')) {
+            throw new Error('Um e-mail válido é obrigatório para processar o pagamento.');
+          }
+          if (!isValidCPF(cleanCpf) && !isValidCNPJ(cleanCpf)) {
+            throw new Error('Um CPF ou CNPJ válido é obrigatório para processar o pagamento.');
+          }
+
+          const resolveRawCardNumber = (cData: typeof cardData, cId: string) => {
+            if (cId !== 'new') {
+              const saved = savedCards.find(c => c.id === cId);
+              if (saved) return saved.cardNumber;
+            }
+            return cData.number.replace(/\s/g, '');
+          };
+
+          const tokenizeCard = async (cData: typeof cardData, cId: string, label: string) => {
+            const rawNum = resolveRawCardNumber(cData, cId);
+            const pmId = await getPaymentMethodId(rawNum.substring(0, 6));
+            const expiryParts = cData.expiry.split('/');
+            const expirationMonth = expiryParts[0]?.padStart(2, '0') || '';
+            const expirationYear = expiryParts[1] ? `20${expiryParts[1]}` : '';
+
+            const tokenRes = await mercadoPago.createCardToken({
+              cardNumber: rawNum,
+              cardholderName: cData.name,
+              cardExpirationMonth: expirationMonth,
+              cardExpirationYear: expirationYear,
+              securityCode: cData.cvv,
+              identificationType: cleanCpf.length > 11 ? 'CNPJ' : 'CPF',
+              identificationNumber: cleanCpf
+            });
+
+            if (!tokenRes || !tokenRes.id) {
+              throw new Error(`Não foi possível autorizar o ${label}. Verifique os dados.`);
+            }
+            return { token: tokenRes.id as string, paymentMethodId: pmId, rawNum };
+          };
+
+          let deviceId = (window as any).MP_DEVICE_SESSION_ID || '';
+          if (!deviceId && mercadoPago?.getDeviceFingerprint) {
+            try { deviceId = (await mercadoPago.getDeviceFingerprint()) || ''; } catch (_e) { }
+          }
+
+          const card1Auth = await tokenizeCard(cardData, selectedCardId, 'Cartão 1');
+          let card2Auth: { token: string; paymentMethodId: string; rawNum: string } | null = null;
+          if (splitMode === PaymentMethod.CARD_CARD) {
+            await new Promise(resolve => setTimeout(resolve, 300));
+            card2Auth = await tokenizeCard(card2Data, selectedCard2Id, 'Cartão 2');
+          }
+
+          const nameParts = (cardData.name || currentUser?.name || 'Cliente Onbio').trim().split(' ');
+          const firstName = nameParts[0];
+          const lastName = nameParts.slice(1).join(' ') || ' ';
+          const attemptId = `att_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+
+          const splitOrderData: Order = {
+            ...orderData,
+            paymentMethod: splitMode,
+            payment_data: {
+              ...(orderData.payment_data || {}),
+              splitMode
+            }
+          };
+          await onPlaceOrder(splitOrderData, { silent: true });
+
+          const mpItems = selectedItems.map(item => ({
+            id: item.id,
+            title: item.name,
+            quantity: item.quantity,
+            unit_price: item.discountPrice || item.price,
+            category_id: 'others',
+            description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
+          }));
+
+          const splitRes = await processSplitPayment({
+            splitMode,
+            payment1: {
+              type: 'CARD',
+              amount: splitAmount1,
+              token: card1Auth.token,
+              payment_method_id: card1Auth.paymentMethodId,
+              installments
+            },
+            payment2: splitMode === PaymentMethod.CARD_PIX
+              ? { type: 'PIX', amount: splitAmount2, payment_method_id: 'pix', installments: 1 }
+              : {
+                  type: 'CARD',
+                  amount: splitAmount2,
+                  token: card2Auth!.token,
+                  payment_method_id: card2Auth!.paymentMethodId,
+                  installments: installments2
+                },
+            payerEmail: cleanEmail,
+            description: `Pagamento Pedido #${orderId}`,
+            identificationType: cleanCpf.length > 11 ? 'CNPJ' : 'CPF',
+            identificationNumber: cleanCpf,
+            orderId,
+            firstName,
+            lastName,
+            attemptId,
+            deviceId,
+            items: mpItems,
+            address,
+            phone: cleanPhone
+          });
+
+          if (shouldSaveCard && currentUser && selectedCardId === 'new') {
+            try {
+              await saveCard({
+                userId: currentUser.id,
+                lastFour: card1Auth.rawNum.slice(-4),
+                brand: card1Auth.paymentMethodId,
+                holderName: cardData.name,
+                cardNumber: card1Auth.rawNum
+              });
+            } catch (_e) { }
+          }
+
+          if (splitMode === PaymentMethod.CARD_CARD && shouldSaveCard2 && currentUser && selectedCard2Id === 'new' && card2Auth) {
+            try {
+              await saveCard({
+                userId: currentUser.id,
+                lastFour: card2Auth.rawNum.slice(-4),
+                brand: card2Auth.paymentMethodId,
+                holderName: card2Data.name,
+                cardNumber: card2Auth.rawNum
+              });
+            } catch (_e) { }
+          }
+
+          if (splitMode === PaymentMethod.CARD_PIX) {
+            const txData = splitRes.payment2?.point_of_interaction?.transaction_data;
+            if (txData?.qr_code && txData?.qr_code_base64) {
+              setSplitCardApprovedAmount(splitAmount1);
+              setPixData({
+                payload: txData.qr_code,
+                qrCodeUrl: `data:image/png;base64,${txData.qr_code_base64}`,
+                orderId,
+                createdAt: new Date().toISOString()
+              });
+              if (onCheckoutSuccess) onCheckoutSuccess(false);
+              releaseLock();
+              return;
+            }
+            throw new Error('QR Code do Pix restante não gerado pelo Mercado Pago.');
+          }
+
+          // CARD_CARD
+          releaseLock();
+          sessionStorage.removeItem('onbio_pay_lock_global');
+          if (splitRes.bothApproved) {
+            setPaymentSuccess(true);
+            setSuccessMessage('✓ Pagamento nos 2 cartões aprovado! Redirecionando para seus pedidos...');
+          } else {
+            setSuccessMessage('✓ Pagamento nos 2 cartões em processamento. Redirecionando...');
+          }
+          if (onCheckoutSuccess) {
+            setTimeout(() => {
+              onCheckoutSuccess(true, 'orders');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }, 1500);
+          }
+        } catch (err: any) {
+          console.error('[MP SPLIT] Error:', err);
+          setErrorMessage(`❌ ${err.message || 'Erro ao processar pagamento dividido.'}`);
+          setShowValidationAlert(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          sessionStorage.removeItem('onbio_pay_lock_global');
+          releaseLock();
+        }
+      });
+      return;
+    }
+
     if (paymentMethod === PaymentMethod.PIX) {
       console.log('[MP PIX] Starting automated PIX flow');
       import('../src/services/mercadopago').then(async ({ processDirectPayment }) => {
@@ -1964,35 +2285,102 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                   {availableBalance > 0 && useCommissionBalance && (
                     <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mt-2 ml-1">Completar o restante via:</p>
                   )}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {[
                       { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
                       { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
+                      { type: PaymentMethod.CARD_PIX, icon: <CreditCard size={18} />, label: 'Cartão + Pix', sub: 'Dividido' },
+                      { type: PaymentMethod.CARD_CARD, icon: <CreditCard size={18} />, label: '2 Cartões', sub: 'Dividido' },
                     ].map((m) => (
                       <button
                         key={m.type}
                         onClick={() => {
                           setPaymentMethod(m.type as any);
+                          setTwoCardStep(1);
                           if (showValidationAlert) setShowValidationAlert(false);
                         }}
-                        className={`flex items-center gap-3 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
+                        className={`flex items-center gap-2.5 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
                       >
                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
-                        <div>
-                          <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none">{m.label}</p>
-                          <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none">{m.sub}</p>
+                        <div className="min-w-0">
+                          <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none truncate">{m.label}</p>
+                          <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none truncate">{m.sub}</p>
                         </div>
                       </button>
                     ))}
                   </div>
+
+                  {isSplitPayment && !pixData && (
+                    <div className="bg-blue-50/40 border border-blue-100 rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] font-black uppercase text-[#002b5c] tracking-widest">
+                          Divisão do Pagamento (Total: R$ {formatCurrency(total)})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSplitAmount1Str((total / 2).toFixed(2).replace('.', ','))}
+                          className="text-[9px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-2.5 py-1 rounded-lg"
+                        >
+                          Dividir 50% / 50%
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
+                            Valor no Cartão 1 (R$)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={splitAmount1Str}
+                            onChange={e => setSplitAmount1Str(e.target.value.replace(/[^0-9.,]/g, ''))}
+                            placeholder="0,00"
+                            className="w-full bg-white border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-[#002b5c] outline-none focus:border-[#002b5c]"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
+                            {paymentMethod === PaymentMethod.CARD_PIX ? 'Valor no Pix (R$)' : 'Valor no Cartão 2 (R$)'}
+                          </label>
+                          <div className="w-full bg-slate-100 border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-slate-700 tabular-nums">
+                            R$ {formatCurrency(splitAmount2)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
 
-              {isCardPayment && total > 0 && (
+              {paymentMethod === PaymentMethod.CARD_CARD && total > 0 && twoCardStep === 2 && (
+                <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[9px] font-black uppercase text-emerald-700 tracking-widest">✓ Cartão 1 Preenchido</p>
+                    <p className="text-xs font-bold text-slate-700 truncate">
+                      {selectedCardId !== 'new'
+                        ? `Final ${savedCards.find(c => c.id === selectedCardId)?.lastFour || '****'}`
+                        : `Final ${cardData.number.replace(/\s/g, '').slice(-4) || '****'}`} • R$ {formatCurrency(splitAmount1)} • {installments}x
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTwoCardStep(1)}
+                    className="text-[10px] font-black uppercase tracking-wider text-[#002b5c] bg-white border border-slate-200 hover:border-[#002b5c] px-3 py-1.5 rounded-lg shrink-0 transition-all"
+                  >
+                    Alterar
+                  </button>
+                </div>
+              )}
+
+              {isCardPayment && total > 0 && (paymentMethod !== PaymentMethod.CARD_CARD || twoCardStep === 1) && (
                 <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
-                  <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-                    <CardIcon className="text-[#002b5c]" size={16} />
-                    <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">Cartão</p>
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <div className="flex items-center gap-2">
+                      <CardIcon className="text-[#002b5c]" size={16} />
+                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">
+                        {isSplitPayment ? `Cartão 1 — R$ ${formatCurrency(splitAmount1)}` : 'Cartão'}
+                      </p>
+                    </div>
                   </div>
                   <div className="md:col-span-2 space-y-2">
                     <div className="flex flex-col gap-1">
@@ -2101,7 +2489,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                         ) : (
                           [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
                             <option key={i} value={i}>
-                              {i}x de R$ {formatCurrency(total / i)} {i === 1 ? '(à vista)' : ''}
+                              {i}x de R$ {formatCurrency((isSplitPayment ? splitAmount1 : total) / i)} {i === 1 ? '(à vista)' : ''}
                             </option>
                           ))
                         )}
@@ -2137,17 +2525,189 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {paymentMethod === PaymentMethod.CARD_CARD && twoCardStep === 1 && (
+                    <div className="pt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const isCard1Ready =
+                            selectedCardId !== 'new' ||
+                            (cardData.number.replace(/\s/g, '').length >= 13 &&
+                              cardData.name.trim().length > 0 &&
+                              cardData.expiry.length === 5 &&
+                              cardData.cvv.length >= 3);
+                          if (!isCard1Ready) {
+                            setErrorMessage('Preencha todos os dados do Cartão 1 antes de continuar para o Cartão 2.');
+                            setShowValidationAlert(true);
+                            return;
+                          }
+                          setErrorMessage(null);
+                          setShowValidationAlert(false);
+                          setTwoCardStep(2);
+                        }}
+                        className="w-full sm:w-auto bg-[#002b5c] hover:brightness-110 text-white px-6 py-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                      >
+                        Continuar para o Cartão 2 <ArrowRight size={15} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {paymentMethod === PaymentMethod.PIX && (
+              {paymentMethod === PaymentMethod.CARD_CARD && total > 0 && twoCardStep === 2 && (
+                <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
+                  <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+                    <CardIcon className="text-[#002b5c]" size={16} />
+                    <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">
+                      Cartão 2 — R$ {formatCurrency(splitAmount2)}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Cartão 2 para Pagamento</label>
+                      <select
+                        value={selectedCard2Id}
+                        onChange={e => {
+                          setSelectedCard2Id(e.target.value);
+                          if (e.target.value !== 'new') {
+                            const card = savedCards.find(c => c.id === e.target.value);
+                            if (card) {
+                              setCard2Data({
+                                number: '**** **** **** ' + card.lastFour,
+                                name: card.holderName,
+                                expiry: card.expiry,
+                                cvv: ''
+                              });
+                            }
+                          } else {
+                            setCard2Data({ number: '', name: '', expiry: '', cvv: '' });
+                          }
+                        }}
+                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                      >
+                        <option value="new">Novo cartão</option>
+                        {savedCards.map(c => (
+                          <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedCard2Id === 'new' && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 animate-in slide-in-from-top-2">
+                        <div className="md:col-span-2 space-y-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Número do Cartão 2</label>
+                          <input
+                            placeholder="0000 0000 0000 0000"
+                            value={card2Data.number}
+                            onChange={e => {
+                              const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
+                              const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
+                              setCard2Data({ ...card2Data, number: formatted });
+                            }}
+                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs tracking-widest"
+                            inputMode="numeric"
+                            maxLength={19}
+                          />
+                        </div>
+
+                        <div className="md:col-span-2 space-y-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome no Cartão 2</label>
+                          <input
+                            placeholder="Como impresso no cartão"
+                            value={card2Data.name}
+                            onChange={e => setCard2Data({ ...card2Data, name: e.target.value.toUpperCase() })}
+                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 md:col-span-2">
+                          <div className="space-y-1">
+                            <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Validade</label>
+                            <input
+                              placeholder="MM/AA"
+                              value={card2Data.expiry}
+                              onChange={e => {
+                                const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                const formatted = raw.length > 2 ? raw.slice(0, 2) + '/' + raw.slice(2) : raw;
+                                setCard2Data({ ...card2Data, expiry: formatted });
+                              }}
+                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                              inputMode="numeric"
+                              maxLength={5}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV</label>
+                            <input
+                              placeholder="000"
+                              value={card2Data.cvv}
+                              onChange={e => setCard2Data({ ...card2Data, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                              inputMode="numeric"
+                              maxLength={4}
+                              type="password"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Parcelas (Cartão 2)</label>
+                      <select
+                        value={installments2}
+                        onChange={e => setInstallments2(Number(e.target.value))}
+                        disabled={isFetchingInstallments2}
+                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-sm disabled:opacity-50"
+                      >
+                        {installment2Options.length > 0 ? (
+                          installment2Options.map(opt => (
+                            <option key={opt.installments} value={opt.installments}>
+                              {opt.recommended_message}
+                            </option>
+                          ))
+                        ) : (
+                          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
+                            <option key={i} value={i}>
+                              {i}x de R$ {formatCurrency(splitAmount2 / i)} {i === 1 ? '(à vista)' : ''}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+
+                    {selectedCard2Id === 'new' && currentUser && (
+                      <div className="flex items-center gap-2 px-2">
+                        <input
+                          type="checkbox"
+                          id="saveCard2"
+                          checked={shouldSaveCard2}
+                          onChange={e => setShouldSaveCard2(e.target.checked)}
+                          className="w-4 h-4 rounded text-[#002b5c]"
+                        />
+                        <label htmlFor="saveCard2" className="text-[10px] font-black text-slate-400 uppercase tracking-widest cursor-pointer">Salvar este cartão para a próxima compra</label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {(paymentMethod === PaymentMethod.PIX || paymentMethod === PaymentMethod.CARD_PIX) && (
                 <div className="bg-slate-50/50 border border-slate-100 p-10 rounded-[2.5rem] space-y-8 animate-in zoom-in-95">
                   <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
                     <Zap className="text-[#002b5c]" size={20} />
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Pagar com Pix</p>
+                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">
+                      {paymentMethod === PaymentMethod.CARD_PIX ? `Pix Restante — R$ ${formatCurrency(splitAmount2)}` : 'Pagar com Pix'}
+                    </p>
                   </div>
                   {pixData ? (
                     <div className="flex flex-col items-center justify-center gap-4">
+                      {splitCardApprovedAmount !== null && (
+                        <div className="w-full max-w-md bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-2.5 text-xs font-bold text-center">
+                          ✓ Cartão aprovado (R$ {formatCurrency(splitCardApprovedAmount)}). Pague o Pix restante de R$ {formatCurrency(splitAmount2)} abaixo para confirmar o pedido.
+                        </div>
+                      )}
                       <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-48 h-48 border border-slate-200 rounded-xl p-2" />
                       <PixTimer createdAt={pixData.createdAt} />
                       <p className="text-sm font-black text-slate-700 text-center mt-2">Escaneie o QR Code acima com o aplicativo do seu banco.</p>

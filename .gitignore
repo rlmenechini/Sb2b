@@ -25,5 +25,18 @@ dist-ssr
 
 .vercel
 .env*.local
+.env.vercel.*
+check_mp_payment.ts
+scratch_db.js
 
 scratch/
+
+# Keys and sensitive scripts
+mpprivate.pem
+mpprivate_b64.txt
+mppublic.pem
+mppublic_b64.txt
+tmp_gen_keys.cjs
+tmp_gen_keys.py
+generate-keys.ts
+check_cadastro_debug.mjs

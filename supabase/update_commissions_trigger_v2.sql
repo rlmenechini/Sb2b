@@ -46,6 +46,71 @@ BEGIN
     END IF;
 
     -- -----------------------------------------------------------------------
+    -- 2. Pedidos de pré-cadastro de adesão (ord_kit_* ou affiliate_request_id)
+    --    NÃO geram comissão (100% plataforma)
+    -- -----------------------------------------------------------------------
+    IF v_order.id LIKE 'ord_kit_%' 
+       OR (v_order.payment_data IS NOT NULL AND v_order.payment_data->>'affiliate_request_id' IS NOT NULL) THEN
+        UPDATE public.orders SET commission_calculated = true WHERE id = v_order.id;
+        RETURN false;
+    END IF;
+
+    -- -----------------------------------------------------------------------
+    -- 3. Calcular valor dos itens comissionáveis (excluindo Kit Adesão e Lançamento)
+    -- -----------------------------------------------------------------------
+    SELECT 
+        COALESCE(SUM(oi.price * oi.quantity), 0),
+        COALESCE(SUM(
+            CASE 
+                -- Excluir Kit Adesão
+                WHEN oi.product_id = 'p_kit_adesao' THEN 0
+                WHEN COALESCE(p.is_adhesion_kit, false) = true THEN 0
+                WHEN lower(COALESCE(p.name, '')) LIKE '%adesão%' THEN 0
+                WHEN lower(COALESCE(p.name, '')) LIKE '%adesao%' THEN 0
+                WHEN lower(COALESCE(oi.selected_variation, '')) LIKE '%adesão%' THEN 0
+                WHEN lower(COALESCE(oi.selected_variation, '')) LIKE '%adesao%' THEN 0
+                -- Excluir Lançamento / Kit
+                WHEN COALESCE(p.is_marketing_kit, false) = true THEN 0
+                WHEN lower(COALESCE(p.name, '')) LIKE '%lançamento%' THEN 0
+                WHEN lower(COALESCE(p.name, '')) LIKE '%lancamento%' THEN 0
+                -- Produto normal: comissionável
+                ELSE (oi.price * oi.quantity)
+            END
+        ), 0),
+        COUNT(*) > 0
+    INTO 
+        v_total_items_sum,
+        v_commissionable_items_sum,
+        v_has_order_items
+    FROM public.order_items oi
+    LEFT JOIN public.products p ON p.id = oi.product_id
+    WHERE oi.order_id = v_order.id;
+
+    -- Se o pedido possui itens e NENHUM item é comissionável (ex.: apenas Kit Adesão ou Kit Lançamento)
+    IF v_has_order_items AND v_commissionable_items_sum <= 0 THEN
+        UPDATE public.orders SET commission_calculated = true WHERE id = v_order.id;
+        RETURN false;
+    END IF;
+
+    -- -----------------------------------------------------------------------
+    -- 4. Definir a base líquida de cálculo (v_net_sales)
+    -- -----------------------------------------------------------------------
+    IF v_has_order_items THEN
+        IF v_total_items_sum > 0 THEN
+            v_discount_ratio := LEAST(1.0, GREATEST(0.0, (v_order.total - COALESCE(v_order.shipping_cost, 0)) / v_total_items_sum));
+        END IF;
+        v_net_sales := round((v_commissionable_items_sum * COALESCE(v_discount_ratio, 1.0))::numeric, 2);
+    ELSE
+        -- Fallback para pedidos antigos sem itens detalhados
+        v_net_sales := v_order.total - COALESCE(v_order.shipping_cost, 0);
+    END IF;
+
+    IF v_net_sales <= 0 THEN 
+        UPDATE public.orders SET commission_calculated = true WHERE id = v_order.id;
+        RETURN false; 
+    END IF;
+
+    -- -----------------------------------------------------------------------
     -- Buscar regras configuradas no app_settings
     -- -----------------------------------------------------------------------
     SELECT rules INTO v_rules FROM public.app_settings WHERE id = 'default';
@@ -53,10 +118,6 @@ BEGIN
     -- Comissão do vendedor direto (sempre 15% para qualquer cargo)
     v_affiliate_pct := COALESCE((v_rules->>'AFFILIATE_FIXED_PERCENTAGE')::numeric, 0.15);
     v_release_days  := COALESCE((v_rules->>'RELEASE_DAYS')::integer, 7);
-
-    -- Base de cálculo: total do pedido menos frete
-    v_net_sales := v_order.total - COALESCE(v_order.shipping_cost, 0);
-    IF v_net_sales <= 0 THEN RETURN false; END IF;
 
     -- -----------------------------------------------------------------------
     -- Percorrer a cadeia de liderança (vendedor -> gestor -> gestor do gestor...)
@@ -171,6 +232,7 @@ BEGIN
         v_current_user_id := v_current_manager_id;
     END LOOP;
 
+    UPDATE public.orders SET commission_calculated = true WHERE id = v_order.id;
     RETURN true;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

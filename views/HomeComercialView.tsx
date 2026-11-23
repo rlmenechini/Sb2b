@@ -319,7 +319,12 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
     <div className="space-y-6 pb-10 bg-white overflow-hidden text-slate-900 selection:bg-indigo-100">
       
       {/* 1. HERO SLIDER */}
-      <section className="relative w-full bg-slate-900 overflow-hidden">
+      <section className="relative w-full bg-slate-900 overflow-hidden" aria-label="Destaques Onbio">
+        {/* Título Principal Semântico H1 para o Google e Leitores de Tela */}
+        <h1 className="sr-only">
+          Onbio | Limpeza Ecológica Concentrada, Refis e Alto Rendimento do Chão ao Teto
+        </h1>
+
         {activeBanners.length > 0 ? (
           activeBanners.map((banner, index) => (
             <div
@@ -333,7 +338,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   {/* Mobile: prioridade máxima no LCP */}
                   <img
                     src={banner.imageUrlMobile}
-                    alt={banner.title || 'Banner'}
+                    alt={banner.title && !banner.title.toLowerCase().includes('novo banner') ? banner.title : 'Onbio - Limpeza ecológica concentrada do chão ao teto'}
                     loading={index === 0 ? 'eager' : 'lazy'}
                     decoding={index === 0 ? 'sync' : 'async'}
                     fetchPriority={index === 0 ? 'high' : 'low'}
@@ -345,7 +350,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   {banner.imageUrl && (
                     <img
                       src={banner.imageUrl}
-                      alt={banner.title || 'Banner'}
+                      alt={banner.title && !banner.title.toLowerCase().includes('novo banner') ? banner.title : 'Onbio - Limpeza ecológica concentrada do chão ao teto'}
                       loading={index === 0 ? 'eager' : 'lazy'}
                       decoding={index === 0 ? 'sync' : 'async'}
                       fetchPriority={index === 0 ? 'high' : 'low'}
@@ -358,7 +363,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
               ) : banner.imageUrl ? (
                 <img
                   src={banner.imageUrl}
-                  alt={banner.title || 'Banner'}
+                  alt={banner.title && !banner.title.toLowerCase().includes('novo banner') ? banner.title : 'Onbio - Limpeza ecológica concentrada do chão ao teto'}
                   loading={index === 0 ? 'eager' : 'lazy'}
                   decoding={index === 0 ? 'sync' : 'async'}
                   fetchPriority={index === 0 ? 'high' : 'low'}
@@ -383,12 +388,14 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
             <button
               onClick={prevBanner}
               className="absolute left-4 top-1/2 -translate-y-1/2 z-30 bg-white/20 hover:bg-white/40 text-white p-3 rounded-full backdrop-blur-sm transition-all"
+              aria-label="Banner anterior"
             >
               <ChevronLeft size={24} />
             </button>
             <button
               onClick={nextBanner}
               className="absolute right-4 top-1/2 -translate-y-1/2 z-30 bg-white/20 hover:bg-white/40 text-white p-3 rounded-full backdrop-blur-sm transition-all"
+              aria-label="Próximo banner"
             >
               <ChevronRight size={24} />
             </button>
@@ -401,6 +408,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   className={`w-2 h-2 rounded-full transition-all duration-300 ${
                     idx === currentBanner ? 'bg-white w-5' : 'bg-white/40 hover:bg-white/70'
                   }`}
+                  aria-label={`Ir para banner ${idx + 1}`}
                 />
               ))}
             </div>
@@ -438,7 +446,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                 <>
                   <img
                     src={config.about.imageUrlMobile}
-                    alt="O que é Onbio Mobile"
+                    alt="O que é a Onbio: Produtos ecológicos concentrados de alta performance"
                     loading="lazy"
                     decoding="async"
                     width={768}
@@ -447,7 +455,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
                   />
                   <img
                     src={config.about.imageUrl}
-                    alt="O que é Onbio Desktop"
+                    alt="O que é a Onbio: Linha completa de limpeza ecológica e sustentável"
                     loading="lazy"
                     decoding="async"
                     width={1440}

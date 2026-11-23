@@ -6,6 +6,8 @@ import {
   MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send, Sparkles
 } from 'lucide-react';
 import { Alert } from '../components/Alert';
+import { getVariationStock, isVariationSoldOut } from '../src/utils/stock';
+import { isSingleUnitProduct } from '../src/utils/singleUnitRule';
 
 interface ProductDetailViewProps {
   product: Product;
@@ -277,10 +279,13 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   ? product.images.length - (product.sizes?.length ?? 0)
                   : 0;
                 const targetImg = product.images[idx + imgOffset] || product.images[idx];
+                const isSoldOut = isVariationSoldOut(product, size);
                 return (
                   <button
                     key={size}
+                    disabled={isSoldOut}
                     onClick={() => { 
+                      if (isSoldOut) return;
                       setSelectedSize(size); 
                       setSizeError(false);
                       setQuantity(1); 
@@ -293,14 +298,16 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       }
                     }}
                     className={`px-4 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all border shadow-sm ${
-                      selectedSize === size
-                        ? 'bg-[#002b5c] text-white border-[#002b5c] scale-[1.03]'
-                        : sizeError
-                          ? 'bg-white text-red-500 border-red-200 hover:border-red-400 hover:bg-red-50/20'
-                          : 'bg-white text-slate-600 border-slate-100 hover:border-slate-350 hover:bg-slate-50'
+                      isSoldOut
+                        ? 'bg-slate-100 text-slate-400 border-slate-200 line-through cursor-not-allowed opacity-60'
+                        : selectedSize === size
+                          ? 'bg-[#002b5c] text-white border-[#002b5c] scale-[1.03]'
+                          : sizeError
+                            ? 'bg-white text-red-500 border-red-200 hover:border-red-400 hover:bg-red-50/20'
+                            : 'bg-white text-slate-600 border-slate-100 hover:border-slate-350 hover:bg-slate-50'
                     }`}
                   >
-                    {size}
+                    {size} {isSoldOut && '(Esgotado)'}
                   </button>
                 );
               })}
@@ -330,56 +337,68 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-4 pt-3 items-center">
-            <div className={`flex items-center border rounded-xl overflow-hidden bg-white h-12 shadow-sm ${product.stock <= 0 ? 'opacity-50 border-slate-100' : 'border-slate-200 focus-within:border-slate-450'}`}>
-              <button 
-                disabled={product.stock <= 0}
-                onClick={() => setQuantity(prev => Math.max(1, prev - 1))} 
-                className="w-10 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-r border-slate-100 transition-colors disabled:cursor-not-allowed"
-              >
-                <Minus size={14} />
-              </button>
-              <input
-                type="number"
-                min="1"
-                disabled={product.stock <= 0}
-                value={quantity}
-                onChange={handleQuantityChange}
-                className="w-12 text-center font-black text-slate-950 outline-none h-full bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:cursor-not-allowed text-base"
-              />
-              <button 
-                disabled={product.stock <= 0}
-                onClick={() => setQuantity(prev => prev + 1)} 
-                className="w-10 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-l border-slate-100 transition-colors disabled:cursor-not-allowed"
-              >
-                <Plus size={14} />
-              </button>
-            </div>
+          {(() => {
+            const isSelectedSoldOut = selectedSize ? isVariationSoldOut(product, selectedSize) : false;
+            const isOverallSoldOut = product.stock <= 0 || isSelectedSoldOut;
+            const currentVarStock = selectedSize ? getVariationStock(product, selectedSize) : undefined;
 
-            <button
-              disabled={product.stock <= 0}
-              onClick={() => {
-                const hasSizes = product.sizes && product.sizes.length > 0;
-                if (hasSizes && !selectedSize) {
-                  setSizeError(true);
-                  setTimeout(() => setSizeError(false), 3000);
-                  document.getElementById('size-selector')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  return;
-                }
-                onAddToCart(product, quantity, '', selectedSize);
-                setSuccessMessage('Item adicionado ao carrinho!');
-                setTimeout(() => setSuccessMessage(null), 3000);
-              }}
-              className={`flex-1 h-12 rounded-xl font-black text-xs sm:text-sm uppercase tracking-widest transition-all shadow-md flex items-center justify-center gap-2 ${
-                product.stock <= 0 
-                ? 'bg-slate-100 text-slate-450 cursor-not-allowed border border-slate-100 shadow-none' 
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white hover:shadow-emerald-500/10 active:scale-[0.98]'
-              }`}
-            >
-              <ShoppingBag size={14} />
-              {product.stock <= 0 ? 'Produto Esgotado' : 'Adicionar ao Carrinho'}
-            </button>
-          </div>
+            const isSingleUnit = isSingleUnitProduct(product);
+            return (
+              <div className="flex flex-wrap gap-4 pt-3 items-center">
+                <div className={`flex items-center border rounded-xl overflow-hidden bg-white h-12 shadow-sm ${isOverallSoldOut || isSingleUnit ? 'opacity-70 border-slate-100' : 'border-slate-200 focus-within:border-slate-450'}`}>
+                  <button 
+                    disabled={isOverallSoldOut || isSingleUnit}
+                    onClick={() => setQuantity(prev => Math.max(1, prev - 1))} 
+                    className="w-10 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-r border-slate-100 transition-colors disabled:cursor-not-allowed"
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <input
+                    type="number"
+                    min="1"
+                    max={isSingleUnit ? 1 : (currentVarStock !== undefined ? currentVarStock : undefined)}
+                    disabled={isOverallSoldOut || isSingleUnit}
+                    value={isSingleUnit ? 1 : quantity}
+                    onChange={handleQuantityChange}
+                    className="w-12 text-center font-black text-slate-950 outline-none h-full bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:cursor-not-allowed text-base"
+                  />
+                  <button 
+                    disabled={isOverallSoldOut || isSingleUnit || (currentVarStock !== undefined && quantity >= currentVarStock)}
+                    onClick={() => setQuantity(prev => prev + 1)} 
+                    title={isSingleUnit ? 'Limite de 1 unidade por pedido' : undefined}
+                    className="w-10 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-l border-slate-100 transition-colors disabled:cursor-not-allowed"
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
+
+                <button
+                  disabled={isOverallSoldOut}
+                  onClick={() => {
+                    const hasSizes = product.sizes && product.sizes.length > 0;
+                    if (hasSizes && !selectedSize) {
+                      setSizeError(true);
+                      setTimeout(() => setSizeError(false), 3000);
+                      document.getElementById('size-selector')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      return;
+                    }
+                    if (isSelectedSoldOut) return;
+                    onAddToCart(product, quantity, '', selectedSize);
+                    setSuccessMessage('Item adicionado ao carrinho!');
+                    setTimeout(() => setSuccessMessage(null), 3000);
+                  }}
+                  className={`flex-1 h-12 rounded-xl font-black text-xs sm:text-sm uppercase tracking-widest transition-all shadow-md flex items-center justify-center gap-2 ${
+                    isOverallSoldOut 
+                    ? 'bg-slate-100 text-slate-450 cursor-not-allowed border border-slate-100 shadow-none' 
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white hover:shadow-emerald-500/10 active:scale-[0.98]'
+                  }`}
+                >
+                  <ShoppingBag size={14} />
+                  {isOverallSoldOut ? (isSelectedSoldOut ? 'Variação Esgotada' : 'Produto Esgotado') : 'Adicionar ao Carrinho'}
+                </button>
+              </div>
+            );
+          })()}
 
           {/* SEÇÃO DE INFORMAÇÕES DO PRODUTO (ACORDEÕES EM LISTA) */}
           <div className="pt-8 border-t border-slate-100">

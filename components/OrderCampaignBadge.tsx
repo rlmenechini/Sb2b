@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Order, OrderStatus, Product, Campaign } from '../types';
 import { getCampaigns } from '../src/services/analytics';
+import { orderMatchesCampaign } from '../src/utils/campaignMatch';
 import { Megaphone } from 'lucide-react';
 
 interface OrderCampaignBadgeProps {
@@ -18,11 +19,9 @@ export const OrderCampaignBadge: React.FC<OrderCampaignBadgeProps> = ({ order, p
   }, []);
 
   const matchedCampaigns = useMemo(() => {
-    if (!campaigns.length || !order.campaignId) return [];
-
-    const camp = campaigns.find(c => c.id === order.campaignId);
-    return camp ? [camp] : [];
-  }, [campaigns, order.campaignId]);
+    if (!campaigns.length) return [];
+    return campaigns.filter(c => orderMatchesCampaign(order, c, products));
+  }, [campaigns, order, products]);
 
   if (matchedCampaigns.length === 0) return null;
 

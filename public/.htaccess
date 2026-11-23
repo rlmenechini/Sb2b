@@ -7,6 +7,13 @@ CGIPassAuth On
 RewriteCond %{HTTP:Authorization} ^(.*)
 RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
 
+# Redirecionamento 301: força HTTPS e domínio canônico (sem www)
+RewriteCond %{HTTP_HOST} ^www\.onbio\.eco\.br$ [NC]
+RewriteRule ^(.*)$ https://onbio.eco.br/$1 [L,R=301]
+
+RewriteCond %{HTTPS} off
+RewriteRule ^(.*)$ https://onbio.eco.br/$1 [L,R=301]
+
 # ============================================================
 # 1. GZIP COMPRESSION
 # ============================================================

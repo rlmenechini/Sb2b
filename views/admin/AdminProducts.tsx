@@ -14,10 +14,11 @@ interface AdminProductsProps {
   setErrorMessage: (msg: string | null) => void;
   setSuccessMessage: (msg: string | null) => void;
   onLoadUsers?: () => void;
+  onRefreshProducts?: () => void;
 }
 
 const AdminProducts: React.FC<AdminProductsProps> = ({
-  products, categories, onAddProduct, onUpdateProduct, onDeleteProduct, onUpdateCategories, setErrorMessage, setSuccessMessage, onLoadUsers
+  products, categories, onAddProduct, onUpdateProduct, onDeleteProduct, onUpdateCategories, setErrorMessage, setSuccessMessage, onLoadUsers, onRefreshProducts
 }) => {
     const [showAddProduct, setShowAddProduct] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -29,6 +30,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
     variationDimensions: {} as { [key: string]: { weight: number, height: number, width: number, length: number } },
     variationSkus: {} as { [key: string]: string },
     variationImages: {} as { [key: string]: string },
+    variationStock: {} as { [key: string]: string },
     fragranceIcon: '',
     is_enabled: true,
     showFragrance: true, isMarketingKit: false, isOneTimePurchase: false, isAdhesionKit: false
@@ -49,7 +51,8 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
       sizePrices: [...prev.sizePrices, ''],
       variationDimensions: { ...prev.variationDimensions },
       variationSkus: { ...prev.variationSkus },
-      variationImages: { ...prev.variationImages }
+      variationImages: { ...prev.variationImages },
+      variationStock: { ...prev.variationStock }
     }));
   };
   
@@ -62,10 +65,12 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
     const newVariationDimensions = { ...productForm.variationDimensions };
     const newVariationSkus = { ...productForm.variationSkus };
     const newVariationImages = { ...productForm.variationImages };
+    const newVariationStock = { ...productForm.variationStock };
     if (removedSize) {
       delete newVariationDimensions[removedSize];
       delete newVariationSkus[removedSize];
       delete newVariationImages[removedSize];
+      delete newVariationStock[removedSize];
     }
     setProductForm(prev => ({
       ...prev,
@@ -73,8 +78,57 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
       sizePrices: newPrices,
       variationDimensions: newVariationDimensions,
       variationSkus: newVariationSkus,
-      variationImages: newVariationImages
+      variationImages: newVariationImages,
+      variationStock: newVariationStock
     }));
+  };
+
+  const handleRenameVariation = (idx: number, newName: string) => {
+    setProductForm(prev => {
+      const oldName = prev.sizes[idx];
+      const sizes = [...prev.sizes];
+      sizes[idx] = newName;
+      const moveKey = <T,>(map: { [key: string]: T }) => {
+        const next = { ...map };
+        if (oldName && next[oldName] !== undefined) {
+          next[newName] = next[oldName];
+          delete next[oldName];
+        }
+        return next;
+      };
+      return {
+        ...prev,
+        sizes,
+        variationDimensions: moveKey(prev.variationDimensions),
+        variationSkus: moveKey(prev.variationSkus),
+        variationImages: moveKey(prev.variationImages),
+        variationStock: moveKey(prev.variationStock)
+      };
+    });
+  };
+
+  const handleVariationDimension = (size: string, field: 'weight' | 'height' | 'width' | 'length', value: string) => {
+    setProductForm(prev => {
+      const current = prev.variationDimensions[size] || { weight: 0, height: 0, width: 0, length: 0 };
+      return { ...prev, variationDimensions: { ...prev.variationDimensions, [size]: { ...current, [field]: parseFloat(value) || 0 } } };
+    });
+  };
+
+  const handleVariationImageUpload = async (size: string, file?: File) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImage(file, 800, 0.8) as Blob;
+      const ext = file.name.split('.').pop();
+      const path = `products/var_${Date.now()}.${ext}`;
+      const { error } = await supabase.storage
+        .from('onbio-images')
+        .upload(path, compressed, { contentType: file.type, upsert: true });
+      if (error) throw error;
+      const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+      setProductForm(prev => ({ ...prev, variationImages: { ...prev.variationImages, [size]: urlData.publicUrl } }));
+    } catch (err) {
+      alert('Erro ao fazer upload da imagem da variação.');
+    }
   };
   
     const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -150,6 +204,11 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
       variationDimensions: productForm.variationDimensions,
       variationSkus: Object.keys(productForm.variationSkus).length > 0 ? productForm.variationSkus : undefined,
       variationImages: Object.keys(productForm.variationImages).length > 0 ? productForm.variationImages : undefined,
+      variationStock: Object.fromEntries(
+        productForm.sizes
+          .filter(s => s && (productForm.variationStock[s] ?? '').toString().trim() !== '')
+          .map(s => [s, parseInt(productForm.variationStock[s], 10) || 0])
+      ),
       fragranceIcon: productForm.fragranceIcon,
       is_enabled: productForm.is_enabled,
       showFragrance: productForm.showFragrance, isMarketingKit: productForm.isMarketingKit, isOneTimePurchase: productForm.isOneTimePurchase, isAdhesionKit: productForm.isAdhesionKit
@@ -284,8 +343,22 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                   <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão de catálogo, estoque, preços e variações</p>
                 </div>
                 <div className="flex items-center gap-3">
+                  {onRefreshProducts && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRefreshProducts();
+                        setSuccessMessage('Atualizando catálogo e saldos...');
+                        setTimeout(() => setSuccessMessage(null), 3000);
+                      }}
+                      title="Atualizar estoque e dados com o banco"
+                      className="p-2.5 bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-xl transition-all shadow-2xs"
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                  )}
                   <button
-                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, fragranceIcon: '', is_enabled: true, showFragrance: true, isMarketingKit: false, isOneTimePurchase: false, isAdhesionKit: false }); setProductFormTab('info'); setShowAddProduct(true); }}
+                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, variationStock: {}, fragranceIcon: '', is_enabled: true, showFragrance: true, isMarketingKit: false, isOneTimePurchase: false, isAdhesionKit: false }); setProductFormTab('info'); setShowAddProduct(true); }}
                     className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-md active:scale-95"
                   >
                     <PlusCircle size={16} /> Novo Produto
@@ -452,6 +525,18 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                             </div>
                           </div>
 
+                          {(productForm.isMarketingKit || productForm.isAdhesionKit) && (
+                            <div className="w-full bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 flex items-start gap-2.5 mt-2">
+                              <Info size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                              <div className="text-[10px] text-amber-900 leading-snug">
+                                <span className="font-black uppercase tracking-wide">Sem Comissão para Afiliado / Gestor:</span>
+                                <p className="mt-0.5 text-amber-800 font-medium">
+                                  Por regra da plataforma, produtos configurados como <strong>Kit de Adesão</strong> ou <strong>Lançamento / Kit</strong> não geram comissão para nenhum afiliado ou gestor. O valor da venda é destinado 100% à plataforma.
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
                           {productForm.fragranceIcon && (
                             <div className="relative w-28 h-12 rounded-xl overflow-hidden border border-slate-200 bg-white flex items-center justify-center">
                               <img src={productForm.fragranceIcon} alt="Preview fragrância" className="h-full object-contain" />
@@ -499,47 +584,23 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
 
                       </div>}
                       {productFormTab === 'tech' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div></div></div>}
-                      {productFormTab === 'sizes' && <div className="space-y-10 animate-in slide-in-from-bottom-2 duration-300">
-                        <div className="space-y-6">
+                      {productFormTab === 'sizes' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-300">
+                        <div className="space-y-3">
                           {productForm.sizes.map((s, idx) => (
-                            <div key={idx} className="bg-slate-50 p-6 rounded-[2rem] border border-slate-100 space-y-6">
-                              <div className="flex gap-4">
-                                <div className="flex-1 space-y-1">
-                                  <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Descrição do Tamanho / Variação</label>
+                            <div key={idx} className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80 space-y-2.5 hover:border-slate-300 transition-all">
+                              {/* Linha principal: Nome, SKU, Preço, Estoque, Excluir */}
+                              <div className="grid grid-cols-12 gap-2 items-end">
+                                <div className="col-span-12 sm:col-span-4 space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-500 tracking-wider block ml-0.5">Descrição / Nome *</label>
                                   <input
                                     value={s}
                                     placeholder="Ex: P, M, G ou 1 Litro"
-                                    onChange={e => {
-                                      const oldName = productForm.sizes[idx];
-                                      const newName = e.target.value;
-                                      const ns = [...productForm.sizes];
-                                      ns[idx] = newName;
-
-                                      const nvd = { ...productForm.variationDimensions };
-                                      if (oldName && nvd[oldName]) {
-                                        nvd[newName] = nvd[oldName];
-                                        delete nvd[oldName];
-                                      }
-
-                                      const nvs = { ...productForm.variationSkus };
-                                      if (oldName && nvs[oldName] !== undefined) {
-                                        nvs[newName] = nvs[oldName];
-                                        delete nvs[oldName];
-                                      }
-
-                                      const nvi = { ...productForm.variationImages };
-                                      if (oldName && nvi[oldName] !== undefined) {
-                                        nvi[newName] = nvi[oldName];
-                                        delete nvi[oldName];
-                                      }
-
-                                      setProductForm({ ...productForm, sizes: ns, variationDimensions: nvd, variationSkus: nvs, variationImages: nvi });
-                                    }}
-                                    className="w-full bg-white border border-slate-200 px-6 py-3.5 rounded-2xl font-bold"
+                                    onChange={e => handleRenameVariation(idx, e.target.value)}
+                                    className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg font-bold text-xs outline-none focus:border-[#002b5c] transition-all"
                                   />
                                 </div>
-                                <div className="w-40 space-y-1">
-                                  <label className="text-[9px] font-black uppercase text-slate-400 ml-1">SKU da Variação</label>
+                                <div className="col-span-6 sm:col-span-3 space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-500 tracking-wider block ml-0.5">SKU</label>
                                   <input
                                     placeholder="Ex: SKU-P"
                                     value={productForm.variationSkus?.[s] || ''}
@@ -548,137 +609,144 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                                       nvs[s] = e.target.value;
                                       setProductForm({ ...productForm, variationSkus: nvs });
                                     }}
-                                    className="w-full bg-white border border-slate-200 px-6 py-3.5 rounded-2xl font-bold uppercase"
+                                    className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg font-bold text-xs uppercase outline-none focus:border-[#002b5c] transition-all"
                                   />
                                 </div>
-                                <div className="w-40 space-y-1">
-                                  <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Preço (R$)</label>
-                                  <input type="number" step="0.01" value={productForm.sizePrices[idx]} onChange={e => { const np = [...productForm.sizePrices]; np[idx] = e.target.value; setProductForm({ ...productForm, sizePrices: np }); }} className="w-full bg-white border border-slate-200 px-6 py-3.5 rounded-2xl font-bold" />
+                                <div className="col-span-3 sm:col-span-2 space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-500 tracking-wider block ml-0.5">Preço (R$)</label>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={productForm.sizePrices[idx]}
+                                    onChange={e => {
+                                      const np = [...productForm.sizePrices];
+                                      np[idx] = e.target.value;
+                                      setProductForm({ ...productForm, sizePrices: np });
+                                    }}
+                                    className="w-full bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg font-bold text-xs outline-none focus:border-[#002b5c] transition-all"
+                                  />
                                 </div>
-                                <button type="button" onClick={() => handleRemoveSize(idx)} className="mt-7 p-3.5 text-red-400 bg-white border border-red-100 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-sm"><Trash2 size={18} /></button>
+                                <div className="col-span-2 sm:col-span-2 space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-emerald-700 tracking-wider block ml-0.5">Est. Variação</label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="0"
+                                    value={productForm.variationStock?.[s] ?? ''}
+                                    onChange={e => {
+                                      const nst = { ...(productForm.variationStock || {}) };
+                                      nst[s] = e.target.value;
+                                      setProductForm({ ...productForm, variationStock: nst });
+                                    }}
+                                    className="w-full bg-white border border-emerald-300 text-emerald-900 font-black px-2.5 py-1.5 rounded-lg text-xs outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-400 transition-all"
+                                  />
+                                </div>
+                                <div className="col-span-1 sm:col-span-1 flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveSize(idx)}
+                                    title="Remover variação"
+                                    className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 border border-slate-200 hover:border-red-200 bg-white rounded-lg transition-all"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </div>
                               </div>
 
-                              {/* Upload de Imagem da Variação */}
-                              <div className="flex gap-4 items-center bg-white p-4 rounded-2xl border border-slate-200/60">
-                                <div className="w-14 h-14 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-center overflow-hidden shrink-0">
-                                  {productForm.variationImages?.[s] ? (
-                                    <img src={productForm.variationImages[s]} alt={`Preview ${s}`} className="w-full h-full object-contain" />
-                                  ) : (
-                                    <ImageIcon className="text-slate-350" size={24} />
-                                  )}
-                                </div>
-                                <div className="flex-1 space-y-1">
-                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Imagem desta Variação</label>
-                                  <div className="flex gap-2">
-                                    <input
-                                      type="text"
-                                      placeholder="URL da Imagem para esta variação..."
-                                      value={productForm.variationImages?.[s] || ''}
-                                      onChange={e => {
-                                        const nvi = { ...(productForm.variationImages || {}) };
-                                        nvi[s] = e.target.value;
-                                        setProductForm({ ...productForm, variationImages: nvi });
-                                      }}
-                                      className="flex-1 bg-slate-50 border border-slate-200 px-4 py-2 rounded-xl text-xs font-bold"
-                                    />
-                                    <div className="relative">
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        onChange={async (e) => {
-                                          const file = e.target.files?.[0];
-                                          if (!file) return;
-                                          try {
-                                            const compressed = await compressImage(file, 800, 0.8) as Blob;
-                                            const ext = file.name.split('.').pop();
-                                            const path = `products/var_${Date.now()}.${ext}`;
-                                            const { data, error } = await supabase.storage
-                                              .from('onbio-images')
-                                              .upload(path, compressed, { contentType: file.type, upsert: true });
-                                            if (error) throw error;
-                                            const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
-
-                                            const nvi = { ...(productForm.variationImages || {}) };
-                                            nvi[s] = urlData.publicUrl;
-                                            setProductForm({ ...productForm, variationImages: nvi });
-                                          } catch (err) {
-                                            alert('Erro ao fazer upload da imagem da variação.');
-                                          }
-                                        }}
-                                        className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                                      />
-                                      <button type="button" className="px-4 py-2 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap">
-                                        <Upload size={12} /> Upload
-                                      </button>
-                                    </div>
+                              {/* Linha secundária compacta: Imagem e Dimensões de frete */}
+                              <div className="pt-2 border-t border-slate-200/60 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                                {/* Upload de imagem inline */}
+                                <div className="md:col-span-6 flex items-center gap-2">
+                                  <div className="w-8 h-8 bg-white border border-slate-200 rounded-lg flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+                                    {productForm.variationImages?.[s] ? (
+                                      <img src={productForm.variationImages[s]} alt={`Preview ${s}`} className="w-full h-full object-contain" />
+                                    ) : (
+                                      <ImageIcon className="text-slate-350" size={14} />
+                                    )}
                                   </div>
+                                  <input
+                                    type="text"
+                                    placeholder="URL da Imagem..."
+                                    value={productForm.variationImages?.[s] || ''}
+                                    onChange={e => {
+                                      const nvi = { ...(productForm.variationImages || {}) };
+                                      nvi[s] = e.target.value;
+                                      setProductForm({ ...productForm, variationImages: nvi });
+                                    }}
+                                    className="flex-1 bg-white border border-slate-200 px-2.5 py-1 rounded-lg text-[11px] font-bold outline-none focus:border-[#002b5c]"
+                                  />
+                                  <label className="px-2.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0">
+                                    <Upload size={11} /> Upload
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={e => handleVariationImageUpload(s, e.target.files?.[0])}
+                                      className="hidden"
+                                    />
+                                  </label>
                                 </div>
-                              </div>
 
-                              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-200/50">
-                                <div className="space-y-1">
-                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><Scale size={10} /> Peso (kg)</label>
-                                  <input
-                                    type="number" step="0.001"
-                                    value={productForm.variationDimensions?.[s]?.weight || ''}
-                                    onChange={e => {
-                                      const nvd = { ...(productForm.variationDimensions || {}) };
-                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), weight: parseFloat(e.target.value) || 0 };
-                                      setProductForm({ ...productForm, variationDimensions: nvd });
-                                    }}
-                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><Ruler size={10} className="rotate-90" /> Altura (cm)</label>
-                                  <input
-                                    type="number"
-                                    value={productForm.variationDimensions?.[s]?.height || ''}
-                                    onChange={e => {
-                                      const nvd = { ...(productForm.variationDimensions || {}) };
-                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), height: parseFloat(e.target.value) || 0 };
-                                      setProductForm({ ...productForm, variationDimensions: nvd });
-                                    }}
-                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><Ruler size={10} /> Largh (cm)</label>
-                                  <input
-                                    type="number"
-                                    value={productForm.variationDimensions?.[s]?.width || ''}
-                                    onChange={e => {
-                                      const nvd = { ...(productForm.variationDimensions || {}) };
-                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), width: parseFloat(e.target.value) || 0 };
-                                      setProductForm({ ...productForm, variationDimensions: nvd });
-                                    }}
-                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="text-[8px] font-black uppercase text-slate-400 ml-1 flex items-center gap-1"><ArrowRight size={10} /> Comp (cm)</label>
-                                  <input
-                                    type="number"
-                                    value={productForm.variationDimensions?.[s]?.length || ''}
-                                    onChange={e => {
-                                      const nvd = { ...(productForm.variationDimensions || {}) };
-                                      nvd[s] = { ...(nvd[s] || { weight: 0, height: 0, width: 0, length: 0 }), length: parseFloat(e.target.value) || 0 };
-                                      setProductForm({ ...productForm, variationDimensions: nvd });
-                                    }}
-                                    className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold"
-                                  />
+                                {/* Dimensões para frete em linha compacta */}
+                                <div className="md:col-span-6 grid grid-cols-4 gap-1.5">
+                                  <div className="relative">
+                                    <input
+                                      type="number"
+                                      step="0.001"
+                                      placeholder="Peso"
+                                      value={productForm.variationDimensions?.[s]?.weight || ''}
+                                      onChange={e => handleVariationDimension(s, 'weight', e.target.value)}
+                                      className="w-full bg-white border border-slate-200 px-2 py-1 rounded-lg text-[11px] font-bold text-center outline-none focus:border-[#002b5c]"
+                                    />
+                                    <span className="text-[8px] font-bold text-slate-400 block text-center uppercase tracking-tighter mt-0.5">kg</span>
+                                  </div>
+                                  <div className="relative">
+                                    <input
+                                      type="number"
+                                      placeholder="Alt"
+                                      value={productForm.variationDimensions?.[s]?.height || ''}
+                                      onChange={e => handleVariationDimension(s, 'height', e.target.value)}
+                                      className="w-full bg-white border border-slate-200 px-2 py-1 rounded-lg text-[11px] font-bold text-center outline-none focus:border-[#002b5c]"
+                                    />
+                                    <span className="text-[8px] font-bold text-slate-400 block text-center uppercase tracking-tighter mt-0.5">Alt cm</span>
+                                  </div>
+                                  <div className="relative">
+                                    <input
+                                      type="number"
+                                      placeholder="Larg"
+                                      value={productForm.variationDimensions?.[s]?.width || ''}
+                                      onChange={e => handleVariationDimension(s, 'width', e.target.value)}
+                                      className="w-full bg-white border border-slate-200 px-2 py-1 rounded-lg text-[11px] font-bold text-center outline-none focus:border-[#002b5c]"
+                                    />
+                                    <span className="text-[8px] font-bold text-slate-400 block text-center uppercase tracking-tighter mt-0.5">Larg cm</span>
+                                  </div>
+                                  <div className="relative">
+                                    <input
+                                      type="number"
+                                      placeholder="Comp"
+                                      value={productForm.variationDimensions?.[s]?.length || ''}
+                                      onChange={e => handleVariationDimension(s, 'length', e.target.value)}
+                                      className="w-full bg-white border border-slate-200 px-2 py-1 rounded-lg text-[11px] font-bold text-center outline-none focus:border-[#002b5c]"
+                                    />
+                                    <span className="text-[8px] font-bold text-slate-400 block text-center uppercase tracking-tighter mt-0.5">Comp cm</span>
+                                  </div>
                                 </div>
                               </div>
                             </div>
                           ))}
-                          <button type="button" onClick={handleAddSize} className="w-full py-5 border-2 border-dashed border-slate-200 rounded-[2rem] text-[10px] font-black uppercase text-slate-400 hover:text-[#002b5c] hover:border-[#002b5c] hover:bg-white transition-all flex items-center justify-center gap-2 shadow-sm">
-                            <PlusCircle size={20} /> Adicionar Variação / Tamanho
+
+                          <button
+                            type="button"
+                            onClick={handleAddSize}
+                            className="w-full py-2.5 border-2 border-dashed border-slate-200 hover:border-[#002b5c] rounded-xl text-[10px] font-black uppercase text-slate-500 hover:text-[#002b5c] hover:bg-white transition-all flex items-center justify-center gap-2 shadow-2xs"
+                          >
+                            <PlusCircle size={15} /> Adicionar Variação / Tamanho
                           </button>
                         </div>
-                        <div className="bg-amber-50 p-6 rounded-[2rem] border border-amber-100 flex gap-4">
-                          <Info className="text-amber-600 shrink-0" size={24} />
-                          <p className="text-[10px] font-bold text-amber-800 leading-relaxed uppercase">
-                            <span className="font-black">Dica:</span> As dimensões acima serão usadas para o cálculo do frete. Se deixadas em zero, o sistema usará as dimensões globais do produto informadas na aba "Dados Técnicos".
+
+                        <div className="bg-amber-50/70 p-3 rounded-xl border border-amber-200/60 flex items-start gap-2.5">
+                          <Info className="text-amber-600 shrink-0 mt-0.5" size={16} />
+                          <p className="text-[10px] font-semibold text-amber-900 leading-snug">
+                            <span className="font-black uppercase">Estoque por Variação:</span> O campo <span className="font-bold">Est. Variação</span> é debitado automaticamente em pedidos aprovados e devolvido em cancelamentos. Se deixado vazio, a variação não terá controle de saldo individual.
                           </p>
                         </div>
                       </div>}
@@ -715,7 +783,20 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                                   </div>
                                   <div className="max-w-md">
                                     <p className="font-black text-slate-900 italic">{p.name}</p>
-                                    <p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p>
+                                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                      <p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p>
+                                      {p.isAdhesionKit && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-emerald-100 text-emerald-800 border border-emerald-200">Kit Adesão</span>
+                                      )}
+                                      {p.isMarketingKit && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-blue-100 text-[#002b5c] border border-blue-200">Lançamento / Kit</span>
+                                      )}
+                                      {(p.isAdhesionKit || p.isMarketingKit) && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-bold uppercase rounded bg-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1">
+                                          <span>🚫</span> 100% Plataforma (Sem Comissão)
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
                                 </div>
                               </td>
@@ -738,7 +819,13 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                               </td>
                               <td className="px-4 py-2.5 text-right">
                                 <div className="flex justify-end gap-1.5">
-                                  <button onClick={() => { setEditingProduct(p); setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false, showFragrance: p.showFragrance !== false, isMarketingKit: p.isMarketingKit || false, isOneTimePurchase: p.isOneTimePurchase || false, isAdhesionKit: p.isAdhesionKit || false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                                  <button onClick={() => {
+                                    const stockMap: { [key: string]: string } = {};
+                                    if (p.variationStock) {
+                                      Object.entries(p.variationStock).forEach(([k, v]) => { stockMap[k] = v !== undefined && v !== null ? v.toString() : ''; });
+                                    }
+                                    setEditingProduct(p);
+                                    setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, variationStock: stockMap, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false, showFragrance: p.showFragrance !== false, isMarketingKit: p.isMarketingKit || false, isOneTimePurchase: p.isOneTimePurchase || false, isAdhesionKit: p.isAdhesionKit || false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
                                   <button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-lg"><Trash2 size={16} /></button>
                                 </div>
                               </td>

@@ -4,51 +4,169 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Onbio.eco.br</title>
-  <script src="https://www.mercadopago.com/v2/security.js" view="checkout" output="deviceId"></script>
-  <script src="https://sdk.mercadopago.com/js/v2"></script>
+
+  <!-- SEO Primário -->
+  <title>Onbio | Limpeza Ecológica Concentrada e Refis do Chão ao Teto</title>
+  <meta name="title" content="Onbio | Limpeza Ecológica Concentrada e Refis do Chão ao Teto">
+  <meta name="description"
+    content="Limpeza ecológica do chão ao teto. Linha concentrada onde 1 frasco rende até 20L. Menos plástico, máxima economia e sustentabilidade. Conheça a Onbio.">
+  <meta name="keywords"
+    content="onbio, limpeza ecologica, produtos de limpeza concentrados, refis biodegradaveis, sustentabilidade, difusor de ambiente, odorizante de tecidos, casa sustentavel">
+  <meta name="author" content="Onbio">
+  <meta name="robots" content="index, follow">
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var canonicalParams = new URLSearchParams();
+      if (params.get('view')) canonicalParams.set('view', params.get('view'));
+      if (params.get('p')) canonicalParams.set('p', params.get('p'));
+      var qs = canonicalParams.toString();
+      var canonicalUrl = 'https://onbio.eco.br/' + (qs ? '?' + qs : '');
+      var link = document.createElement('link');
+      link.rel = 'canonical';
+      link.href = canonicalUrl;
+      document.head.appendChild(link);
+    })();
+  </script>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon-192.png">
+
+  <!-- Open Graph / Facebook / WhatsApp -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://onbio.eco.br/">
+  <meta property="og:title" content="Onbio | Limpeza Ecológica Concentrada e Refis do Chão ao Teto">
+  <meta property="og:description"
+    content="Limpeza ecológica do chão ao teto. Linha concentrada onde 1 frasco rende até 20L. Menos plástico, máxima economia e sustentabilidade. Conheça a Onbio.">
+  <meta property="og:image" content="https://onbio.eco.br/banner-og-onbio.jpg">
+  <meta property="og:image:secure_url" content="https://onbio.eco.br/banner-og-onbio.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt"
+    content="Onbio - Do chão ao teto, produtos de limpeza ecológica concentrada que rendem até 20L">
+  <meta property="og:site_name" content="Onbio">
+  <meta property="og:locale" content="pt_BR">
+
+  <!-- Twitter / X -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://onbio.eco.br/">
+  <meta name="twitter:title" content="Onbio | Limpeza Ecológica Concentrada e Refis do Chão ao Teto">
+  <meta name="twitter:description"
+    content="Limpeza ecológica do chão ao teto. Linha concentrada onde 1 frasco rende até 20L. Menos plástico, máxima economia e sustentabilidade. Conheça a Onbio.">
+  <meta name="twitter:image" content="https://onbio.eco.br/banner-og-onbio.jpg">
+
+  <!-- Schema.org JSON-LD para o Google Rich Snippets -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://onbio.eco.br/#organization",
+        "name": "Onbio",
+        "legalName": "Onbio Dimpack Industria e Comercio de Produtos Ecoeficientes LTDA",
+        "taxID": "10.747.518/0001-47",
+        "url": "https://onbio.eco.br/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://onbio.eco.br/favicon-192.png"
+        },
+        "description": "Limpeza ecológica do chão ao teto. Produtos concentrados de alta eficiência onde 1 frasco rende até 20 litros.",
+        "slogan": "Do chão ao teto, limpeza eficiente para todos os ambientes da casa",
+        "telephone": "+55-11-95680-4080",
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Guarulhos",
+          "addressRegion": "SP",
+          "addressCountry": "BR"
+        },
+        "sameAs": [
+          "https://www.instagram.com/onbio.eco"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://onbio.eco.br/#website",
+        "url": "https://onbio.eco.br/",
+        "name": "Onbio",
+        "description": "Loja oficial Onbio - Produtos de limpeza ecológica concentrada, refis sustentáveis e alto rendimento.",
+        "publisher": {
+          "@id": "https://onbio.eco.br/#organization"
+        },
+        "inLanguage": "pt-BR"
+      }
+    ]
+  }
+  </script>
+
+  <!-- Scripts externos com defer para não travar o carregamento inicial da página -->
+  <script defer src="https://www.mercadopago.com/v2/security.js" view="checkout" output="deviceId"></script>
+  <script defer src="https://sdk.mercadopago.com/js/v2"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     body {
       font-family: 'Inter', sans-serif;
     }
+
     @keyframes shake {
-      0%, 100% { transform: translateX(0); }
-      20% { transform: translateX(-8px); }
-      40% { transform: translateX(8px); }
-      60% { transform: translateX(-5px); }
-      80% { transform: translateX(5px); }
+
+      0%,
+      100% {
+        transform: translateX(0);
+      }
+
+      20% {
+        transform: translateX(-8px);
+      }
+
+      40% {
+        transform: translateX(8px);
+      }
+
+      60% {
+        transform: translateX(-5px);
+      }
+
+      80% {
+        transform: translateX(5px);
+      }
     }
+
     .animate-shake {
       animation: shake 0.4s ease;
     }
+
     @keyframes slideInRightCustom {
-      from { transform: translateX(100%); }
-      to { transform: translateX(0); }
+      from {
+        transform: translateX(100%);
+      }
+
+      to {
+        transform: translateX(0);
+      }
     }
+
     @keyframes fadeInBackdropCustom {
-      from { opacity: 0; }
-      to { opacity: 1; }
+      from {
+        opacity: 0;
+      }
+
+      to {
+        opacity: 1;
+      }
     }
+
     .custom-cart-backdrop {
       animation: fadeInBackdropCustom 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
+
     .custom-cart-panel {
       animation: slideInRightCustom 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
   </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react/": "https://esm.sh/react@^19.2.4/",
-    "react": "https://esm.sh/react@^19.2.4",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
-    "recharts": "https://esm.sh/recharts@^3.7.0",
-    "lucide-react": "https://esm.sh/lucide-react@^0.563.0"
-  }
-}
-</script>
 </head>
 
 <body class="bg-slate-50 text-slate-900">

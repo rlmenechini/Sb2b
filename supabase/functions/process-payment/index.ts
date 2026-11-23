@@ -100,23 +100,25 @@ serve(async (req) => {
         // ── ANTI-DUPLICATION LOCK ────────────────────────────────────────────
         // Check if this order already has an active in-process payment to prevent
         // race conditions when users click the button multiple times or reload the page.
+        const supabaseService = createClient(
+            Deno.env.get('SUPABASE_URL') ?? '',
+            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+        );
+        let lockAcquired = false;
+
         if (orderId) {
-            const supabaseService = createClient(
-                Deno.env.get('SUPABASE_URL') ?? '',
-                Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-            );
             const { data: existingOrder } = await supabaseService
                 .from('orders')
-                .select('payment_status, updated_at')
+                .select('status, payment_status, updated_at')
                 .eq('id', orderId)
-                .single();
+                .maybeSingle();
 
             if (existingOrder) {
                 const isInProcess = existingOrder.payment_status === 'in_process';
                 const updatedAt = existingOrder.updated_at ? new Date(existingOrder.updated_at).getTime() : 0;
-                const fiveMinutesAgo = Date.now() - 5 * 60 * 1000;
+                const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
 
-                if (isInProcess && updatedAt > fiveMinutesAgo) {
+                if (isInProcess && updatedAt > twoMinutesAgo) {
                     console.warn(`[MP] Blocked duplicate request for order ${orderId} — already in_process`);
                     return new Response(JSON.stringify({
                         error: 'Seu pagamento já está sendo processado. Aguarde a confirmação antes de tentar novamente.'
@@ -126,80 +128,345 @@ serve(async (req) => {
                     });
                 }
 
-                // Mark order as in_process BEFORE calling MP to prevent race conditions
+                // Mark order as in_process BEFORE calling MP to prevent race conditions.
+                // Also if the order was previously CANCELLED (e.g. expired PIX in Pre-Cadastro),
+                // reopen it as PENDING and sync the chosen payment method & total so webhook/triggers work cleanly.
+                const preUpdate: Record<string, any> = {
+                    payment_status: 'in_process',
+                    updated_at: new Date().toISOString()
+                };
+                if (existingOrder.status === 'CANCELLED') {
+                    preUpdate.status = 'PENDING';
+                }
+                if (paymentMethodId) {
+                    preUpdate.payment_method = paymentMethodId === 'pix' ? 'PIX' : (String(orderId).startsWith('ord_kit_') ? 'CARD' : undefined);
+                    if (!preUpdate.payment_method) delete preUpdate.payment_method;
+                }
+                if (amount > 0 && String(orderId).startsWith('ord_kit_')) {
+                    preUpdate.total = Number(amount.toFixed(2));
+                }
+
                 await supabaseService
                     .from('orders')
-                    .update({ payment_status: 'in_process', updated_at: new Date().toISOString() })
+                    .update(preUpdate)
                     .eq('id', orderId);
+                lockAcquired = true;
             }
         }
         // ── END ANTI-DUPLICATION LOCK ────────────────────────────────────────
 
-        const paymentBody: any = {
-            body: {
-                transaction_amount: Number(amount.toFixed(2)),
-                token: token || undefined,
-                description: description,
-                installments: installments,
-                payment_method_id: paymentMethodId,
-                payer: {
-                    email: (payer?.email || body.payerEmail || '').trim().toLowerCase(),
-                    first_name: (payer?.first_name || 'Comprador').trim().substring(0, 30),
-                    last_name: (payer?.last_name || 'Onbio').trim().substring(0, 30),
-                    identification: {
-                        type: body.identificationType || payer?.identification?.type || 'CPF',
-                        number: (body.identificationNumber || payer?.identification?.number || '').replace(/\D/g, '')
+        const resolveCardBrandIfDefault = async (cardToken: string | undefined, pmId: string) => {
+            let resolved = pmId;
+            if (cardToken && resolved === 'visa') {
+                try {
+                    const tokenRes = await fetch(`https://api.mercadopago.com/v1/card_tokens/${encodeURIComponent(String(cardToken))}`, {
+                        headers: { 'Authorization': `Bearer ${config.mercadopago_access_token}` }
+                    });
+                    if (tokenRes.ok) {
+                        const tokenData = await tokenRes.json();
+                        const bin = String(tokenData?.first_six_digits || '');
+                        if (bin.length >= 6 && !bin.startsWith('4')) {
+                            let detected = '';
+                            try {
+                                const pmRes = await fetch(`https://api.mercadopago.com/v1/payment_methods/search?bins=${bin}`, {
+                                    headers: { 'Authorization': `Bearer ${config.mercadopago_access_token}` }
+                                });
+                                if (pmRes.ok) {
+                                    const pmData = await pmRes.json();
+                                    detected = pmData?.results?.[0]?.id || '';
+                                }
+                            } catch (_e) { }
+                            if (!detected) {
+                                if (bin.startsWith('5') || bin.startsWith('2')) detected = 'master';
+                                else if (bin.startsWith('37') || bin.startsWith('34')) detected = 'amex';
+                                else if (bin.startsWith('606282') || bin.startsWith('3841')) detected = 'hipercard';
+                                else if (bin.startsWith('6') || bin.startsWith('50')) detected = 'elo';
+                                else if (bin.startsWith('38') || bin.startsWith('36')) detected = 'diners';
+                            }
+                            if (detected) {
+                                console.log(`[MP] Auto-corrected payment_method_id from 'visa' to '${detected}' for BIN ${bin}`);
+                                resolved = detected;
+                            }
+                        }
                     }
-                },
-                external_reference: String(orderId),
-                notification_url: `${supabaseUrl}/functions/v1/mercadopago-webhook`,
-                metadata: {
-                    order_id: orderId,
-                    device_id: deviceId
+                } catch (binErr) {
+                    console.warn('[MP] Optional BIN check skipped:', binErr);
                 }
             }
+            return resolved;
         };
 
-        // Idempotency key: orderId + card token ensures exact retries are deduplicated by MP
-        const idempotencyBase = token ? `${orderId}_${token.substring(0, 12)}` : `${orderId}_pix`;
-        paymentBody.requestOptions = {
-            idempotencyKey: `idemp_${idempotencyBase}`,
-            ...(deviceId ? { extraHeaders: { 'X-Meli-Session-Id': deviceId } } : {})
-        };
-
-        // Additional Info for Items
-        if (items && items.length > 0) {
-            paymentBody.body.additional_info = {
-                items: items.map((item: any) => ({
-                    id: String(item.id || item.productId),
-                    title: String(item.title || item.name || 'Produto Onbio').substring(0, 256),
-                    quantity: Number(item.quantity),
-                    unit_price: Number(Number(item.price || item.unit_price).toFixed(2)),
-                    category_id: 'others'
-                })),
-                payer: {
-                    first_name: paymentBody.body.payer.first_name,
-                    last_name: paymentBody.body.payer.last_name,
-                    registration_date: new Date().toISOString(),
-                    phone: payer?.phone ? {
-                        area_code: payer.phone.area_code || '',
-                        number: payer.phone.number || ''
-                    } : undefined,
-                    address: payer?.address ? {
-                        zip_code: payer.address.zip_code || '',
-                        street_name: payer.address.street_name || '',
-                        street_number: payer.address.street_number || ''
-                    } : undefined
+        const buildPaymentPayload = (opts: {
+            txAmount: number;
+            cardToken?: string;
+            pmId: string;
+            inst: number;
+            desc: string;
+            splitIndex?: number;
+            splitMode?: string;
+            attemptSuffix?: string;
+        }) => {
+            const pBody: any = {
+                body: {
+                    transaction_amount: Number(opts.txAmount.toFixed(2)),
+                    token: opts.cardToken || undefined,
+                    description: opts.desc,
+                    installments: opts.pmId === 'pix' ? 1 : (opts.inst || 1),
+                    payment_method_id: opts.pmId,
+                    payer: {
+                        email: (payer?.email || body.payerEmail || '').trim().toLowerCase(),
+                        first_name: (payer?.first_name || 'Comprador').trim().substring(0, 30),
+                        last_name: (payer?.last_name || 'Onbio').trim().substring(0, 30),
+                        identification: {
+                            type: body.identificationType || payer?.identification?.type || 'CPF',
+                            number: (body.identificationNumber || payer?.identification?.number || '').replace(/\D/g, '')
+                        }
+                    },
+                    external_reference: String(orderId),
+                    notification_url: `${supabaseUrl}/functions/v1/mercadopago-webhook`,
+                    metadata: {
+                        order_id: orderId,
+                        device_id: deviceId,
+                        ...(opts.splitIndex ? { split_index: opts.splitIndex, split_mode: opts.splitMode } : {})
+                    }
                 }
             };
+
+            const suffix = opts.attemptSuffix ? `_${String(opts.attemptSuffix).slice(-16)}` : '';
+            const splitPart = opts.splitIndex ? `_sp${opts.splitIndex}` : '';
+            const idempBase = opts.cardToken
+                ? `${orderId}${splitPart}_${opts.cardToken.substring(0, 12)}`
+                : `${orderId}${splitPart}_pix${suffix}`;
+            pBody.requestOptions = {
+                idempotencyKey: `idemp_${idempBase}`,
+                ...(deviceId ? { extraHeaders: { 'X-Meli-Session-Id': deviceId } } : {})
+            };
+
+            if (items && items.length > 0) {
+                pBody.body.additional_info = {
+                    items: items.map((item: any) => ({
+                        id: String(item.id || item.productId),
+                        title: String(item.title || item.name || 'Produto Onbio').substring(0, 256),
+                        quantity: Number(item.quantity),
+                        unit_price: Number(Number(item.price || item.unit_price).toFixed(2)),
+                        category_id: 'others'
+                    })),
+                    payer: {
+                        first_name: pBody.body.payer.first_name,
+                        last_name: pBody.body.payer.last_name,
+                        registration_date: new Date().toISOString(),
+                        phone: payer?.phone ? {
+                            area_code: payer.phone.area_code || '',
+                            number: payer.phone.number || ''
+                        } : undefined,
+                        address: payer?.address ? {
+                            zip_code: payer.address.zip_code || '',
+                            street_name: payer.address.street_name || '',
+                            street_number: payer.address.street_number || ''
+                        } : undefined
+                    }
+                };
+            }
+
+            if (opts.pmId === 'pix') {
+                const expirationDate = new Date();
+                expirationDate.setMinutes(expirationDate.getMinutes() + 60);
+                pBody.body.date_of_expiration = expirationDate.toISOString();
+            }
+
+            return pBody;
+        };
+
+        if (action === 'process-split-payment') {
+            const splitMode = body.splitMode; // 'CARD_PIX' | 'CARD_CARD'
+            const p1 = body.payment1;
+            const p2 = body.payment2;
+
+            if (!p1 || !p2 || (splitMode !== 'CARD_PIX' && splitMode !== 'CARD_CARD')) {
+                throw new Error('Dados do pagamento dividido inválidos.');
+            }
+
+            const amt1 = Number(p1.amount);
+            const amt2 = Number(p2.amount);
+            if (isNaN(amt1) || isNaN(amt2) || amt1 <= 0 || amt2 <= 0) {
+                throw new Error('Os dois valores do pagamento dividido devem ser maiores que zero.');
+            }
+
+            const { data: orderRow } = await supabaseService
+                .from('orders')
+                .select('payment_data')
+                .eq('id', orderId)
+                .maybeSingle();
+
+            const existingPaymentData = orderRow?.payment_data || {};
+
+            // 1. Process Payment 1 (Card 1)
+            const pm1 = await resolveCardBrandIfDefault(p1.token, p1.payment_method_id);
+            const body1 = buildPaymentPayload({
+                txAmount: amt1,
+                cardToken: p1.token,
+                pmId: pm1,
+                inst: Number(p1.installments) || 1,
+                desc: `${description} (Parte 1/2)`,
+                splitIndex: 1,
+                splitMode,
+                attemptSuffix: body.attemptId
+            });
+            const res1 = await payment.create(body1);
+            console.log(`[MP SPLIT] Payment 1 (${orderId}): ${res1.status} (${res1.status_detail})`);
+
+            if (res1.status === 'rejected' || res1.status === 'cancelled') {
+                await supabaseService
+                    .from('orders')
+                    .update({
+                        payment_status: 'rejected',
+                        payment_status_detail: res1.status_detail || null,
+                        updated_at: new Date().toISOString()
+                    })
+                    .eq('id', orderId);
+
+                return new Response(JSON.stringify({
+                    splitMode,
+                    payment1: res1,
+                    payment2: null,
+                    error: `Pagamento 1 recusado (${res1.status_detail || res1.status}).`
+                }), {
+                    status: 400,
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                });
+            }
+
+            // 2. Process Payment 2 (PIX or Card 2)
+            let res2: any = null;
+            try {
+                const pm2 = p2.type === 'PIX' ? 'pix' : await resolveCardBrandIfDefault(p2.token, p2.payment_method_id);
+                const body2 = buildPaymentPayload({
+                    txAmount: amt2,
+                    cardToken: p2.type === 'PIX' ? undefined : p2.token,
+                    pmId: pm2,
+                    inst: p2.type === 'PIX' ? 1 : (Number(p2.installments) || 1),
+                    desc: `${description} (Parte 2/2)`,
+                    splitIndex: 2,
+                    splitMode,
+                    attemptSuffix: body.attemptId
+                });
+                res2 = await payment.create(body2);
+                console.log(`[MP SPLIT] Payment 2 (${orderId}): ${res2.status} (${res2.status_detail})`);
+            } catch (p2Err: any) {
+                console.error(`[MP SPLIT] Error on Payment 2 (${orderId}):`, p2Err);
+                if (res1.id && res1.status === 'approved') {
+                    try {
+                        await fetch(`https://api.mercadopago.com/v1/payments/${res1.id}/refunds`, {
+                            method: 'POST',
+                            headers: {
+                                'Authorization': `Bearer ${config.mercadopago_access_token}`,
+                                'Content-Type': 'application/json'
+                            }
+                        });
+                        console.log(`[MP SPLIT] Auto-refunded Payment 1 (${res1.id}) after Payment 2 error`);
+                    } catch (refErr) {
+                        console.error(`[MP SPLIT] Failed auto-refund for ${res1.id}:`, refErr);
+                    }
+                }
+                throw new Error(`Falha no segundo pagamento: ${p2Err?.message || 'Erro desconhecido'}. O primeiro pagamento foi estornado.`);
+            }
+
+            // If Card 2 was rejected in CARD_CARD, auto-refund Card 1
+            if (splitMode === 'CARD_CARD' && (res2.status === 'rejected' || res2.status === 'cancelled')) {
+                if (res1.id && res1.status === 'approved') {
+                    try {
+                        await fetch(`https://api.mercadopago.com/v1/payments/${res1.id}/refunds`, {
+                            method: 'POST',
+                            headers: {
+                                'Authorization': `Bearer ${config.mercadopago_access_token}`,
+                                'Content-Type': 'application/json'
+                            }
+                        });
+                        console.log(`[MP SPLIT] Auto-refunded Payment 1 (${res1.id}) because Card 2 was rejected (${res2.status_detail})`);
+                    } catch (refErr) {
+                        console.error(`[MP SPLIT] Failed auto-refund for ${res1.id}:`, refErr);
+                    }
+                }
+                await supabaseService
+                    .from('orders')
+                    .update({
+                        payment_status: 'rejected',
+                        payment_status_detail: res2.status_detail || null,
+                        updated_at: new Date().toISOString()
+                    })
+                    .eq('id', orderId);
+
+                return new Response(JSON.stringify({
+                    splitMode,
+                    payment1: res1,
+                    payment2: res2,
+                    error: `Cartão 2 recusado (${res2.status_detail || res2.status}). O valor do Cartão 1 foi estornado automaticamente.`
+                }), {
+                    status: 400,
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                });
+            }
+
+            const splitPayments = [
+                {
+                    index: 1,
+                    method: 'CARD',
+                    amount: Number(amt1.toFixed(2)),
+                    installments: Number(p1.installments) || 1,
+                    payment_id: String(res1.id || ''),
+                    status: res1.status || 'pending',
+                    status_detail: res1.status_detail || null
+                },
+                {
+                    index: 2,
+                    method: splitMode === 'CARD_PIX' ? 'PIX' : 'CARD',
+                    amount: Number(amt2.toFixed(2)),
+                    installments: splitMode === 'CARD_PIX' ? 1 : (Number(p2.installments) || 1),
+                    payment_id: String(res2.id || ''),
+                    status: res2.status || 'pending',
+                    status_detail: res2.status_detail || null
+                }
+            ];
+
+            const bothApproved = res1.status === 'approved' && res2.status === 'approved';
+            await supabaseService
+                .from('orders')
+                .update({
+                    payment_method: splitMode,
+                    payment_id: String((splitMode === 'CARD_PIX' ? res2.id : res1.id) || ''),
+                    payment_status: bothApproved ? 'approved' : 'pending',
+                    payment_status_detail: bothApproved ? res2.status_detail : (res2.status_detail || res1.status_detail || null),
+                    status: bothApproved ? 'APPROVED' : 'PENDING',
+                    payment_data: {
+                        ...existingPaymentData,
+                        splitMode,
+                        splitPayments
+                    },
+                    updated_at: new Date().toISOString()
+                })
+                .eq('id', orderId);
+
+            return new Response(JSON.stringify({
+                splitMode,
+                payment1: res1,
+                payment2: res2,
+                bothApproved
+            }), {
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                status: 200,
+            });
         }
 
-        // PIX specific
-        if (paymentMethodId === 'pix') {
-            const expirationDate = new Date();
-            expirationDate.setMinutes(expirationDate.getMinutes() + 60);
-            paymentBody.body.date_of_expiration = expirationDate.toISOString();
-        }
+        // Auto-resolve card brand from token if frontend sent default 'visa' for a non-Visa card (e.g. Pre-Cadastro)
+        const resolvedPaymentMethodId = await resolveCardBrandIfDefault(token, paymentMethodId);
+        const paymentBody = buildPaymentPayload({
+            txAmount: amount,
+            cardToken: token,
+            pmId: resolvedPaymentMethodId,
+            inst: installments,
+            desc: description,
+            attemptSuffix: body.attemptId
+        });
 
         // V6 Diagnostics: Full payload logging
         const maskedBody = { ...paymentBody.body, token: paymentBody.body.token ? `TOKEN_MASKED_${paymentBody.body.token.substring(0, 5)}...` : undefined };
@@ -208,6 +475,28 @@ serve(async (req) => {
         const result = await payment.create(paymentBody);
         console.log(`[MP] Result for ${orderId}: ${result.status} (${result.status_detail})`);
 
+        // Update order payment status immediately so it never stays stuck in 'in_process'
+        if (orderId) {
+            try {
+                const postUpdate: Record<string, any> = {
+                    payment_id: result.id ? String(result.id) : undefined,
+                    payment_status: result.status || 'pending',
+                    payment_status_detail: result.status_detail || null,
+                    updated_at: new Date().toISOString()
+                };
+                if (!postUpdate.payment_id) delete postUpdate.payment_id;
+                if (result.status === 'approved') {
+                    postUpdate.status = 'APPROVED';
+                }
+                await supabaseService
+                    .from('orders')
+                    .update(postUpdate)
+                    .eq('id', orderId);
+            } catch (updErr) {
+                console.warn(`[MP] Post-payment order update warning for ${orderId}:`, updErr);
+            }
+        }
+
         return new Response(JSON.stringify(result), {
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             status: 200,
@@ -215,6 +504,22 @@ serve(async (req) => {
 
     } catch (error: any) {
         console.error('[MP] Error:', error.message);
+
+        // Release anti-duplication lock if payment.create failed so the user can retry immediately
+        try {
+            const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+            const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+            if (supabaseUrl && supabaseServiceKey) {
+                const supabaseService = createClient(supabaseUrl, supabaseServiceKey);
+                // Reset any order stuck in in_process from this failed call back to pending
+                await supabaseService
+                    .from('orders')
+                    .update({ payment_status: 'pending', updated_at: new Date().toISOString() })
+                    .eq('payment_status', 'in_process')
+                    .is('payment_id', null);
+            }
+        } catch (_unlockErr) { }
+
         const status = error.api_response?.status || 400;
         const errorResponse = error.api_response?.body || { error: error.message };
 

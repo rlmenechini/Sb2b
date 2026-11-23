@@ -1,29 +1,37 @@
 import React, { useState, useMemo } from 'react';
 import { supabase } from '../../src/lib/supabase';
-import { User, UserRole, Order, Commission, getRoleDisplayName } from '../../types';
-import { Search, Edit2, Trash2, ArrowLeft, ArrowRight, UserPlus, Filter, X, Save, ShieldCheck, Mail, Phone, MapPin, Building2, User as UserIcon, Link2, PlusCircle, CheckCircle, Clock, ChevronDown, Check, Users, Star, Crown, Award, AlertCircle, Landmark, EyeOff, Eye, Layers, Edit } from 'lucide-react';
+import { formatPersonName } from '../../src/utils/formatName';
+import { User, UserRole, Order, Commission, WithdrawalRequest, getRoleDisplayName } from '../../types';
+import { Search, Edit2, Trash2, ArrowLeft, ArrowRight, UserPlus, Filter, X, Save, ShieldCheck, Mail, Phone, MapPin, Building2, User as UserIcon, Link2, PlusCircle, CheckCircle, Clock, ChevronDown, Check, Users, Star, Crown, Award, AlertCircle, Landmark, EyeOff, Eye, Layers, Edit, Package, AlertTriangle, Wallet, Banknote } from 'lucide-react';
 import { formatCurrency, formatCPF, formatPhone, formatZipCode, maskCPF, maskCEP, maskPhone } from '../../src/utils/formatters';
 
 interface AdminUsersProps {
   users: User[];
   orders: Order[];
   commissions: Commission[];
+  withdrawalRequests?: WithdrawalRequest[];
   onAddUser: (user: Partial<User>) => void;
   onUpdateUser: (id: string, updates: Partial<User>) => void;
-  onDeleteUser: (id: string) => void;
+  onDeleteUser: (id: string, skipConfirm?: boolean) => void | Promise<void>;
   onLoadUsers?: () => void;
   setErrorMessage: (msg: string | null) => void;
   setSuccessMessage: (msg: string | null) => void;
 }
 
 const AdminUsers: React.FC<AdminUsersProps> = ({
-  users, orders, commissions, onAddUser, onUpdateUser, onDeleteUser, onLoadUsers, setErrorMessage, setSuccessMessage
+  users = [], orders = [], commissions = [], withdrawalRequests = [], onAddUser, onUpdateUser, onDeleteUser, onLoadUsers, setErrorMessage, setSuccessMessage
 }) => {
     const [editingUser, setEditingUser] = useState<User | null>(null);
 
+  React.useEffect(() => {
+    if (onLoadUsers && (!users || users.length <= 1)) {
+      onLoadUsers();
+    }
+  }, [onLoadUsers]);
+
   const editUserTeam = useMemo(() => {
     if (!editingUser) return [];
-    return users.filter(u => u.managerId === editingUser.id && !u.deletedAt);
+    return (users || []).filter(u => u && u.managerId === editingUser.id && !u.deletedAt);
   }, [editingUser, users]);
   const [transferTeamModal, setTransferTeamModal] = useState<{managerId: string, managerName: string} | null>(null);
   const [transferTeamNewManager, setTransferTeamNewManager] = useState<string>('');
@@ -51,15 +59,36 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
   const [deletingUserTeamTransferManagerId, setDeletingUserTeamTransferManagerId] = useState('');
     const deletingUserTeam = useMemo(() => {
     if (!deletingUser) return [];
-    return users.filter(u => u.managerId === deletingUser.id && !u.deletedAt);
+    return (users || []).filter(u => u && u.managerId === deletingUser.id && !u.deletedAt);
   }, [deletingUser, users]);
+
+  const [isDeactivating, setIsDeactivating] = useState(false);
+
+  const deletingUserBalance = useMemo(() => {
+    if (!deletingUser) return { available: 0, pending: 0, rawAvailable: 0 };
+    const today = new Date();
+    const userComms = (commissions || []).filter(c => c.userId === deletingUser.id);
+    const pendingComms = userComms.filter(c => c.status === 'PENDING');
+    const availableComms = pendingComms.filter(c => new Date(c.releaseDate) <= today);
+    const rawAvailable = availableComms.reduce((acc, c) => acc + c.amount, 0);
+
+    const userWithdrawals = (withdrawalRequests || []).filter(w => w.userId === deletingUser.id);
+    const totalPendingWithdrawals = userWithdrawals.filter(w => w.status === 'PENDING').reduce((acc, w) => acc + w.amount, 0);
+    const totalDebited = userWithdrawals
+      .filter(w => w.status === 'APPROVED' && w.bankName?.includes('Débito Interno'))
+      .reduce((acc, w) => acc + w.amount, 0);
+
+    const available = Math.max(0, rawAvailable - totalPendingWithdrawals - totalDebited);
+    const pending = pendingComms.filter(c => new Date(c.releaseDate) > today).reduce((acc, c) => acc + c.amount, 0);
+
+    return { available, pending, rawAvailable };
+  }, [deletingUser, commissions, withdrawalRequests]);
 
   const ITEMS_PER_PAGE = 20;
   const ROLES_HIERARCHY: Record<string, number> = {
-    [UserRole.ADMIN]: 5,
-    [UserRole.MANAGER]: 4,
-    [UserRole.FRANCHISEE]: 3,
-    [UserRole.CONSULTANT]: 2,
+    [UserRole.ADMIN]: 4,
+    [UserRole.MANAGER]: 3,
+    [UserRole.AFFILIATE]: 2,
     [UserRole.CUSTOMER]: 1
   };
   
@@ -116,7 +145,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
       } : undefined
     };
 
-    if (userData.role === UserRole.DIRETORA_EXECUTIVA || userData.role === UserRole.ADMIN) {
+    if (userData.role === UserRole.ADMIN) {
       userData.managerId = '';
     }
 
@@ -191,33 +220,34 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
     }
   };
   
-    const handleDeleteUserClick = (user: User) => {
-    const hasTeam = users.some(u => u.managerId === user.id && !u.deletedAt);
-    if (hasTeam) {
-      setDeletingUser(user);
-      setDeletingUserTeamTransferManagerId('');
-    } else {
-      if (confirm('Deseja realmente desativar este usuário?')) {
-        onDeleteUser(user.id);
-      }
-    }
+  const handleDeleteUserClick = (user: User) => {
+    setDeletingUser(user);
+    setDeletingUserTeamTransferManagerId('');
   };
   
-    const confirmDeleteUser = async () => {
+  const confirmDeleteUser = async () => {
     if (!deletingUser) return;
     if (deletingUserTeam.length > 0 && !deletingUserTeamTransferManagerId) {
       alert('Selecione o gestor que assumirá a equipe.');
       return;
     }
     
-    if (deletingUserTeamTransferManagerId) {
-      for (const member of deletingUserTeam) {
-        await onUpdateUser(member.id, { managerId: deletingUserTeamTransferManagerId });
+    setIsDeactivating(true);
+    try {
+      if (deletingUserTeamTransferManagerId) {
+        for (const member of deletingUserTeam) {
+          await onUpdateUser(member.id, { managerId: deletingUserTeamTransferManagerId });
+        }
       }
+      
+      await onDeleteUser(deletingUser.id, true);
+      setDeletingUser(null);
+    } catch (e: any) {
+      console.error('Erro ao desativar usuário:', e);
+      alert('Erro ao desativar usuário: ' + (e.message || 'Erro desconhecido'));
+    } finally {
+      setIsDeactivating(false);
     }
-    
-    await onDeleteUser(deletingUser.id);
-    setDeletingUser(null);
   };
   
     const handleCEPChange = async (cep: string) => {
@@ -254,25 +284,31 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
     }
   };
   
-    const maskValue = (val?: string) => {
+    const maskValue = (val?: any) => {
     if (!val) return '---';
-    const clean = val.replace(/\D/g, '');
-    if (clean.length < 4) return val;
+    const clean = String(val).replace(/\D/g, '');
+    if (clean.length < 4) return String(val);
     return clean.slice(0, 3) + '.***.***-' + clean.slice(-2);
   };
   
   const filteredUsers = useMemo(() => {
-    return users.filter(u => {
-      const matchSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          u.cpf?.includes(searchTerm);
+    return (users || []).filter(u => {
+      if (!u) return false;
+      const search = (searchTerm || '').toLowerCase().trim();
+      const userName = (u.name || '').toLowerCase();
+      const userEmail = (u.email || '').toLowerCase();
+      const userCpf = String(u.cpf || '');
+      const matchSearch = !search || userName.includes(search) || userEmail.includes(search) || userCpf.includes(search);
       const matchRole = userRoleFilter === 'ALL' || u.role === userRoleFilter;
       const matchManager = userManagerFilter === 'ALL' || u.managerId === userManagerFilter;
-      const matchCity = userCityFilter === '' || u.address?.city?.toLowerCase() === userCityFilter.toLowerCase();
-      const matchState = userStateFilter === '' || u.address?.state?.toLowerCase() === userStateFilter.toLowerCase();
-      return matchSearch && matchRole && matchManager && matchCity && matchState;
+      const userCity = (u.address?.city || '').toLowerCase();
+      const userState = (u.address?.state || '').toLowerCase();
+      const matchCity = !userCityFilter || userCity === userCityFilter.toLowerCase();
+      const matchState = !userStateFilter || userState === userStateFilter.toLowerCase();
+      const matchDeleted = showDeletionRequests ? Boolean(u.deletedAt) : !u.deletedAt;
+      return matchSearch && matchRole && matchManager && matchCity && matchState && matchDeleted;
     });
-  }, [users, searchTerm, userRoleFilter, userManagerFilter, userCityFilter, userStateFilter]);
+  }, [users, searchTerm, userRoleFilter, userManagerFilter, userCityFilter, userStateFilter, showDeletionRequests]);
 
   return (
     <>
@@ -401,11 +437,11 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
               {!showUserForm && (
                 <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
                   {[
-                    { label: 'Total', count: filteredUsers.length, icon: <Users size={14} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-                    { label: 'Admins', count: filteredUsers.filter(u => u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={14} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
-                    { label: 'Gestores', count: filteredUsers.filter(u => u.role === UserRole.MANAGER).length, icon: <Building2 size={14} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
-                    { label: 'Afiliados', count: filteredUsers.filter(u => u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={14} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
-                    { label: 'Clientes', count: filteredUsers.filter(u => u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={14} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
+                    { label: 'Total', count: (users || []).filter(u => u && !u.deletedAt).length, icon: <Users size={14} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
+                    { label: 'Admins', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={14} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
+                    { label: 'Gestores', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.MANAGER).length, icon: <Building2 size={14} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
+                    { label: 'Afiliados', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={14} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
+                    { label: 'Clientes', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={14} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
                   ].map((stat, i) => (
                     <button
                       key={i}
@@ -437,7 +473,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                     </div>
                     <div className="flex flex-col text-left overflow-hidden">
                       <p className="text-[9px] font-black uppercase text-red-400 tracking-widest leading-none truncate">Desativados</p>
-                      <p className="text-base font-black text-slate-900 tracking-tighter italic leading-none mt-1">{filteredUsers.filter(u => u.deletedAt).length}</p>
+                      <p className="text-base font-black text-slate-900 tracking-tighter italic leading-none mt-1">{(users || []).filter(u => u && Boolean(u.deletedAt)).length}</p>
                     </div>
                     {showDeletionRequests && (
                       <div className="absolute top-2 right-2 text-red-500">
@@ -469,7 +505,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                 u.id !== transferTeamModal.managerId &&
                                 [UserRole.MANAGER].includes(u.role as any)
                               )
-                            .sort((a, b) => a.name.localeCompare(b.name))
+                            .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
                             .map(m => (
                               <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
                             ))
@@ -547,7 +583,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                               <div className="space-y-1">
                                 <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">NOME COMPLETO *</label>
-                                <input required value={userForm.name} onChange={e => setUserForm({ ...userForm, name: e.target.value })} autoComplete="off" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                                <input required value={userForm.name} onChange={e => setUserForm({ ...userForm, name: formatPersonName(e.target.value) })} onBlur={e => setUserForm({ ...userForm, name: formatPersonName(e.target.value, true) })} autoComplete="off" className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
                               </div>
                               <div className="space-y-1">
                                 <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">E-MAIL *</label>
@@ -614,9 +650,40 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                           [UserRole.AFFILIATE]: [UserRole.MANAGER, UserRole.ADMIN],
                                         }[userForm.role as UserRole] || [UserRole.MANAGER, UserRole.ADMIN];
                                         return allowedLeaderRoles.includes(u.role) && u.id !== editingUser?.id && !u.deletedAt;
-                                      }).sort((a, b) => a.name.localeCompare(b.name)).map(m => (<option key={m.id} value={m.id}>{m.name} ({getRoleDisplayName(m.role)})</option>))}
+                                      }).sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(m => (<option key={m.id} value={m.id}>{m.name} ({getRoleDisplayName(m.role)})</option>))}
                                     </select>
                                     <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={13} />
+                                  </div>
+                                </div>
+
+                                {/* Controle de Liberação do Kit Lançamento */}
+                                <div className="pt-2 border-t border-slate-100">
+                                  <div className="flex items-center justify-between p-3 bg-slate-50/80 rounded-xl border border-slate-100">
+                                    <div className="space-y-0.5 pr-3">
+                                      <div className="flex items-center gap-1.5">
+                                        <Package size={13} className="text-[#002b5c]" />
+                                        <span className="text-[10px] font-black uppercase text-slate-800 tracking-wider">Kit Lançamento Disponível</span>
+                                      </div>
+                                      <p className="text-[9px] text-slate-400 font-medium leading-tight">
+                                        Se desativado, o Kit Lançamento não aparecerá no painel deste afiliado. Ao comprar, o sistema desativa automaticamente.
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setUserForm({
+                                        ...userForm,
+                                        can_buy_marketing_kit: userForm.can_buy_marketing_kit === false ? true : false
+                                      })}
+                                      className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                                        userForm.can_buy_marketing_kit !== false ? 'bg-emerald-600' : 'bg-slate-300'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                                          userForm.can_buy_marketing_kit !== false ? 'translate-x-5' : 'translate-x-0'
+                                        }`}
+                                      />
+                                    </button>
                                   </div>
                                 </div>
                               </div>
@@ -640,7 +707,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                   <option value="">Selecione o novo gestor da equipe...</option>
                                     {users
                                       .filter(u => [UserRole.MANAGER, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== editingUser.id && !u.deletedAt)
-                                    .sort((a, b) => a.name.localeCompare(b.name))
+                                    .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
                                     .map(m => (
                                       <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
                                     ))
@@ -849,45 +916,152 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
             </div>
     
     {deletingUser && (
-            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[200] flex items-center justify-center p-4" onClick={() => setDeletingUser(null)}>
-              <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4" onClick={e => e.stopPropagation()}>
-                <h3 className="font-black text-slate-800 text-lg">Desativar Usuário</h3>
-                <p className="text-sm font-bold text-slate-600">Usuário: <span className="text-red-600">{deletingUser.name}</span></p>
-
-                <div className="space-y-1 bg-amber-50 p-3 rounded-xl border border-amber-200">
-                  <label className="text-[9px] font-black uppercase text-amber-700 block">Transferir Equipe ({deletingUserTeam.length} membros) *</label>
-                  <p className="text-[10px] text-amber-600 font-bold mb-2">Este usuário será desativado. Selecione quem assumirá sua equipe:</p>
-                  <select
-                    value={deletingUserTeamTransferManagerId}
-                    onChange={e => setDeletingUserTeamTransferManagerId(e.target.value)}
-                    className="w-full bg-white border border-amber-200 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 outline-none focus:border-amber-400"
-                  >
-                    <option value="">Selecione o novo gestor da equipe...</option>
-                      {users
-                        .filter(u => [UserRole.MANAGER, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== deletingUser.id && !u.deletedAt)
-                      .sort((a, b) => a.name.localeCompare(b.name))
-                      .map(m => (
-                        <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
-                      ))
-                    }
-                  </select>
-                </div>
-
-                <div className="flex gap-3 pt-2">
-                  <button onClick={() => setDeletingUser(null)} className="flex-1 px-4 py-2.5 bg-slate-100 text-slate-600 text-sm font-black uppercase rounded-xl hover:bg-slate-200 transition">
-                    Cancelar
-                  </button>
-                  <button
-                    onClick={confirmDeleteUser}
-                    disabled={!deletingUserTeamTransferManagerId}
-                    className="flex-1 px-4 py-2.5 bg-red-600 text-white text-sm font-black uppercase rounded-xl hover:bg-red-700 transition flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    Desativar
-                  </button>
-                </div>
+      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[200] flex items-center justify-center p-4" onClick={() => !isDeactivating && setDeletingUser(null)}>
+        <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-red-100 flex items-center justify-center text-red-600">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h3 className="font-black text-slate-800 text-lg leading-tight">Desativar Usuário</h3>
+                <p className="text-xs text-slate-400 font-bold">Confirmação de desativação e acerto de comissões</p>
               </div>
             </div>
+            <button
+              onClick={() => !isDeactivating && setDeletingUser(null)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 transition-colors"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {/* Dados do Usuário */}
+          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between">
+            <div>
+              <p className="font-black text-slate-800 text-sm">{deletingUser.name}</p>
+              <p className="text-xs text-slate-500 font-medium">{deletingUser.email}</p>
+            </div>
+            <span className="text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider bg-slate-200 text-slate-700">
+              {getRoleDisplayName ? getRoleDisplayName(deletingUser.role) : deletingUser.role}
+            </span>
+          </div>
+
+          {/* Tela / Card Referente ao Pagamento da Comissão Disponível */}
+          {deletingUserBalance.available > 0 ? (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 space-y-3">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700">
+                    <Wallet size={16} />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-black uppercase text-emerald-700 tracking-wider block">Comissão Disponível para Resgate</span>
+                    <h4 className="text-2xl font-black text-emerald-900 tracking-tight">
+                      R$ {formatCurrency(deletingUserBalance.available).replace('R$', '').trim()}
+                    </h4>
+                  </div>
+                </div>
+                <span className="bg-emerald-200/70 text-emerald-800 text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
+                  Liberado
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-emerald-200/60 text-xs">
+                <div className="flex items-center gap-1.5 font-bold text-emerald-800 mb-1">
+                  <Banknote size={14} className="text-emerald-700" />
+                  <span>Dados para Pagamento (PIX):</span>
+                </div>
+                {deletingUser.bankAccount?.pixKey ? (
+                  <div className="bg-white/80 p-2.5 rounded-xl border border-emerald-200 text-xs">
+                    <p className="font-black text-slate-800 font-mono select-all">{deletingUser.bankAccount.pixKey}</p>
+                    {deletingUser.bankAccount?.bankName && (
+                      <p className="text-[10px] text-slate-500 font-medium mt-0.5">{deletingUser.bankAccount.bankName}</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-amber-800 bg-amber-100/70 p-2 rounded-xl text-[11px] font-medium">
+                    ⚠️ Usuário não possui chave PIX cadastrada no perfil.
+                  </p>
+                )}
+              </div>
+
+              <div className="bg-white/80 p-3 rounded-xl border border-emerald-200 text-[11px] text-emerald-900 leading-relaxed font-medium">
+                💡 <strong>Saque automático:</strong> Ao confirmar a desativação, uma solicitação de saque de todo o saldo disponível ({formatCurrency(deletingUserBalance.available)}) será criada automaticamente no painel administrativo para pagamento e liquidação do afiliado.
+              </div>
+            </div>
+          ) : (
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-slate-200 flex items-center justify-center text-slate-500">
+                  <Wallet size={16} />
+                </div>
+                <div>
+                  <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">Saldo de Comissões Disponível</span>
+                  <p className="text-base font-black text-slate-700">R$ 0,00</p>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2.5 py-1 rounded-lg">
+                Sem saldo a liquidar
+              </span>
+            </div>
           )}
+
+          {deletingUserBalance.pending > 0 && (
+            <p className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5 px-1">
+              <Clock size={13} className="text-orange-500 flex-shrink-0" />
+              <span>O usuário ainda possui <strong>{formatCurrency(deletingUserBalance.pending)}</strong> em comissões futuras com prazo de carência pendente.</span>
+            </p>
+          )}
+
+          {/* Transferência de Equipe se houver */}
+          {deletingUserTeam.length > 0 && (
+            <div className="space-y-1.5 bg-amber-50 p-3.5 rounded-2xl border border-amber-200">
+              <label className="text-[10px] font-black uppercase text-amber-800 flex items-center gap-1.5">
+                <Users size={14} className="text-amber-700" />
+                Transferir Equipe ({deletingUserTeam.length} membros) *
+              </label>
+              <p className="text-[11px] text-amber-700 font-medium mb-2">
+                Este usuário possui afiliados sob sua gestão. Selecione quem assumirá a equipe antes de desativar:
+              </p>
+              <select
+                value={deletingUserTeamTransferManagerId}
+                onChange={e => setDeletingUserTeamTransferManagerId(e.target.value)}
+                className="w-full bg-white border border-amber-300 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-700 outline-none focus:border-amber-500 shadow-sm"
+              >
+                <option value="">Selecione o novo gestor da equipe...</option>
+                {users
+                  .filter(u => [UserRole.MANAGER, UserRole.ADMIN].includes(u.role as UserRole) && u.id !== deletingUser.id && !u.deletedAt)
+                  .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+                  .map(m => (
+                    <option key={m.id} value={m.id}>{m.name} ({getRoleDisplayName ? getRoleDisplayName(m.role) : m.role})</option>
+                  ))
+                }
+              </select>
+            </div>
+          )}
+
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => !isDeactivating && setDeletingUser(null)}
+              disabled={isDeactivating}
+              className="flex-1 px-4 py-3 bg-slate-100 text-slate-600 text-xs font-black uppercase tracking-wider rounded-xl hover:bg-slate-200 transition disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              onClick={confirmDeleteUser}
+              disabled={isDeactivating || (deletingUserTeam.length > 0 && !deletingUserTeamTransferManagerId)}
+              className="flex-1 px-4 py-3 bg-red-600 text-white text-xs font-black uppercase tracking-wider rounded-xl hover:bg-red-700 transition flex items-center justify-center gap-2 disabled:opacity-50 shadow-md shadow-red-200"
+            >
+              {isDeactivating ? 'Processando...' : (
+                deletingUserBalance.available > 0 ? 'Desativar e Gerar Saque' : 'Confirmar Desativação'
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     </>
   );
 };

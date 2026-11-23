@@ -5,6 +5,7 @@ import { supabase } from '../src/lib/supabase';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 
 import { Alert } from '../components/Alert';
+import { formatPersonName } from '../src/utils/formatName';
 import { sendWelcomeEmail } from '../src/services/email';
 
 interface LoginViewProps {
@@ -672,7 +673,8 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                     type="text"
                     placeholder="Seu nome completo"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setName(formatPersonName(e.target.value))}
+                    onBlur={(e) => setName(formatPersonName(e.target.value, true))}
                     className={`w-full bg-slate-50 border-2 rounded-2xl pl-12 pr-10 py-4 font-bold outline-none transition-all focus:ring-2 focus:ring-blue-500 focus:bg-white ${errors.name ? 'border-red-500 text-red-600' : 'border-slate-50'}`}
                   />
                   {errors.name && <p className="text-red-500 text-xs mt-1 font-bold">{errors.name}</p>}

@@ -138,10 +138,111 @@ export async function processDirectPayment(
 
     if (cardError) {
         console.error('Error invoking process-payment for card:', cardError);
-        throw new Error(`Erro ao iniciar processamento de pagamento. Verifique sua conexão.`);
+        let errorData: any = null;
+        try {
+            if ((cardError as any).context?.json) {
+                errorData = await (cardError as any).context.json();
+            } else if ((cardError as any).message && (cardError as any).message.includes('{')) {
+                const jsonMatch = (cardError as any).message.match(/\{.*\}/);
+                if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
+            }
+        } catch (parseErr) {
+            console.error('[MP Debug] Could not parse card error body:', parseErr);
+        }
+        const detailMsg = errorData?.error || errorData?.message || errorData?.cause?.[0]?.description;
+        throw new Error(detailMsg || `Erro ao iniciar processamento de pagamento. Verifique sua conexão.`);
     }
 
     if (cardData?.error) throw new Error(cardData.error);
 
     return cardData as PaymentResponse;
+}
+
+export interface SplitPaymentPartInput {
+    type: 'CARD' | 'PIX';
+    amount: number;
+    token?: string | null;
+    payment_method_id: string;
+    installments?: number;
+}
+
+export async function processSplitPayment(params: {
+    splitMode: 'CARD_PIX' | 'CARD_CARD';
+    payment1: SplitPaymentPartInput;
+    payment2: SplitPaymentPartInput;
+    payerEmail: string;
+    description: string;
+    identificationType: string;
+    identificationNumber: string;
+    orderId: string;
+    firstName?: string;
+    lastName?: string;
+    attemptId?: string;
+    deviceId?: string;
+    items?: any[];
+    address?: any;
+    phone?: string;
+}): Promise<any> {
+    const cleanPhone = params.phone ? params.phone.replace(/\D/g, '') : '';
+    const payload = {
+        action: 'process-split-payment',
+        splitMode: params.splitMode,
+        payment1: {
+            ...params.payment1,
+            amount: Number(params.payment1.amount.toFixed(2)),
+            installments: Number(params.payment1.installments || 1)
+        },
+        payment2: {
+            ...params.payment2,
+            amount: Number(params.payment2.amount.toFixed(2)),
+            installments: Number(params.payment2.installments || 1)
+        },
+        description: params.description,
+        payer: {
+            email: params.payerEmail,
+            first_name: params.firstName,
+            last_name: params.lastName,
+            identification: {
+                type: params.identificationType,
+                number: params.identificationNumber.replace(/\D/g, '')
+            },
+            phone: cleanPhone.length >= 10 ? {
+                area_code: cleanPhone.substring(0, 2),
+                number: cleanPhone.substring(2)
+            } : undefined,
+            address: params.address ? {
+                zip_code: (params.address.zipCode || params.address.zip_code || '').replace(/\D/g, ''),
+                street_name: params.address.street || params.address.street_name || '',
+                street_number: params.address.number || params.address.street_number || '',
+                neighborhood: params.address.neighborhood || '',
+                city: params.address.city || '',
+                federal_unit: params.address.state || params.address.federal_unit || ''
+            } : undefined
+        },
+        orderId: params.orderId,
+        attemptId: params.attemptId,
+        deviceId: params.deviceId,
+        items: params.items
+    };
+
+    const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
+        body: payload
+    });
+
+    if (error) {
+        let errorData: any = null;
+        try {
+            if ((error as any).context?.json) {
+                errorData = await (error as any).context.json();
+            } else if ((error as any).message && (error as any).message.includes('{')) {
+                const jsonMatch = (error as any).message.match(/\{.*\}/);
+                if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
+            }
+        } catch (_parseErr) { }
+        const detailMsg = errorData?.error || errorData?.message || errorData?.cause?.[0]?.description;
+        throw new Error(detailMsg || error.message || 'Erro ao processar pagamento dividido.');
+    }
+
+    if (data?.error) throw new Error(data.error);
+    return data;
 }

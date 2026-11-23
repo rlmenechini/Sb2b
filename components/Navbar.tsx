@@ -103,9 +103,11 @@ const Navbar: React.FC<NavbarProps> = ({
       <div className="container mx-auto px-4">
         <div className="flex justify-between items-center h-16">
           <div className="flex items-center gap-10 h-full">
-            <button
-              onClick={() => { onSelectCategory(null); onViewChange('home-comercial'); }}
+            <a
+              href="/"
+              onClick={(e) => { e.preventDefault(); onSelectCategory(null); onViewChange('home-comercial'); }}
               className="flex items-center"
+              aria-label="Página Inicial da Onbio"
             >
               {logo && !logo.includes('placeholder') ? (
                 <img src={logo} alt="Onbio Logo" className="h-9 md:h-11 w-auto object-contain" />
@@ -114,44 +116,51 @@ const Navbar: React.FC<NavbarProps> = ({
                   <span className="text-2xl font-black text-[#1e1b4b] italic tracking-tighter leading-none">Onbio</span>
                 </div>
               )}
-            </button>
+            </a>
             <div className="hidden lg:flex items-center gap-8 h-full">
-              <button
-                onClick={() => { onSelectCategory(null); onViewChange('home-comercial'); }}
+              <a
+                href="/"
+                onClick={(e) => { e.preventDefault(); onSelectCategory(null); onViewChange('home-comercial'); }}
                 className={linkClass(isStoreActive)}
               >
                 <Home size={17} /> Início
-              </button>
+              </a>
 
-              <div className="relative h-full">
+              <div className="relative h-full flex items-center">
                 <button
+                  type="button"
                   onMouseEnter={() => setShowCategoriesMenu(true)}
                   onClick={() => setShowCategoriesMenu(!showCategoriesMenu)}
                   className={linkClass(showCategoriesMenu)}
+                  aria-expanded={showCategoriesMenu}
+                  aria-haspopup="true"
                 >
                   <List size={17} /> Linha de Produtos <ChevronDown size={14} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
                 </button>
                 {showCategoriesMenu && (
                   <div
-                    className="absolute left-0 mt-1 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl py-3 z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+                    className="absolute left-0 top-full mt-1 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl py-3 z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-200"
                     onMouseLeave={() => setShowCategoriesMenu(false)}
                   >
                     {categories.filter(cat => cat.is_enabled !== false).map((cat) => (
-                      <button
+                      <a
                         key={cat.id}
-                        onClick={() => handleCategorySelect(cat.id)}
+                        href={`/?view=store&cat=${cat.id}`}
+                        onClick={(e) => { e.preventDefault(); handleCategorySelect(cat.id); }}
                         className="w-full text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 font-medium transition-colors flex items-center justify-between group"
                       >
                         {cat.name}
                         <ChevronRight size={14} className="text-slate-300 group-hover:text-[#4f46e5] transition-colors" />
-                      </button>
+                      </a>
                     ))}
                   </div>
                 )}
               </div>
 
-              <button
-                onClick={() => {
+              <a
+                href="/#onde-usar"
+                onClick={(e) => {
+                  e.preventDefault();
                   onSelectCategory(null);
                   onViewChange('home-comercial');
                   setTimeout(() => {
@@ -161,10 +170,12 @@ const Navbar: React.FC<NavbarProps> = ({
                 className={linkClass(false)}
               >
                 <MapPin size={17} /> Onde Usar
-              </button>
+              </a>
 
-              <button
-                onClick={() => {
+              <a
+                href="/#seja-afiliado"
+                onClick={(e) => {
+                  e.preventDefault();
                   onSelectCategory(null);
                   onViewChange('home-comercial');
                   setTimeout(() => {
@@ -174,21 +185,23 @@ const Navbar: React.FC<NavbarProps> = ({
                 className={linkClass(false)}
               >
                 <UserPlus size={17} /> Seja um afiliado
-              </button>
+              </a>
 
-              <button
-                onClick={() => onViewChange('about')}
+              <a
+                href="/?view=about"
+                onClick={(e) => { e.preventDefault(); onViewChange('about'); }}
                 className={linkClass(isAboutActive)}
               >
                 <Info size={17} /> Sobre nós
-              </button>
+              </a>
 
-              <button
-                onClick={() => onViewChange('contact')}
+              <a
+                href="/?view=contact"
+                onClick={(e) => { e.preventDefault(); onViewChange('contact'); }}
                 className={linkClass(currentView === 'contact')}
               >
                 <Mail size={17} /> Contato
-              </button>
+              </a>
 
             </div>
           </div>
@@ -199,6 +212,7 @@ const Navbar: React.FC<NavbarProps> = ({
               onClick={() => { onSelectCategory(null); onViewChange('store'); }}
               className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
               title="Buscar"
+              aria-label="Buscar produtos"
             >
               <Search size={22} />
             </button>
@@ -211,10 +225,11 @@ const Navbar: React.FC<NavbarProps> = ({
                     onClick={handleProfileClick}
                     className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-all flex items-center"
                     title={currentUser.name}
+                    aria-label={`Perfil de ${currentUser.name}`}
                   >
                     <UserIcon size={22} />
                   </button>
-                  <button onClick={onLogout} className="p-2 text-slate-400 hover:text-red-650 transition-colors" title="Sair">
+                  <button onClick={onLogout} className="p-2 text-slate-400 hover:text-red-650 transition-colors" title="Sair" aria-label="Sair da conta">
                     <LogOut size={18} />
                   </button>
                 </div>
@@ -223,6 +238,7 @@ const Navbar: React.FC<NavbarProps> = ({
                   onClick={() => onViewChange('login')}
                   className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
                   title="Entrar"
+                  aria-label="Acessar conta"
                 >
                   <UserIcon size={22} />
                 </button>
@@ -240,6 +256,7 @@ const Navbar: React.FC<NavbarProps> = ({
               }}
               className="relative p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
               title="Sacola de Compras"
+              aria-label={`Sacola de Compras com ${cartCount} itens`}
             >
               <ShoppingBag size={22} />
               {cartCount > 0 && (
@@ -249,7 +266,11 @@ const Navbar: React.FC<NavbarProps> = ({
               )}
             </button>
 
-            <button className="lg:hidden p-2 text-[#1e1b4b]" onClick={() => setIsOpen(!isOpen)}>
+            <button 
+              className="lg:hidden p-2 text-[#1e1b4b]" 
+              onClick={() => setIsOpen(!isOpen)}
+              aria-label={isOpen ? "Fechar menu" : "Abrir menu"}
+            >
               {isOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
           </div>
@@ -258,26 +279,30 @@ const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile Menu Drawer */}
       {isOpen && (
         <div className="lg:hidden border-t border-slate-100 bg-white/95 backdrop-blur-md py-4 px-6 space-y-3 animate-in slide-in-from-top-4 duration-200">
-          <button
-            onClick={() => { setIsOpen(false); onSelectCategory(null); onViewChange('home-comercial'); }}
+          <a
+            href="/"
+            onClick={(e) => { e.preventDefault(); setIsOpen(false); onSelectCategory(null); onViewChange('home-comercial'); }}
             className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
           >
             <Home size={18} /> Início
-          </button>
+          </a>
           <div className="space-y-1">
             <span className="text-[11px] font-bold text-slate-400 tracking-wider uppercase block pb-1">Linha de Produtos</span>
             {categories.filter(cat => cat.is_enabled !== false).map((cat) => (
-              <button
+              <a
                 key={cat.id}
-                onClick={() => { setIsOpen(false); handleCategorySelect(cat.id); }}
+                href={`/?view=store&cat=${cat.id}`}
+                onClick={(e) => { e.preventDefault(); setIsOpen(false); handleCategorySelect(cat.id); }}
                 className="w-full text-left py-1.5 pl-4 text-sm font-medium text-slate-600 hover:text-[#4f46e5] flex items-center justify-between"
               >
                 {cat.name}
-              </button>
+              </a>
             ))}
           </div>
-          <button
-            onClick={() => {
+          <a
+            href="/#onde-usar"
+            onClick={(e) => {
+              e.preventDefault();
               setIsOpen(false);
               onSelectCategory(null);
               onViewChange('home-comercial');
@@ -288,9 +313,11 @@ const Navbar: React.FC<NavbarProps> = ({
             className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
           >
             <MapPin size={18} /> Onde Usar
-          </button>
-          <button
-            onClick={() => {
+          </a>
+          <a
+            href="/#seja-afiliado"
+            onClick={(e) => {
+              e.preventDefault();
               setIsOpen(false);
               onSelectCategory(null);
               onViewChange('home-comercial');
@@ -301,19 +328,21 @@ const Navbar: React.FC<NavbarProps> = ({
             className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
           >
             <UserPlus size={18} /> Seja um afiliado
-          </button>
-          <button
-            onClick={() => { setIsOpen(false); onViewChange('about'); }}
+          </a>
+          <a
+            href="/?view=about"
+            onClick={(e) => { e.preventDefault(); setIsOpen(false); onViewChange('about'); }}
             className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
           >
             <Info size={18} /> Sobre nós
-          </button>
-          <button
-            onClick={() => { setIsOpen(false); onViewChange('contact'); }}
+          </a>
+          <a
+            href="/?view=contact"
+            onClick={(e) => { e.preventDefault(); setIsOpen(false); onViewChange('contact'); }}
             className="w-full text-left py-2 font-semibold text-[#1e1b4b] hover:text-[#4f46e5] flex items-center gap-2"
           >
             <Mail size={18} /> Contato
-          </button>
+          </a>
         </div>
       )}
     </nav>

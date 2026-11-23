@@ -53,7 +53,8 @@ export async function getProducts(): Promise<Product[]> {
         height: p.height ? parseFloat(p.height) : undefined,
         length: p.length ? parseFloat(p.length) : undefined,
         variationDimensions: p.variation_dimensions,
-        variationSkus: p.variation_skus
+        variationSkus: p.variation_skus,
+        variationStock: p.variation_stock
     }));
 }
 
@@ -81,7 +82,8 @@ export async function addProduct(product: Product): Promise<void> {
             height: product.height,
             length: product.length,
             variation_dimensions: product.variationDimensions,
-            variation_skus: product.variationSkus
+            variation_skus: product.variationSkus,
+            variation_stock: product.variationStock ?? {}
         });
 
     if (error) throw error;
