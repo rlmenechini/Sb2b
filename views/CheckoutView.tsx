@@ -1650,18 +1650,30 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             if (!tokenRes || !tokenRes.id) {
               throw new Error(`Não foi possível autorizar o ${label}. Verifique os dados.`);
             }
+            await new Promise(resolve => setTimeout(resolve, 500));
             return { token: tokenRes.id as string, paymentMethodId: pmId, rawNum };
           };
 
-          let deviceId = (window as any).MP_DEVICE_SESSION_ID || '';
+          let deviceId = '';
+          const maxWait = 5000;
+          const pollInterval = 200;
+          let waited = 0;
+          while (!deviceId && waited < maxWait) {
+            deviceId = (window as any).MP_DEVICE_SESSION_ID || '';
+            if (!deviceId) {
+              await new Promise(resolve => setTimeout(resolve, pollInterval));
+              waited += pollInterval;
+            }
+          }
           if (!deviceId && mercadoPago?.getDeviceFingerprint) {
             try { deviceId = (await mercadoPago.getDeviceFingerprint()) || ''; } catch (_e) { }
           }
+          const hiddenInput = document.getElementById('deviceId') as HTMLInputElement | null;
+          if (hiddenInput) hiddenInput.value = deviceId;
 
           const card1Auth = await tokenizeCard(cardData, selectedCardId, 'Cartão 1');
           let card2Auth: { token: string; paymentMethodId: string; rawNum: string } | null = null;
           if (splitMode === PaymentMethod.CARD_CARD) {
-            await new Promise(resolve => setTimeout(resolve, 300));
             card2Auth = await tokenizeCard(card2Data, selectedCard2Id, 'Cartão 2');
           }
 
