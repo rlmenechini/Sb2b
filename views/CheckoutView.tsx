@@ -117,6 +117,18 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [isFetchingInstallments2, setIsFetchingInstallments2] = useState(false);
   const [splitCardApprovedAmount, setSplitCardApprovedAmount] = useState<number | null>(null);
   const [twoCardStep, setTwoCardStep] = useState<1 | 2>(1);
+
+  const isSameTwoCards = useMemo(() => {
+    if (paymentMethod !== PaymentMethod.CARD_CARD) return false;
+    if (selectedCardId !== 'new' && selectedCardId === selectedCard2Id) return true;
+    const raw1 = selectedCardId !== 'new'
+      ? (savedCards.find(c => c.id === selectedCardId)?.cardNumber || '').replace(/\D/g, '')
+      : cardData.number.replace(/\D/g, '');
+    const raw2 = selectedCard2Id !== 'new'
+      ? (savedCards.find(c => c.id === selectedCard2Id)?.cardNumber || '').replace(/\D/g, '')
+      : card2Data.number.replace(/\D/g, '');
+    return raw1.length >= 13 && raw2.length >= 13 && raw1 === raw2;
+  }, [paymentMethod, selectedCardId, selectedCard2Id, cardData.number, card2Data.number, savedCards]);
   const [mercadoPago, setMercadoPago] = useState<any>(null);
   const [lgpdAccepted, setLgpdAccepted] = useState(false);
   const [marketingAccepted, setMarketingAccepted] = useState(false);
@@ -1217,6 +1229,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             errs.push("Dados do cartão 2 incompletos.");
           }
         }
+        if (paymentMethod === PaymentMethod.CARD_CARD && twoCardStep === 2 && isSameTwoCards) {
+          errs.push("O Cartão 2 não pode ter o mesmo número do Cartão 1. Informe outro cartão.");
+        }
         if (isSplitPayment) {
           if (splitAmount1 < 1 || splitAmount2 < 1 || Math.abs((splitAmount1 + splitAmount2) - total) > 0.05) {
             errs.push("Informe valores válidos (mínimo R$ 1,00 em cada forma) cuja soma seja igual ao total.");
@@ -1225,7 +1240,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
     }
     return errs;
-  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, card2Data, selectedCard2Id, twoCardStep, savedCards, cpf, lgpdAccepted, payerEmail, total, useCommissionBalance, isFullyCoveredByBalance, isSplitPayment, splitAmount1, splitAmount2]);
+  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, card2Data, selectedCard2Id, twoCardStep, isSameTwoCards, savedCards, cpf, lgpdAccepted, payerEmail, total, useCommissionBalance, isFullyCoveredByBalance, isSplitPayment, splitAmount1, splitAmount2]);
 
   const getFriendlyErrorMessage = (statusDetail: string): string => {
     const messages: Record<string, string> = {
@@ -2605,7 +2620,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                               const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
                               setCard2Data({ ...card2Data, number: formatted });
                             }}
-                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs tracking-widest"
+                            className={`w-full bg-white border px-4 py-2 rounded-lg font-black outline-none transition-all text-xs tracking-widest ${isSameTwoCards ? 'border-red-400 text-red-600 focus:border-red-500' : 'border-slate-200 text-[#002b5c] focus:border-[#002b5c]'}`}
                             inputMode="numeric"
                             maxLength={19}
                           />
@@ -2650,6 +2665,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                             />
                           </div>
                         </div>
+                      </div>
+                    )}
+
+                    {isSameTwoCards && (
+                      <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 rounded-xl text-xs font-bold">
+                        <AlertCircle size={15} className="shrink-0" />
+                        <span>Você informou o mesmo cartão do Cartão 1. Utilize um segundo cartão diferente.</span>
                       </div>
                     )}
 
