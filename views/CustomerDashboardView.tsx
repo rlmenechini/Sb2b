@@ -1,8 +1,9 @@
 
 import React, { useState } from 'react';
 import { supabase } from '../src/lib/supabase';
+import { BankSelect } from '../components/BankSelect';
 import { formatPersonName } from '../src/utils/formatName';
-import { User, Order, OrderStatus, Product, TrackingEvent, LogisticsConfig, PaymentConfig, UserCard } from '../types';
+import { User, UserRole, Order, OrderStatus, Product, TrackingEvent, LogisticsConfig, PaymentConfig, UserCard } from '../types';
 import { Package, Truck, CheckCircle, Clock, ShoppingBag, MapPin, ChevronRight, User as UserIcon, Mail, Fingerprint, Map as MapIcon, Calendar, ExternalLink, Box, Save, Edit, X, Receipt, Globe, CreditCard, QrCode, Zap, ChevronDown, Check, Copy, Lock, Star, Shield, ShieldAlert, FileText, Trash2, Link as LinkIcon, Users, RefreshCcw, Plus, Wallet } from 'lucide-react';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 import { Alert } from '../components/Alert';
@@ -1572,6 +1573,54 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Dados Bancários / PIX (apenas para perfis não-cliente) */}
+            {user.role !== UserRole.CUSTOMER && (
+            <div className="flex flex-col justify-center mb-12">
+              <div className="flex items-center gap-3 border-b border-slate-100 pb-5 mb-8">
+                <div className="w-12 h-12 bg-emerald-600 text-white rounded-xl flex items-center justify-center shadow-md shadow-emerald-900/20">
+                  <CreditCard size={20} />
+                </div>
+                <div>
+                  <h4 className="text-sm font-black uppercase tracking-widest text-[#002b5c]">Dados Bancários ou PIX</h4>
+                  <p className="text-[11px] font-medium text-slate-400">Para recebimento de comissões</p>
+                </div>
+              </div>
+
+              {isEditing ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5">
+                  <div className="sm:col-span-2"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Chave PIX</label><input placeholder="CPF, E-mail, Celular ou Chave Aleatória" value={editForm.bankAccount?.pixKey || ''} onChange={e => setEditForm({ ...editForm, bankAccount: { bankName: editForm.bankAccount?.bankName || '', agency: editForm.bankAccount?.agency || '', account: editForm.bankAccount?.account || '', pixKey: e.target.value } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Banco</label>
+                    <BankSelect
+                      value={editForm.bankAccount?.bankName || ''}
+                      onChange={bankName => setEditForm({ ...editForm, bankAccount: { bankName, agency: editForm.bankAccount?.agency || '', account: editForm.bankAccount?.account || '', pixKey: editForm.bankAccount?.pixKey || '' } })}
+                      selectClassName="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm"
+                    />
+                  </div>
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Agência</label><input placeholder="0001" value={editForm.bankAccount?.agency || ''} onChange={e => setEditForm({ ...editForm, bankAccount: { bankName: editForm.bankAccount?.bankName || '', agency: e.target.value, account: editForm.bankAccount?.account || '', pixKey: editForm.bankAccount?.pixKey || '' } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                  <div><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Conta</label><input placeholder="12345-6" value={editForm.bankAccount?.account || ''} onChange={e => setEditForm({ ...editForm, bankAccount: { bankName: editForm.bankAccount?.bankName || '', agency: editForm.bankAccount?.agency || '', account: e.target.value, pixKey: editForm.bankAccount?.pixKey || '' } })} className="w-full bg-slate-50/50 focus:bg-white border border-slate-200 focus:border-[#002b5c] focus:ring-4 focus:ring-blue-900/5 transition-all p-3.5 rounded-xl font-bold outline-none text-sm" /></div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-7">
+                  <div className="sm:col-span-2 group">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Chave PIX</label>
+                    <p className="text-xl font-black text-slate-900 tracking-tight italic">{user.bankAccount?.pixKey || '---'}</p>
+                  </div>
+                  <div className="group">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Banco</label>
+                    <p className="text-xl font-black text-slate-900 tracking-tight italic">{user.bankAccount?.bankName || '---'}</p>
+                  </div>
+                  <div className="group">
+                    <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1.5">Agência / Conta</label>
+                    <p className="text-xl font-black text-slate-900 tracking-tight italic">
+                      {user.bankAccount?.agency || '---'} / {user.bankAccount?.account || '---'}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+            )}
 
             {/* Bottom Section: Button */}
             <div className="w-full sm:w-64">

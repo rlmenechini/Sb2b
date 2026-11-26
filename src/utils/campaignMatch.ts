@@ -19,16 +19,22 @@ export function orderMatchesCampaign(
   if (Number.isNaN(orderTime)) return false;
 
   if (campaign.startDate) {
-    const startDt = new Date(campaign.startDate);
-    startDt.setUTCHours(0, 0, 0, 0);
+    const startRaw = String(campaign.startDate).trim();
+    const startDt = new Date(startRaw);
+    if (!startRaw.includes('T') && !startRaw.includes(':')) {
+      startDt.setUTCHours(0, 0, 0, 0);
+    }
     if (!Number.isNaN(startDt.getTime()) && orderTime < startDt.getTime()) {
       return false;
     }
   }
 
   if (campaign.endDate) {
-    const endDt = new Date(campaign.endDate);
-    endDt.setUTCHours(23, 59, 59, 999);
+    const endRaw = String(campaign.endDate).trim();
+    const endDt = new Date(endRaw);
+    if (!endRaw.includes('T') && !endRaw.includes(':')) {
+      endDt.setUTCHours(23, 59, 59, 999);
+    }
     if (!Number.isNaN(endDt.getTime()) && orderTime > endDt.getTime()) {
       return false;
     }

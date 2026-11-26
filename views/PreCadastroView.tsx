@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../src/lib/supabase';
+import { BankSelect } from '../components/BankSelect';
 import { formatPersonName } from '../src/utils/formatName';
 import { calculateFreight, ShippingQuoteResponse } from '../src/services/superfrete';
 import {
@@ -589,7 +590,11 @@ export default function PreCadastroView({
 
     else if (currentStep === 'bank') {
       const bank = formData.bankAccount;
-      if (!bank.pixKey.trim()) return setErrorMessage('Chave PIX principal é obrigatória.');
+      const hasPix = bank.pixKey.trim().length > 0;
+      const hasBankDetails = bank.bankName.trim().length > 0 && bank.agency.trim().length > 0 && bank.account.trim().length > 0;
+      if (!hasPix && !hasBankDetails) {
+        return setErrorMessage('Informe sua Chave PIX ou os Dados Bancários completos (Banco, Agência e Conta).');
+      }
 
       // Save Request in DB and jump to payment screen!
       setIsLoading(true);
@@ -1327,13 +1332,13 @@ export default function PreCadastroView({
                   <div className="bg-emerald-50/50 border border-emerald-100 p-5 rounded-3xl flex items-center gap-4 mb-2">
                     <Landmark className="text-emerald-600 w-6 h-6 flex-shrink-0" />
                     <div>
-                      <h4 className="text-xs font-black text-emerald-800 uppercase tracking-wider mb-0.5">Dados Bancários</h4>
-                      <p className="text-[10px] text-emerald-700 font-medium">Cadastre sua chave PIX para receber as comissões da plataforma.</p>
+                      <h4 className="text-xs font-black text-emerald-800 uppercase tracking-wider mb-0.5">Dados Bancários ou PIX</h4>
+                      <p className="text-[10px] text-emerald-700 font-medium">Cadastre sua chave PIX ou dados bancários para receber as comissões da plataforma.</p>
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Chave PIX Principal (E-mail, Celular ou CPF) *</label>
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Chave PIX (E-mail, Celular, CPF ou Aleatória)</label>
                     <input
                       type="text"
                       value={formData.bankAccount.pixKey}
@@ -1341,6 +1346,38 @@ export default function PreCadastroView({
                       placeholder="Sua chave PIX"
                       className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
                     />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Banco</label>
+                    <BankSelect
+                      value={formData.bankAccount.bankName}
+                      onChange={bankName => setFormData({ ...formData, bankAccount: { ...formData.bankAccount, bankName } })}
+                      selectClassName="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Agência</label>
+                      <input
+                        type="text"
+                        value={formData.bankAccount.agency}
+                        onChange={e => setFormData({ ...formData, bankAccount: { ...formData.bankAccount, agency: e.target.value } })}
+                        placeholder="Ex: 0001"
+                        className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Conta</label>
+                      <input
+                        type="text"
+                        value={formData.bankAccount.account}
+                        onChange={e => setFormData({ ...formData, bankAccount: { ...formData.bankAccount, account: e.target.value } })}
+                        placeholder="Ex: 12345-6"
+                        className="w-full bg-slate-50 border border-slate-100 focus:border-[#002b5c]/20 px-5 py-4 rounded-2xl font-bold text-slate-800 outline-none transition-all"
+                      />
+                    </div>
                   </div>
                 </div>
               )}

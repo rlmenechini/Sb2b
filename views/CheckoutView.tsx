@@ -63,9 +63,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
-  
+
   const [useCommissionBalance, setUseCommissionBalance] = useState(false);
-  
+
   const availableBalance = useMemo(() => {
     if (!currentUser || currentUser.role === UserRole.CUSTOMER || !commissions || !withdrawalRequests) return 0;
     const today = new Date();
@@ -140,7 +140,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     if (!pixData?.orderId) return;
 
     console.log(`[Realtime] Subscribing to order updates for: ${pixData.orderId}`);
-    
+
     const channel = supabase
       .channel(`payment-status-${pixData.orderId}`)
       .on(
@@ -154,11 +154,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         (payload) => {
           console.log('[Realtime] Order update received:', payload.new);
           const newStatus = payload.new.status;
-          
+
           if (newStatus === 'APPROVED' || newStatus === 'approved') {
             setPixData(null); // Close QR Code modal
             setSuccessMessage("✓ Pagamento realizado com sucesso!");
-            
+
             // Auto-redirect to My Orders after a short celebration
             setTimeout(() => {
               if (onCheckoutSuccess) onCheckoutSuccess(true, 'orders');
@@ -243,7 +243,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
     return () => clearTimeout(timer);
   }, [isProcessing]);
-  
+
   const maskCPF = (v: string) => {
     v = v.replace(/\D/g, "");
     if (v.length <= 11) {
@@ -363,7 +363,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const eligibleSubtotal = useMemo(() => {
     if (!appliedCoupon) return subtotal;
-    
+
     const hasProductRestriction = appliedCoupon.applicableProducts && appliedCoupon.applicableProducts.length > 0;
     const hasCategoryRestriction = appliedCoupon.applicableCategories && appliedCoupon.applicableCategories.length > 0;
     const hasSubcategoryRestriction = appliedCoupon.applicableSubcategories && appliedCoupon.applicableSubcategories.length > 0;
@@ -375,7 +375,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       const matchesProduct = hasProductRestriction && appliedCoupon.applicableProducts?.includes(item.id);
       const matchesCategory = hasCategoryRestriction && appliedCoupon.applicableCategories?.includes(item.categoryId);
       const matchesSubcategory = hasSubcategoryRestriction && item.subCategoryId && appliedCoupon.applicableSubcategories?.includes(item.subCategoryId);
-      
+
       if (matchesProduct || matchesCategory || matchesSubcategory) {
         let itemPrice = item.price;
         const catalogProduct = products.find(p => p.id === item.id);
@@ -408,11 +408,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     let maxSingleDiscount = 0;
 
     bogoCampaigns.forEach(campaign => {
-      const targetIds = (campaign.target_ids && campaign.target_ids.length > 0) 
-        ? campaign.target_ids 
+      const targetIds = (campaign.target_ids && campaign.target_ids.length > 0)
+        ? campaign.target_ids
         : (campaign.product_ids || []);
       const targetType = campaign.target_type || 'PRODUCT';
-      
+
       let eligibleItems = [];
       if (targetType === 'ALL') {
         eligibleItems = selectedItems;
@@ -477,7 +477,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return { currentTier: null };
     }
     const sortedTiers = [...valueCampaign.value_tiers].sort((a: any, b: any) => a.minValue - b.minValue);
-    
+
     // Calculate eligible subtotal based on campaign target
     let eligibleSubtotal = 0;
     const targetType = valueCampaign.target_type || 'ALL';
@@ -1294,7 +1294,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     setIsProcessing(true);
     processingRef.current = true;
     (window as any).__onbio_checkout_lock = true;
-    
+
     // Maintain a stable orderId to prevent duplicates across multiple payment attempts for the same checkout session
     let orderId = currentOrderId;
     if (!orderId) {
@@ -1480,7 +1480,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
           // 3. Process payment with the Edge Function
           console.log('[MP] Initiating payment processing with token:', cardTokenResponse.id);
-          
+
           // 1. Pre-save Skeleton Order (Silent)
           const attemptId = `att_${Date.now()}_${Math.random().toString(36).substring(7)}`;
           await onPlaceOrder(orderData, { silent: true });
@@ -1545,7 +1545,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             // 3. Finalize UI via prop (Clear and Navigate to My Orders)
             releaseLock();
             setSuccessMessage("✓ Pagamento aprovado! Redirecionando para seus pedidos...");
-            
+
             if (onCheckoutSuccess) {
               setTimeout(() => {
                 onCheckoutSuccess(true, 'orders');
@@ -1554,14 +1554,14 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             }
           } else if (paymentResult.status === 'pending' || paymentResult.status === 'in_process') {
             console.log('[MP] Payment pending/in-process! The background worker will update the database status.');
-            
+
             // We NO LONGER update the database here.
             // If we update here, we risk a race condition where we overwrite the worker's result (e.g., if it was immediately rejected).
 
             // Redirect to My Orders so user can track payment status
             releaseLock();
             setSuccessMessage("✓ Pagamento em processamento. Redirecionando para acompanhamento...");
-            
+
             if (onCheckoutSuccess) {
               setTimeout(() => {
                 onCheckoutSuccess(true, 'orders');
@@ -1573,7 +1573,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             setErrorMessage(`❌ ${friendlyMsg}. O pagamento foi recusado. Redirecionando para seus pedidos...`);
             setShowValidationAlert(true);
             window.scrollTo({ top: 0, behavior: 'smooth' });
-            
+
             // Redirect and clear cart on failure because order was already created at line 1002
             if (onCheckoutSuccess) {
               setTimeout(() => {
@@ -1589,7 +1589,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           setShowValidationAlert(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
           sessionStorage.removeItem(`onbio_pay_lock_global`);
-          
+
           // Redirect on major error too if order was already created
           if (onCheckoutSuccess) {
             setTimeout(() => {
@@ -1713,12 +1713,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             payment2: splitMode === PaymentMethod.CARD_PIX
               ? { type: 'PIX', amount: splitAmount2, payment_method_id: 'pix', installments: 1 }
               : {
-                  type: 'CARD',
-                  amount: splitAmount2,
-                  token: card2Auth!.token,
-                  payment_method_id: card2Auth!.paymentMethodId,
-                  installments: installments2
-                },
+                type: 'CARD',
+                amount: splitAmount2,
+                token: card2Auth!.token,
+                payment_method_id: card2Auth!.paymentMethodId,
+                installments: installments2
+              },
             payerEmail: cleanEmail,
             description: `Pagamento Pedido #${orderId}`,
             identificationType: cleanCpf.length > 11 ? 'CNPJ' : 'CPF',
@@ -1847,7 +1847,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
           if (paymentResult?.point_of_interaction?.transaction_data) {
             const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
-            
+
             // Atomic Order Creation (PIX)
             const finalOrder: Order = {
               ...orderData,
@@ -1870,12 +1870,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               orderId: finalOrder.id,
               createdAt: new Date().toISOString()
             });
-            
+
             // CLEAR CART IMMEDIATELY (to prevent duplicates) but DO NOT redirect yet
             if (onCheckoutSuccess) {
               onCheckoutSuccess(false); // false = don't redirect
             }
-            
+
             releaseLock();
           } else {
             throw new Error('QR Code não gerado pelo Mercado Pago');
@@ -1886,13 +1886,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           setShowValidationAlert(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
           sessionStorage.removeItem(`onbio_pay_lock_global`);
-          
+
           if (onCheckoutSuccess) {
             setTimeout(() => {
               onCheckoutSuccess(true, 'orders');
             }, 4000);
           }
-          
+
           releaseLock();
         }
       }).catch(err => {
@@ -1980,22 +1980,22 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <h3 className="text-3xl font-black text-[#002b5c] italic tracking-tight uppercase">Pagamento via Pix</h3>
               <p className="text-slate-500 font-medium text-sm">Abra o aplicativo do seu banco e escaneie o código abaixo para finalizar a compra de forma instantânea.</p>
             </div>
-            
+
             <div className="bg-slate-50 p-6 rounded-[2rem] border-2 border-dashed border-slate-200 w-full flex flex-col justify-center items-center shadow-inner gap-2">
               <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-56 h-56 object-contain" />
               <PixTimer createdAt={pixData.createdAt} />
             </div>
-            
+
             <div className="w-full space-y-3">
               <p className="text-[10px] font-black uppercase text-slate-400 text-center tracking-widest">Ou copie o código Pix Copia e Cola:</p>
               <div className="flex bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden p-1 shadow-sm">
-                <input 
-                  type="text" 
-                  readOnly 
-                  value={pixData.payload} 
+                <input
+                  type="text"
+                  readOnly
+                  value={pixData.payload}
                   className="flex-1 bg-transparent px-4 text-xs font-mono font-medium text-slate-600 outline-none"
                 />
-                <button 
+                <button
                   onClick={() => {
                     navigator.clipboard.writeText(pixData.payload);
                     setSuccessMessage("Código Pix copiado com sucesso!");
@@ -2139,134 +2139,134 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           {checkoutStep === 1 && (
             <>
               <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-2 text-[#002b5c]">
-                <MapPin size={20} />
-                <h3 className="text-base font-bold text-[#002b5c]">Endereço de Entrega</h3>
-              </div>
-              {currentUser && (
-                <button
-                  onClick={() => setIsCustomAddress(!isCustomAddress)}
-                  className="flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-blue-600 hover:text-blue-800 transition-colors bg-blue-50 px-3 py-1.5 rounded-lg"
-                >
-                  {isCustomAddress ? <UserIcon size={12} /> : <Plus size={12} />}
-                  {isCustomAddress ? 'Meu endereço padrão' : 'Outro endereço'}
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between ml-1">
-                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest">CEP de Destino</label>
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-2 text-[#002b5c]">
+                    <MapPin size={20} />
+                    <h3 className="text-base font-bold text-[#002b5c]">Endereço de Entrega</h3>
                   </div>
-                  <div className="flex gap-2">
-                    <input
-                      placeholder="00000-000"
-                      value={address.zipCode}
-                      onChange={e => setAddress({ ...address, zipCode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
-                      className="flex-1 bg-slate-50 border border-slate-100 px-3 py-1.5 font-black text-slate-900 rounded-lg outline-none focus:border-[#002b5c] transition-all text-xs"
-                    />
+                  {currentUser && (
                     <button
-                      onClick={handleCalculateShipping}
-                      disabled={isSearching || cart.length === 0}
-                      className="bg-[#002b5c] text-white px-4 rounded-lg font-black text-[10px] uppercase tracking-widest hover:brightness-110 transition-all flex items-center justify-center gap-2 shadow-sm min-w-[100px] disabled:opacity-50 h-9"
+                      onClick={() => setIsCustomAddress(!isCustomAddress)}
+                      className="flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-blue-600 hover:text-blue-800 transition-colors bg-blue-50 px-3 py-1.5 rounded-lg"
                     >
-                      {isSearching ? <Loader2 className="animate-spin" size={14} /> : 'CALCULAR'}
+                      {isCustomAddress ? <UserIcon size={12} /> : <Plus size={12} />}
+                      {isCustomAddress ? 'Meu endereço padrão' : 'Outro endereço'}
                     </button>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between ml-1">
+                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest">CEP de Destino</label>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          placeholder="00000-000"
+                          value={address.zipCode}
+                          onChange={e => setAddress({ ...address, zipCode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+                          className="flex-1 bg-slate-50 border border-slate-100 px-3 py-1.5 font-black text-slate-900 rounded-lg outline-none focus:border-[#002b5c] transition-all text-xs"
+                        />
+                        <button
+                          onClick={handleCalculateShipping}
+                          disabled={isSearching || cart.length === 0}
+                          className="bg-[#002b5c] text-white px-4 rounded-lg font-black text-[10px] uppercase tracking-widest hover:brightness-110 transition-all flex items-center justify-center gap-2 shadow-sm min-w-[100px] disabled:opacity-50 h-9"
+                        >
+                          {isSearching ? <Loader2 className="animate-spin" size={14} /> : 'CALCULAR'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
+
+                  {!isCustomAddress && currentUser && (
+                    <div className="bg-slate-50/50 border border-slate-100 p-4 rounded-xl flex items-center justify-between group">
+                      <div className="space-y-0.5">
+                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Endereço de Entrega</p>
+                        <p className="text-xs font-bold text-slate-700">
+                          {address.street}, {address.number} {address.complement ? ` - ${address.complement}` : ''}
+                        </p>
+                        <p className="text-[10px] text-slate-500">
+                          {address.neighborhood} • {address.city}/{address.state} • {address.zipCode}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => setIsCustomAddress(true)}
+                        className="p-2 text-[#002b5c] hover:bg-white rounded-lg transition-all shadow-sm flex items-center gap-1.5"
+                      >
+                        <Edit size={14} />
+                        <span className="text-[9px] font-black uppercase tracking-widest">ALTERAR</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {(isCustomAddress || !currentUser) && (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-2 animate-in slide-in-from-top-2">
+                      <div className="md:col-span-9 space-y-1">
+                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Rua / Logradouro</label>
+                        <input value={address.street} onChange={e => setAddress({ ...address, street: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
+                      </div>
+                      <div className="md:col-span-3 space-y-1">
+                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Número</label>
+                        <input value={address.number} onChange={e => setAddress({ ...address, number: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
+                      </div>
+                      <div className="md:col-span-12 space-y-1">
+                        <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Complemento (Opcional)</label>
+                        <input value={address.complement} onChange={e => setAddress({ ...address, complement: e.target.value })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
+                      </div>
+                      <div className="md:col-span-12 grid grid-cols-1 md:grid-cols-12 gap-2">
+                        <div className="md:col-span-5 space-y-1">
+                          <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Bairro</label>
+                          <input value={address.neighborhood} onChange={e => setAddress({ ...address, neighborhood: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
+                        </div>
+                        <div className="md:col-span-5 space-y-1">
+                          <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Cidade</label>
+                          <input value={address.city} onChange={e => setAddress({ ...address, city: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
+                        </div>
+                        <div className="md:col-span-2 space-y-1">
+                          <label className="text-[8px] font-black uppercase text-slate-400 ml-1">UF</label>
+                          <input maxLength={2} value={address.state} onChange={e => setAddress({ ...address, state: e.target.value.toUpperCase() })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-black text-center text-xs" />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* CPF e Email automatizados do cadastro */}
+
+                  {shippingOptions.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-4 animate-in fade-in">
+                      {shippingOptions.map((opt) => (
+                        <button
+                          key={opt.id}
+                          onClick={() => setSelectedShipping(opt)}
+                          className={`flex items-center justify-between p-3.5 rounded-xl border-2 transition-all group ${selectedShipping?.id === opt.id ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
+                        >
+                          <div className="text-left">
+                            <p className="text-[10px] font-black text-slate-900 uppercase tracking-widest leading-tight">{opt.company} {opt.name}</p>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <Clock size={8} className="text-slate-400" />
+                              <p className="text-[9px] font-bold text-slate-400 italic">Chega em {opt.days} dias úteis</p>
+                            </div>
+                          </div>
+                          <span className="text-base font-black text-[#002b5c] italic">R$ {formatCurrency(opt.price)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {!isCustomAddress && currentUser && (
-                <div className="bg-slate-50/50 border border-slate-100 p-4 rounded-xl flex items-center justify-between group">
-                  <div className="space-y-0.5">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Endereço de Entrega</p>
-                    <p className="text-xs font-bold text-slate-700">
-                      {address.street}, {address.number} {address.complement ? ` - ${address.complement}` : ''}
-                    </p>
-                    <p className="text-[10px] text-slate-500">
-                      {address.neighborhood} • {address.city}/{address.state} • {address.zipCode}
-                    </p>
-                  </div>
+              {selectedShipping && (
+                <div className="flex justify-end mt-4">
                   <button
-                    onClick={() => setIsCustomAddress(true)}
-                    className="p-2 text-[#002b5c] hover:bg-white rounded-lg transition-all shadow-sm flex items-center gap-1.5"
+                    onClick={() => { setCheckoutStep(2); window.scrollTo(0, 0); }}
+                    className="bg-[#05a31a] hover:bg-[#048815] text-white px-8 py-4 rounded-full font-black text-sm uppercase tracking-wider transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
                   >
-                    <Edit size={14} />
-                    <span className="text-[9px] font-black uppercase tracking-widest">ALTERAR</span>
+                    Continuar para Pagamento <ArrowRight size={18} />
                   </button>
                 </div>
               )}
-
-              {(isCustomAddress || !currentUser) && (
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-2 animate-in slide-in-from-top-2">
-                  <div className="md:col-span-9 space-y-1">
-                    <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Rua / Logradouro</label>
-                    <input value={address.street} onChange={e => setAddress({ ...address, street: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
-                  </div>
-                  <div className="md:col-span-3 space-y-1">
-                    <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Número</label>
-                    <input value={address.number} onChange={e => setAddress({ ...address, number: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
-                  </div>
-                  <div className="md:col-span-12 space-y-1">
-                    <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Complemento (Opcional)</label>
-                    <input value={address.complement} onChange={e => setAddress({ ...address, complement: e.target.value })} placeholder="Apto, Bloco, etc." className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
-                  </div>
-                  <div className="md:col-span-12 grid grid-cols-1 md:grid-cols-12 gap-2">
-                    <div className="md:col-span-5 space-y-1">
-                      <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Bairro</label>
-                      <input value={address.neighborhood} onChange={e => setAddress({ ...address, neighborhood: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
-                    </div>
-                    <div className="md:col-span-5 space-y-1">
-                      <label className="text-[8px] font-black uppercase text-slate-400 ml-1">Cidade</label>
-                      <input value={address.city} onChange={e => setAddress({ ...address, city: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-bold text-xs" />
-                    </div>
-                    <div className="md:col-span-2 space-y-1">
-                      <label className="text-[8px] font-black uppercase text-slate-400 ml-1">UF</label>
-                      <input maxLength={2} value={address.state} onChange={e => setAddress({ ...address, state: e.target.value.toUpperCase() })} className="w-full bg-slate-50 border border-slate-100 px-3 py-1.5 rounded-lg font-black text-center text-xs" />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* CPF e Email automatizados do cadastro */}
-
-              {shippingOptions.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-4 animate-in fade-in">
-                  {shippingOptions.map((opt) => (
-                    <button
-                      key={opt.id}
-                      onClick={() => setSelectedShipping(opt)}
-                      className={`flex items-center justify-between p-3.5 rounded-xl border-2 transition-all group ${selectedShipping?.id === opt.id ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
-                    >
-                      <div className="text-left">
-                        <p className="text-[10px] font-black text-slate-900 uppercase tracking-widest leading-tight">{opt.company} {opt.name}</p>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <Clock size={8} className="text-slate-400" />
-                          <p className="text-[9px] font-bold text-slate-400 italic">Chega em {opt.days} dias úteis</p>
-                        </div>
-                      </div>
-                      <span className="text-base font-black text-[#002b5c] italic">R$ {formatCurrency(opt.price)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {selectedShipping && (
-            <div className="flex justify-end mt-4">
-               <button
-                 onClick={() => { setCheckoutStep(2); window.scrollTo(0, 0); }}
-                 className="bg-[#05a31a] hover:bg-[#048815] text-white px-8 py-4 rounded-full font-black text-sm uppercase tracking-wider transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2"
-               >
-                 Continuar para Pagamento <ArrowRight size={18} />
-               </button>
-            </div>
-          )}
-          </>
+            </>
           )}
 
           {checkoutStep === 2 && (
@@ -2276,508 +2276,509 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest hover:text-[#002b5c]">Voltar para Frete</span>
               </div>
 
-          {selectedShipping || pixData ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-4">
-              <div className="flex items-center gap-2 text-[#002b5c]">
-                <ShieldCheck size={20} />
-                <h3 className="text-base font-bold text-[#002b5c]">Pagamento</h3>
-              </div>
-
-              {availableBalance > 0 && (
-                <div className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col gap-2 ${useCommissionBalance ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`} onClick={() => setUseCommissionBalance(!useCommissionBalance)}>
-                  <div className="flex justify-between items-center">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${useCommissionBalance ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-100 text-slate-400'}`}>
-                        <Wallet size={18} />
-                      </div>
-                      <div>
-                        <p className={`font-black text-[10px] uppercase tracking-tight leading-none ${useCommissionBalance ? 'text-emerald-700' : 'text-slate-700'}`}>Usar Saldo</p>
-                        <p className="text-[9px] font-bold text-slate-400 mt-1 leading-none">Disponível: R$ {formatCurrency(availableBalance)}</p>
-                      </div>
-                    </div>
-                    <div className={`w-10 h-5 rounded-full flex items-center px-1 transition-colors ${useCommissionBalance ? 'bg-emerald-500' : 'bg-slate-200'}`}>
-                      <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${useCommissionBalance ? 'translate-x-5' : 'translate-x-0'}`} />
-                    </div>
+              {selectedShipping || pixData ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-4">
+                  <div className="flex items-center gap-2 text-[#002b5c]">
+                    <ShieldCheck size={20} />
+                    <h3 className="text-base font-bold text-[#002b5c]">Pagamento</h3>
                   </div>
-                  {useCommissionBalance && (
-                    <p className="text-[10px] text-emerald-600 font-bold ml-11 leading-none">
-                      (-) Abatimento de R$ {formatCurrency(usedBalance)} no pedido
-                    </p>
-                  )}
-                </div>
-              )}
 
-              {total > 0 && (
-                <>
-                  {availableBalance > 0 && useCommissionBalance && (
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mt-2 ml-1">Completar o restante via:</p>
-                  )}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {[
-                      { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
-                      { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
-                      { type: PaymentMethod.CARD_PIX, icon: <CreditCard size={18} />, label: 'Cartão + Pix', sub: 'Dividido' },
-                      { type: PaymentMethod.CARD_CARD, icon: <CreditCard size={18} />, label: '2 Cartões', sub: 'Dividido' },
-                    ].map((m) => (
-                      <button
-                        key={m.type}
-                        onClick={() => {
-                          setPaymentMethod(m.type as any);
-                          setTwoCardStep(1);
-                          if (showValidationAlert) setShowValidationAlert(false);
-                        }}
-                        className={`flex items-center gap-2.5 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
-                      >
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
-                        <div className="min-w-0">
-                          <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none truncate">{m.label}</p>
-                          <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none truncate">{m.sub}</p>
+                  {availableBalance > 0 && (
+                    <div className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col gap-2 ${useCommissionBalance ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`} onClick={() => setUseCommissionBalance(!useCommissionBalance)}>
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${useCommissionBalance ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-100 text-slate-400'}`}>
+                            <Wallet size={18} />
+                          </div>
+                          <div>
+                            <p className={`font-black text-[10px] uppercase tracking-tight leading-none ${useCommissionBalance ? 'text-emerald-700' : 'text-slate-700'}`}>Usar Saldo</p>
+                            <p className="text-[9px] font-bold text-slate-400 mt-1 leading-none">Disponível: R$ {formatCurrency(availableBalance)}</p>
+                          </div>
                         </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {isSplitPayment && !pixData && (
-                    <div className="bg-blue-50/40 border border-blue-100 rounded-xl p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <p className="text-[10px] font-black uppercase text-[#002b5c] tracking-widest">
-                          Divisão do Pagamento (Total: R$ {formatCurrency(total)})
+                        <div className={`w-10 h-5 rounded-full flex items-center px-1 transition-colors ${useCommissionBalance ? 'bg-emerald-500' : 'bg-slate-200'}`}>
+                          <div className={`w-3 h-3 bg-white rounded-full shadow-sm transition-transform ${useCommissionBalance ? 'translate-x-5' : 'translate-x-0'}`} />
+                        </div>
+                      </div>
+                      {useCommissionBalance && (
+                        <p className="text-[10px] text-emerald-600 font-bold ml-11 leading-none">
+                          (-) Abatimento de R$ {formatCurrency(usedBalance)} no pedido
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setSplitAmount1Str((total / 2).toFixed(2).replace('.', ','))}
-                          className="text-[9px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-2.5 py-1 rounded-lg"
-                        >
-                          Dividir 50% / 50%
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
-                            Valor no Cartão 1 (R$)
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={splitAmount1Str}
-                            onChange={e => setSplitAmount1Str(e.target.value.replace(/[^0-9.,]/g, ''))}
-                            placeholder="0,00"
-                            className="w-full bg-white border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-[#002b5c] outline-none focus:border-[#002b5c]"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
-                            {paymentMethod === PaymentMethod.CARD_PIX ? 'Valor no Pix (R$)' : 'Valor no Cartão 2 (R$)'}
-                          </label>
-                          <div className="w-full bg-slate-100 border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-slate-700 tabular-nums">
-                            R$ {formatCurrency(splitAmount2)}
-                          </div>
-                        </div>
-                      </div>
+                      )}
                     </div>
                   )}
-                </>
-              )}
 
-              {paymentMethod === PaymentMethod.CARD_CARD && total > 0 && twoCardStep === 2 && (
-                <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[9px] font-black uppercase text-emerald-700 tracking-widest">✓ Cartão 1 Preenchido</p>
-                    <p className="text-xs font-bold text-slate-700 truncate">
-                      {selectedCardId !== 'new'
-                        ? `Final ${savedCards.find(c => c.id === selectedCardId)?.lastFour || '****'}`
-                        : `Final ${cardData.number.replace(/\s/g, '').slice(-4) || '****'}`} • R$ {formatCurrency(splitAmount1)} • {installments}x
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTwoCardStep(1)}
-                    className="text-[10px] font-black uppercase tracking-wider text-[#002b5c] bg-white border border-slate-200 hover:border-[#002b5c] px-3 py-1.5 rounded-lg shrink-0 transition-all"
-                  >
-                    Alterar
-                  </button>
-                </div>
-              )}
-
-              {isCardPayment && total > 0 && (paymentMethod !== PaymentMethod.CARD_CARD || twoCardStep === 1) && (
-                <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                    <div className="flex items-center gap-2">
-                      <CardIcon className="text-[#002b5c]" size={16} />
-                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">
-                        {isSplitPayment ? `Cartão 1 — R$ ${formatCurrency(splitAmount1)}` : 'Cartão'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="md:col-span-2 space-y-2">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Cartão para Pagamento</label>
-                      <select
-                        value={selectedCardId}
-                        onChange={e => {
-                          setSelectedCardId(e.target.value);
-                          if (e.target.value !== 'new') {
-                            const card = savedCards.find(c => c.id === e.target.value);
-                            if (card) {
-                              setCardData({
-                                number: '**** **** **** ' + card.lastFour,
-                                name: card.holderName,
-                                expiry: card.expiry,
-                                cvv: ''
-                              });
-                            }
-                          } else {
-                            setCardData({ number: '', name: '', expiry: '', cvv: '' });
-                          }
-                        }}
-                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                      >
-                        <option value="new">Novo cartão</option>
-                        {savedCards.map(c => (
-                          <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {selectedCardId === 'new' && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 animate-in slide-in-from-top-2">
-                        <div className="md:col-span-2 space-y-1">
-                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Número do Cartão</label>
-                          <input
-                            placeholder="0000 0000 0000 0000"
-                            value={cardData.number}
-                            onChange={e => {
-                              const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
-                              const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
-                              setCardData({ ...cardData, number: formatted });
+                  {total > 0 && (
+                    <>
+                      {availableBalance > 0 && useCommissionBalance && (
+                        <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mt-2 ml-1">Completar o restante via:</p>
+                      )}
+                      <div className="grid grid-cols-2 gap-3">
+                        {[
+                          { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
+                          { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
+                          // Desabilitado temporariamente:
+                          // { type: PaymentMethod.CARD_PIX, icon: <CreditCard size={18} />, label: 'Cartão + Pix', sub: 'Dividido' },
+                          // { type: PaymentMethod.CARD_CARD, icon: <CreditCard size={18} />, label: '2 Cartões', sub: 'Dividido' },
+                        ].map((m) => (
+                          <button
+                            key={m.type}
+                            onClick={() => {
+                              setPaymentMethod(m.type as any);
+                              setTwoCardStep(1);
+                              if (showValidationAlert) setShowValidationAlert(false);
                             }}
-                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs tracking-widest"
-                            inputMode="numeric"
-                            maxLength={19}
-                          />
-                        </div>
-
-                        <div className="md:col-span-2 space-y-1">
-                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome no Cartão</label>
-                          <input
-                            placeholder="Como impresso no cartão"
-                            value={cardData.name}
-                            onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })}
-                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 md:col-span-2">
-                          <div className="space-y-1">
-                            <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Validade</label>
-                            <input
-                              placeholder="MM/AA"
-                              value={cardData.expiry}
-                              onChange={e => {
-                                const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
-                                const formatted = raw.length > 2 ? raw.slice(0, 2) + '/' + raw.slice(2) : raw;
-                                setCardData({ ...cardData, expiry: formatted });
-                              }}
-                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                              inputMode="numeric"
-                              maxLength={5}
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV</label>
-                            <input
-                              placeholder="000"
-                              value={cardData.cvv}
-                              onChange={e => setCardData({ ...cardData, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })}
-                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                              inputMode="numeric"
-                              maxLength={4}
-                              type="password"
-                            />
-                          </div>
-                        </div>
+                            className={`flex items-center gap-2.5 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
+                          >
+                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
+                            <div className="min-w-0">
+                              <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none truncate">{m.label}</p>
+                              <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none truncate">{m.sub}</p>
+                            </div>
+                          </button>
+                        ))}
                       </div>
-                      )}
 
-                    <div className="md:col-span-2 space-y-2">
-                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Parcelas</label>
-                      <select
-                        value={installments}
-                        onChange={e => setInstallments(Number(e.target.value))}
-                        disabled={isFetchingInstallments}
-                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-sm disabled:opacity-50"
-                      >
-                        {installmentOptions.length > 0 ? (
-                          installmentOptions.map(opt => (
-                            <option key={opt.installments} value={opt.installments}>
-                              {opt.recommended_message}
-                            </option>
-                          ))
-                        ) : (
-                          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
-                            <option key={i} value={i}>
-                              {i}x de R$ {formatCurrency((isSplitPayment ? splitAmount1 : total) / i)} {i === 1 ? '(à vista)' : ''}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      {isFetchingInstallments && (
-                        <div className="flex items-center gap-2 mt-1 ml-1">
-                          <Loader2 size={10} className="animate-spin text-blue-500" />
-                          <span className="text-[8px] font-bold text-slate-400 uppercase italic">Calculando taxas...</span>
+                      {isSplitPayment && !pixData && (
+                        <div className="bg-blue-50/40 border border-blue-100 rounded-xl p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[10px] font-black uppercase text-[#002b5c] tracking-widest">
+                              Divisão do Pagamento (Total: R$ {formatCurrency(total)})
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setSplitAmount1Str((total / 2).toFixed(2).replace('.', ','))}
+                              className="text-[9px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-2.5 py-1 rounded-lg"
+                            >
+                              Dividir 50% / 50%
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
+                                Valor no Cartão 1 (R$)
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={splitAmount1Str}
+                                onChange={e => setSplitAmount1Str(e.target.value.replace(/[^0-9.,]/g, ''))}
+                                placeholder="0,00"
+                                className="w-full bg-white border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-[#002b5c] outline-none focus:border-[#002b5c]"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
+                                {paymentMethod === PaymentMethod.CARD_PIX ? 'Valor no Pix (R$)' : 'Valor no Cartão 2 (R$)'}
+                              </label>
+                              <div className="w-full bg-slate-100 border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-slate-700 tabular-nums">
+                                R$ {formatCurrency(splitAmount2)}
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       )}
-                    </div>
-
-                    {selectedCardId === 'new' && currentUser && (
-                      <div className="md:col-span-2 flex items-center gap-2 px-2">
-                        <input
-                          type="checkbox"
-                          id="saveCard"
-                          checked={shouldSaveCard}
-                          onChange={e => setShouldSaveCard(e.target.checked)}
-                          className="w-4 h-4 rounded text-[#002b5c]"
-                        />
-                        <label htmlFor="saveCard" className="text-[10px] font-black text-slate-400 uppercase tracking-widest cursor-pointer">Salvar este cartão para a próxima compra</label>
-                      </div>
-                    )}
-                  </div>
-
-                  {selectedCardId !== 'new' && (
-                    <div className="p-6 bg-[#002b5c]/5 rounded-2xl border border-[#002b5c]/10 flex items-center gap-4">
-                      <Lock className="text-[#002b5c]" size={20} />
-                      <div>
-                        <p className="text-[11px] font-black text-[#002b5c] uppercase">Pagamento Seguro</p>
-                        <p className="text-[10px] text-slate-500 font-medium">Usando seu cartão final {savedCards.find(c => c.id === selectedCardId)?.lastFour}</p>
-                      </div>
-                    </div>
+                    </>
                   )}
 
-                  {paymentMethod === PaymentMethod.CARD_CARD && twoCardStep === 1 && (
-                    <div className="pt-2 flex justify-end">
+                  {paymentMethod === PaymentMethod.CARD_CARD && total > 0 && twoCardStep === 2 && (
+                    <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[9px] font-black uppercase text-emerald-700 tracking-widest">✓ Cartão 1 Preenchido</p>
+                        <p className="text-xs font-bold text-slate-700 truncate">
+                          {selectedCardId !== 'new'
+                            ? `Final ${savedCards.find(c => c.id === selectedCardId)?.lastFour || '****'}`
+                            : `Final ${cardData.number.replace(/\s/g, '').slice(-4) || '****'}`} • R$ {formatCurrency(splitAmount1)} • {installments}x
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          const isCard1Ready =
-                            selectedCardId !== 'new' ||
-                            (cardData.number.replace(/\s/g, '').length >= 13 &&
-                              cardData.name.trim().length > 0 &&
-                              cardData.expiry.length === 5 &&
-                              cardData.cvv.length >= 3);
-                          if (!isCard1Ready) {
-                            setErrorMessage('Preencha todos os dados do Cartão 1 antes de continuar para o Cartão 2.');
-                            setShowValidationAlert(true);
-                            return;
-                          }
-                          setErrorMessage(null);
-                          setShowValidationAlert(false);
-                          setTwoCardStep(2);
-                        }}
-                        className="w-full sm:w-auto bg-[#002b5c] hover:brightness-110 text-white px-6 py-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                        onClick={() => setTwoCardStep(1)}
+                        className="text-[10px] font-black uppercase tracking-wider text-[#002b5c] bg-white border border-slate-200 hover:border-[#002b5c] px-3 py-1.5 rounded-lg shrink-0 transition-all"
                       >
-                        Continuar para o Cartão 2 <ArrowRight size={15} />
+                        Alterar
                       </button>
                     </div>
                   )}
-                </div>
-              )}
 
-              {paymentMethod === PaymentMethod.CARD_CARD && total > 0 && twoCardStep === 2 && (
-                <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
-                  <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-                    <CardIcon className="text-[#002b5c]" size={16} />
-                    <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">
-                      Cartão 2 — R$ {formatCurrency(splitAmount2)}
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Cartão 2 para Pagamento</label>
-                      <select
-                        value={selectedCard2Id}
-                        onChange={e => {
-                          setSelectedCard2Id(e.target.value);
-                          if (e.target.value !== 'new') {
-                            const card = savedCards.find(c => c.id === e.target.value);
-                            if (card) {
-                              setCard2Data({
-                                number: '**** **** **** ' + card.lastFour,
-                                name: card.holderName,
-                                expiry: card.expiry,
-                                cvv: ''
-                              });
-                            }
-                          } else {
-                            setCard2Data({ number: '', name: '', expiry: '', cvv: '' });
-                          }
-                        }}
-                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                      >
-                        <option value="new">Novo cartão</option>
-                        {savedCards.map(c => (
-                          <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {selectedCard2Id === 'new' && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 animate-in slide-in-from-top-2">
-                        <div className="md:col-span-2 space-y-1">
-                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Número do Cartão 2</label>
-                          <input
-                            placeholder="0000 0000 0000 0000"
-                            value={card2Data.number}
+                  {isCardPayment && total > 0 && (paymentMethod !== PaymentMethod.CARD_CARD || twoCardStep === 1) && (
+                    <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <div className="flex items-center gap-2">
+                          <CardIcon className="text-[#002b5c]" size={16} />
+                          <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">
+                            {isSplitPayment ? `Cartão 1 — R$ ${formatCurrency(splitAmount1)}` : 'Cartão'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="md:col-span-2 space-y-2">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Cartão para Pagamento</label>
+                          <select
+                            value={selectedCardId}
                             onChange={e => {
-                              const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
-                              const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
-                              setCard2Data({ ...card2Data, number: formatted });
+                              setSelectedCardId(e.target.value);
+                              if (e.target.value !== 'new') {
+                                const card = savedCards.find(c => c.id === e.target.value);
+                                if (card) {
+                                  setCardData({
+                                    number: '**** **** **** ' + card.lastFour,
+                                    name: card.holderName,
+                                    expiry: card.expiry,
+                                    cvv: ''
+                                  });
+                                }
+                              } else {
+                                setCardData({ number: '', name: '', expiry: '', cvv: '' });
+                              }
                             }}
-                            className={`w-full bg-white border px-4 py-2 rounded-lg font-black outline-none transition-all text-xs tracking-widest ${isSameTwoCards ? 'border-red-400 text-red-600 focus:border-red-500' : 'border-slate-200 text-[#002b5c] focus:border-[#002b5c]'}`}
-                            inputMode="numeric"
-                            maxLength={19}
-                          />
+                            className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                          >
+                            <option value="new">Novo cartão</option>
+                            {savedCards.map(c => (
+                              <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
+                            ))}
+                          </select>
                         </div>
 
-                        <div className="md:col-span-2 space-y-1">
-                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome no Cartão 2</label>
-                          <input
-                            placeholder="Como impresso no cartão"
-                            value={card2Data.name}
-                            onChange={e => setCard2Data({ ...card2Data, name: e.target.value.toUpperCase() })}
-                            className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                          />
-                        </div>
+                        {selectedCardId === 'new' && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 animate-in slide-in-from-top-2">
+                            <div className="md:col-span-2 space-y-1">
+                              <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Número do Cartão</label>
+                              <input
+                                placeholder="0000 0000 0000 0000"
+                                value={cardData.number}
+                                onChange={e => {
+                                  const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
+                                  const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
+                                  setCardData({ ...cardData, number: formatted });
+                                }}
+                                className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs tracking-widest"
+                                inputMode="numeric"
+                                maxLength={19}
+                              />
+                            </div>
 
-                        <div className="grid grid-cols-2 gap-2 md:col-span-2">
-                          <div className="space-y-1">
-                            <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Validade</label>
-                            <input
-                              placeholder="MM/AA"
-                              value={card2Data.expiry}
-                              onChange={e => {
-                                const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
-                                const formatted = raw.length > 2 ? raw.slice(0, 2) + '/' + raw.slice(2) : raw;
-                                setCard2Data({ ...card2Data, expiry: formatted });
-                              }}
-                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                              inputMode="numeric"
-                              maxLength={5}
-                            />
+                            <div className="md:col-span-2 space-y-1">
+                              <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome no Cartão</label>
+                              <input
+                                placeholder="Como impresso no cartão"
+                                value={cardData.name}
+                                onChange={e => setCardData({ ...cardData, name: e.target.value.toUpperCase() })}
+                                className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 md:col-span-2">
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Validade</label>
+                                <input
+                                  placeholder="MM/AA"
+                                  value={cardData.expiry}
+                                  onChange={e => {
+                                    const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                    const formatted = raw.length > 2 ? raw.slice(0, 2) + '/' + raw.slice(2) : raw;
+                                    setCardData({ ...cardData, expiry: formatted });
+                                  }}
+                                  className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                                  inputMode="numeric"
+                                  maxLength={5}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV</label>
+                                <input
+                                  placeholder="000"
+                                  value={cardData.cvv}
+                                  onChange={e => setCardData({ ...cardData, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                                  className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                                  inputMode="numeric"
+                                  maxLength={4}
+                                  type="password"
+                                />
+                              </div>
+                            </div>
                           </div>
-                          <div className="space-y-1">
-                            <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV</label>
-                            <input
-                              placeholder="000"
-                              value={card2Data.cvv}
-                              onChange={e => setCard2Data({ ...card2Data, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })}
-                              className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
-                              inputMode="numeric"
-                              maxLength={4}
-                              type="password"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {isSameTwoCards && (
-                      <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 rounded-xl text-xs font-bold">
-                        <AlertCircle size={15} className="shrink-0" />
-                        <span>Você informou o mesmo cartão do Cartão 1. Utilize um segundo cartão diferente.</span>
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Parcelas (Cartão 2)</label>
-                      <select
-                        value={installments2}
-                        onChange={e => setInstallments2(Number(e.target.value))}
-                        disabled={isFetchingInstallments2}
-                        className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-sm disabled:opacity-50"
-                      >
-                        {installment2Options.length > 0 ? (
-                          installment2Options.map(opt => (
-                            <option key={opt.installments} value={opt.installments}>
-                              {opt.recommended_message}
-                            </option>
-                          ))
-                        ) : (
-                          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
-                            <option key={i} value={i}>
-                              {i}x de R$ {formatCurrency(splitAmount2 / i)} {i === 1 ? '(à vista)' : ''}
-                            </option>
-                          ))
                         )}
-                      </select>
-                    </div>
 
-                    {selectedCard2Id === 'new' && currentUser && (
-                      <div className="flex items-center gap-2 px-2">
-                        <input
-                          type="checkbox"
-                          id="saveCard2"
-                          checked={shouldSaveCard2}
-                          onChange={e => setShouldSaveCard2(e.target.checked)}
-                          className="w-4 h-4 rounded text-[#002b5c]"
-                        />
-                        <label htmlFor="saveCard2" className="text-[10px] font-black text-slate-400 uppercase tracking-widest cursor-pointer">Salvar este cartão para a próxima compra</label>
+                        <div className="md:col-span-2 space-y-2">
+                          <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Parcelas</label>
+                          <select
+                            value={installments}
+                            onChange={e => setInstallments(Number(e.target.value))}
+                            disabled={isFetchingInstallments}
+                            className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-sm disabled:opacity-50"
+                          >
+                            {installmentOptions.length > 0 ? (
+                              installmentOptions.map(opt => (
+                                <option key={opt.installments} value={opt.installments}>
+                                  {opt.recommended_message}
+                                </option>
+                              ))
+                            ) : (
+                              [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
+                                <option key={i} value={i}>
+                                  {i}x de R$ {formatCurrency((isSplitPayment ? splitAmount1 : total) / i)} {i === 1 ? '(à vista)' : ''}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                          {isFetchingInstallments && (
+                            <div className="flex items-center gap-2 mt-1 ml-1">
+                              <Loader2 size={10} className="animate-spin text-blue-500" />
+                              <span className="text-[8px] font-bold text-slate-400 uppercase italic">Calculando taxas...</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {selectedCardId === 'new' && currentUser && (
+                          <div className="md:col-span-2 flex items-center gap-2 px-2">
+                            <input
+                              type="checkbox"
+                              id="saveCard"
+                              checked={shouldSaveCard}
+                              onChange={e => setShouldSaveCard(e.target.checked)}
+                              className="w-4 h-4 rounded text-[#002b5c]"
+                            />
+                            <label htmlFor="saveCard" className="text-[10px] font-black text-slate-400 uppercase tracking-widest cursor-pointer">Salvar este cartão para a próxima compra</label>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </div>
-              )}
 
-              {(paymentMethod === PaymentMethod.PIX || paymentMethod === PaymentMethod.CARD_PIX) && (
-                <div className="bg-slate-50/50 border border-slate-100 p-10 rounded-[2.5rem] space-y-8 animate-in zoom-in-95">
-                  <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                    <Zap className="text-[#002b5c]" size={20} />
-                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">
-                      {paymentMethod === PaymentMethod.CARD_PIX ? `Pix Restante — R$ ${formatCurrency(splitAmount2)}` : 'Pagar com Pix'}
-                    </p>
-                  </div>
-                  {pixData ? (
-                    <div className="flex flex-col items-center justify-center gap-4">
-                      {splitCardApprovedAmount !== null && (
-                        <div className="w-full max-w-md bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-2.5 text-xs font-bold text-center">
-                          ✓ Cartão aprovado (R$ {formatCurrency(splitCardApprovedAmount)}). Pague o Pix restante de R$ {formatCurrency(splitAmount2)} abaixo para confirmar o pedido.
+                      {selectedCardId !== 'new' && (
+                        <div className="p-6 bg-[#002b5c]/5 rounded-2xl border border-[#002b5c]/10 flex items-center gap-4">
+                          <Lock className="text-[#002b5c]" size={20} />
+                          <div>
+                            <p className="text-[11px] font-black text-[#002b5c] uppercase">Pagamento Seguro</p>
+                            <p className="text-[10px] text-slate-500 font-medium">Usando seu cartão final {savedCards.find(c => c.id === selectedCardId)?.lastFour}</p>
+                          </div>
                         </div>
                       )}
-                      <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-48 h-48 border border-slate-200 rounded-xl p-2" />
-                      <PixTimer createdAt={pixData.createdAt} />
-                      <p className="text-sm font-black text-slate-700 text-center mt-2">Escaneie o QR Code acima com o aplicativo do seu banco.</p>
-                      <button
-                        onClick={() => { navigator.clipboard.writeText(pixData.payload); setSuccessMessage('Código Pix copiado!'); }}
-                        className="flex items-center gap-2 bg-[#002b5c] text-white px-6 py-3 rounded-xl font-black text-[11px] uppercase tracking-widest hover:brightness-110 transition-all"
-                      >
-                        <Copy size={16} /> COPIAR CÓDIGO PIX
-                      </button>
-                      <p className="text-xs text-slate-500 text-center">O pedido será confirmado automaticamente após a identificação do pagamento.</p>
-                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Este código expira em 60 minutos</p>
+
+                      {paymentMethod === PaymentMethod.CARD_CARD && twoCardStep === 1 && (
+                        <div className="pt-2 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const isCard1Ready =
+                                selectedCardId !== 'new' ||
+                                (cardData.number.replace(/\s/g, '').length >= 13 &&
+                                  cardData.name.trim().length > 0 &&
+                                  cardData.expiry.length === 5 &&
+                                  cardData.cvv.length >= 3);
+                              if (!isCard1Ready) {
+                                setErrorMessage('Preencha todos os dados do Cartão 1 antes de continuar para o Cartão 2.');
+                                setShowValidationAlert(true);
+                                return;
+                              }
+                              setErrorMessage(null);
+                              setShowValidationAlert(false);
+                              setTwoCardStep(2);
+                            }}
+                            className="w-full sm:w-auto bg-[#002b5c] hover:brightness-110 text-white px-6 py-3 rounded-xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                          >
+                            Continuar para o Cartão 2 <ArrowRight size={15} />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center gap-4 py-6">
-                      <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-[#002b5c] shadow-sm border border-slate-100">
-                        <Zap size={32} />
+                  )}
+
+                  {paymentMethod === PaymentMethod.CARD_CARD && total > 0 && twoCardStep === 2 && (
+                    <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
+                      <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+                        <CardIcon className="text-[#002b5c]" size={16} />
+                        <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest">
+                          Cartão 2 — R$ {formatCurrency(splitAmount2)}
+                        </p>
                       </div>
-                      <p className="text-sm font-black text-slate-700 text-center">Pagamento instantâneo via Pix</p>
-                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-center max-w-xs">Clique em "Confirmar Pedido" abaixo para gerar o QR Code de pagamento via Mercado Pago.</p>
+                      <div className="space-y-2">
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Cartão 2 para Pagamento</label>
+                          <select
+                            value={selectedCard2Id}
+                            onChange={e => {
+                              setSelectedCard2Id(e.target.value);
+                              if (e.target.value !== 'new') {
+                                const card = savedCards.find(c => c.id === e.target.value);
+                                if (card) {
+                                  setCard2Data({
+                                    number: '**** **** **** ' + card.lastFour,
+                                    name: card.holderName,
+                                    expiry: card.expiry,
+                                    cvv: ''
+                                  });
+                                }
+                              } else {
+                                setCard2Data({ number: '', name: '', expiry: '', cvv: '' });
+                              }
+                            }}
+                            className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                          >
+                            <option value="new">Novo cartão</option>
+                            {savedCards.map(c => (
+                              <option key={c.id} value={c.id}>{c.brand} final {c.lastFour}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {selectedCard2Id === 'new' && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 animate-in slide-in-from-top-2">
+                            <div className="md:col-span-2 space-y-1">
+                              <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Número do Cartão 2</label>
+                              <input
+                                placeholder="0000 0000 0000 0000"
+                                value={card2Data.number}
+                                onChange={e => {
+                                  const raw = e.target.value.replace(/\D/g, '').slice(0, 16);
+                                  const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
+                                  setCard2Data({ ...card2Data, number: formatted });
+                                }}
+                                className={`w-full bg-white border px-4 py-2 rounded-lg font-black outline-none transition-all text-xs tracking-widest ${isSameTwoCards ? 'border-red-400 text-red-600 focus:border-red-500' : 'border-slate-200 text-[#002b5c] focus:border-[#002b5c]'}`}
+                                inputMode="numeric"
+                                maxLength={19}
+                              />
+                            </div>
+
+                            <div className="md:col-span-2 space-y-1">
+                              <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome no Cartão 2</label>
+                              <input
+                                placeholder="Como impresso no cartão"
+                                value={card2Data.name}
+                                onChange={e => setCard2Data({ ...card2Data, name: e.target.value.toUpperCase() })}
+                                className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 md:col-span-2">
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black text-slate-400 uppercase tracking-widest ml-1">Validade</label>
+                                <input
+                                  placeholder="MM/AA"
+                                  value={card2Data.expiry}
+                                  onChange={e => {
+                                    const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                    const formatted = raw.length > 2 ? raw.slice(0, 2) + '/' + raw.slice(2) : raw;
+                                    setCard2Data({ ...card2Data, expiry: formatted });
+                                  }}
+                                  className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                                  inputMode="numeric"
+                                  maxLength={5}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest ml-1">CVV</label>
+                                <input
+                                  placeholder="000"
+                                  value={card2Data.cvv}
+                                  onChange={e => setCard2Data({ ...card2Data, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                                  className="w-full bg-white border border-slate-200 px-4 py-2 rounded-lg font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-xs"
+                                  inputMode="numeric"
+                                  maxLength={4}
+                                  type="password"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {isSameTwoCards && (
+                          <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 rounded-xl text-xs font-bold">
+                            <AlertCircle size={15} className="shrink-0" />
+                            <span>Você informou o mesmo cartão do Cartão 1. Utilize um segundo cartão diferente.</span>
+                          </div>
+                        )}
+
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Parcelas (Cartão 2)</label>
+                          <select
+                            value={installments2}
+                            onChange={e => setInstallments2(Number(e.target.value))}
+                            disabled={isFetchingInstallments2}
+                            className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl font-black text-[#002b5c] outline-none focus:border-[#002b5c] transition-all text-sm disabled:opacity-50"
+                          >
+                            {installment2Options.length > 0 ? (
+                              installment2Options.map(opt => (
+                                <option key={opt.installments} value={opt.installments}>
+                                  {opt.recommended_message}
+                                </option>
+                              ))
+                            ) : (
+                              [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
+                                <option key={i} value={i}>
+                                  {i}x de R$ {formatCurrency(splitAmount2 / i)} {i === 1 ? '(à vista)' : ''}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+
+                        {selectedCard2Id === 'new' && currentUser && (
+                          <div className="flex items-center gap-2 px-2">
+                            <input
+                              type="checkbox"
+                              id="saveCard2"
+                              checked={shouldSaveCard2}
+                              onChange={e => setShouldSaveCard2(e.target.checked)}
+                              className="w-4 h-4 rounded text-[#002b5c]"
+                            />
+                            <label htmlFor="saveCard2" className="text-[10px] font-black text-slate-400 uppercase tracking-widest cursor-pointer">Salvar este cartão para a próxima compra</label>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {(paymentMethod === PaymentMethod.PIX || paymentMethod === PaymentMethod.CARD_PIX) && (
+                    <div className="bg-slate-50/50 border border-slate-100 p-10 rounded-[2.5rem] space-y-8 animate-in zoom-in-95">
+                      <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+                        <Zap className="text-[#002b5c]" size={20} />
+                        <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">
+                          {paymentMethod === PaymentMethod.CARD_PIX ? `Pix Restante — R$ ${formatCurrency(splitAmount2)}` : 'Pagar com Pix'}
+                        </p>
+                      </div>
+                      {pixData ? (
+                        <div className="flex flex-col items-center justify-center gap-4">
+                          {splitCardApprovedAmount !== null && (
+                            <div className="w-full max-w-md bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-2.5 text-xs font-bold text-center">
+                              ✓ Cartão aprovado (R$ {formatCurrency(splitCardApprovedAmount)}). Pague o Pix restante de R$ {formatCurrency(splitAmount2)} abaixo para confirmar o pedido.
+                            </div>
+                          )}
+                          <img src={pixData.qrCodeUrl} alt="QR Code Pix" className="w-48 h-48 border border-slate-200 rounded-xl p-2" />
+                          <PixTimer createdAt={pixData.createdAt} />
+                          <p className="text-sm font-black text-slate-700 text-center mt-2">Escaneie o QR Code acima com o aplicativo do seu banco.</p>
+                          <button
+                            onClick={() => { navigator.clipboard.writeText(pixData.payload); setSuccessMessage('Código Pix copiado!'); }}
+                            className="flex items-center gap-2 bg-[#002b5c] text-white px-6 py-3 rounded-xl font-black text-[11px] uppercase tracking-widest hover:brightness-110 transition-all"
+                          >
+                            <Copy size={16} /> COPIAR CÓDIGO PIX
+                          </button>
+                          <p className="text-xs text-slate-500 text-center">O pedido será confirmado automaticamente após a identificação do pagamento.</p>
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Este código expira em 60 minutos</p>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center gap-4 py-6">
+                          <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-[#002b5c] shadow-sm border border-slate-100">
+                            <Zap size={32} />
+                          </div>
+                          <p className="text-sm font-black text-slate-700 text-center">Pagamento instantâneo via Pix</p>
+                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight text-center max-w-xs">Clique em "Confirmar Pedido" abaixo para gerar o QR Code de pagamento via Mercado Pago.</p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
+              ) : (
+                <div className="bg-slate-50 border-2 border-dashed border-slate-200 p-12 rounded-[2rem] flex flex-col items-center justify-center text-center gap-4 group">
+                  <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-slate-300 shadow-sm border border-slate-100 group-hover:text-blue-500 group-hover:border-blue-200 transition-all">
+                    <Truck size={32} />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest">Aguardando Frete</h4>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight mt-1">Calcule e selecione uma opção de entrega para liberar as formas de pagamento.</p>
+                  </div>
+                </div>
               )}
-            </div>
-          ) : (
-            <div className="bg-slate-50 border-2 border-dashed border-slate-200 p-12 rounded-[2rem] flex flex-col items-center justify-center text-center gap-4 group">
-              <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-slate-300 shadow-sm border border-slate-100 group-hover:text-blue-500 group-hover:border-blue-200 transition-all">
-                <Truck size={32} />
-              </div>
-              <div>
-                <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest">Aguardando Frete</h4>
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight mt-1">Calcule e selecione uma opção de entrega para liberar as formas de pagamento.</p>
-              </div>
-            </div>
-          )}
-          </>
+            </>
           )}
         </div>
 
@@ -2787,7 +2788,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <ReceiptText className="text-blue-400" size={20} />
               <h3 className="text-lg font-bold text-white">Resumo</h3>
             </div>
-            
+
             {currentTier && (
               <div className="bg-gradient-to-r from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 p-4 rounded-xl -mx-2 my-4">
                 <div className="flex items-center gap-2 mb-2">
@@ -2895,13 +2896,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               <button
                 disabled={isProcessing || cart.length === 0 || !selectedShipping}
                 onClick={handleCheckout}
-                className={`w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-lg ${
-                  isProcessing
+                className={`w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-lg ${isProcessing
                     ? 'bg-slate-600 text-slate-300 cursor-not-allowed opacity-80'
                     : validationErrors.length > 0
-                    ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
-                    : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
-                }`}
+                      ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                      : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
+                  }`}
               >
                 {isProcessing ? (
                   <><Loader2 size={14} className="animate-spin" /> Processando...</>
