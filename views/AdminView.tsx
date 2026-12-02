@@ -205,7 +205,7 @@ const AdminView: React.FC<AdminViewProps> = ({
   currentUser, onWithdrawalRequest, campaigns, withdrawals = [], onUpdateWithdrawal = () => {}, onUpdateCategory = () => {}, onDeleteCategory = () => {}, onUpdateCoupon = () => {}, onDeleteCoupon = () => {}, onUpdateTestimonial = () => {}, onDeleteTestimonial = () => {},
   onRefreshProducts, totalOrdersCount, isLoadingOrdersPage, onLoadOrdersPage, onLoadAllOrders
 }) => {
-  const { isModuleEnabled } = useTenant();
+  const { isModuleEnabled, tenantId } = useTenant();
   const [activeTab, setActiveTab] = useState<'orders' | 'payment-queue' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns' | 'performance' | 'reports' | 'reports-products' | 'reports-finance'>('orders');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
@@ -1055,6 +1055,72 @@ const AdminView: React.FC<AdminViewProps> = ({
       available: available
     };
   }, [orders, withdrawalRequests, currentUser, adminUserIds]);
+
+  const [platformBillingSummary, setPlatformBillingSummary] = useState<any | null>(null);
+  const [loadingPlatformBilling, setLoadingPlatformBilling] = useState(false);
+  const [generatingPlatformBilling, setGeneratingPlatformBilling] = useState(false);
+  const [platformBillingError, setPlatformBillingError] = useState<string | null>(null);
+  const [platformBillingSuccess, setPlatformBillingSuccess] = useState<string | null>(null);
+
+  const loadPlatformBillingSummary = React.useCallback(async () => {
+    setLoadingPlatformBilling(true);
+    setPlatformBillingError(null);
+    try {
+      const { data, error } = await supabase.rpc('get_tenant_platform_billing_summary', {
+        p_tenant_id: tenantId || null,
+      });
+      if (error) throw error;
+      setPlatformBillingSummary(data);
+    } catch (err: any) {
+      console.error('[SaquePlataforma] Erro ao carregar resumo:', err);
+      setPlatformBillingError(err?.message || 'Erro ao carregar valores da plataforma.');
+    } finally {
+      setLoadingPlatformBilling(false);
+    }
+  }, [tenantId]);
+
+  React.useEffect(() => {
+    if (activeTab === 'finance') {
+      loadPlatformBillingSummary();
+    }
+  }, [activeTab, loadPlatformBillingSummary]);
+
+  const handleGeneratePlatformBillingNow = async () => {
+    if (!platformBillingSummary?.tenantId) return;
+    const dueStr = platformBillingSummary.nextDueDate
+      ? new Date(platformBillingSummary.nextDueDate + 'T12:00:00').toLocaleDateString('pt-BR')
+      : new Date().toLocaleDateString('pt-BR');
+    const msg = [
+      `Gerar registro em "Saques Parceiros" com os valores disponíveis a pagar para a plataforma?`,
+      ``,
+      `• % sobre Pedidos (> 7 dias CDC): R$ ${formatCurrency(platformBillingSummary.salesFeeAvailable || 0)}`,
+      `• Custeio 1ªs Comissões (> 7 dias): R$ ${formatCurrency(platformBillingSummary.retentionFeeAvailable || 0)}`,
+      `• Custo com Banco de Dados: R$ ${formatCurrency(platformBillingSummary.databaseCostAmount || 0)}`,
+      `-----------------------------------------`,
+      `TOTAL A PAGAR: R$ ${formatCurrency(platformBillingSummary.totalAvailableToPay || 0)}`,
+      `Vencimento: ${dueStr}`,
+    ].join('\n');
+    if (!window.confirm(msg)) return;
+
+    setGeneratingPlatformBilling(true);
+    setPlatformBillingError(null);
+    setPlatformBillingSuccess(null);
+    try {
+      const { data, error } = await supabase.rpc('generate_tenant_platform_billing', {
+        p_tenant_id: platformBillingSummary.tenantId,
+        p_force: true,
+      });
+      if (error) throw error;
+      setPlatformBillingSuccess(
+        `Cobrança de R$ ${formatCurrency((data as any)?.total_amount || 0)} lançada em Saques Parceiros!`
+      );
+      await loadPlatformBillingSummary();
+    } catch (err: any) {
+      setPlatformBillingError(err?.message || 'Erro ao gerar cobrança da plataforma.');
+    } finally {
+      setGeneratingPlatformBilling(false);
+    }
+  };
 
   const [showPlatformWithdrawModal, setShowPlatformWithdrawModal] = useState(false);
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
@@ -2338,241 +2404,346 @@ const AdminView: React.FC<AdminViewProps> = ({
 
 
           {
-            activeTab === 'finance' && (
-              <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                <div className="flex justify-between items-center bg-white p-3 px-4 rounded-xl border border-slate-100 shadow-sm">
-                  <div>
-                    <h3 className="text-lg font-black text-[#002b5c] italic tracking-tight">Saque Plataforma</h3>
-                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Gestão financeira e solicitações de saque da plataforma</p>
-                  </div>
-                  <button
-                    onClick={() => setShowPlatformWithdrawModal(true)}
-                    disabled={platformStats.available <= 0}
-                    className="flex items-center gap-3 bg-[#002b5c] text-white px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-[#003d82] transition-all shadow-lg shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed group"
-                  >
-                    <Wallet size={18} className="group-hover:scale-110 transition-transform" />
-                    Solicitar Saque
-                  </button>
-                </div>
+            activeTab === 'finance' && (() => {
+              const s = platformBillingSummary;
+              const isSuperAdmin = currentUser?.role === UserRole.SUPER_ADMIN;
+              const usesPercent = s?.billingModel === 'PERCENT_SALES' || s?.billingModel === 'HYBRID';
+              const usesRetention = s?.billingModel === 'COMMISSION_RETENTION' || s?.billingModel === 'HYBRID';
+              const dueLabel = s?.nextDueDate
+                ? new Date(s.nextDueDate + 'T12:00:00').toLocaleDateString('pt-BR')
+                : 'Não definido';
 
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                  <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
-                    <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center text-[#002b5c] group-hover:scale-110 transition-transform shrink-0">
-                      <TrendingUp size={20} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Comissões</p>
-                      <p className="text-xl font-black text-slate-900 italic">R$ {formatCurrency(platformStats.total)}</p>
-                    </div>
-                  </div>
-
-                  <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
-                    <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600 group-hover:scale-110 transition-transform shrink-0">
-                      <CheckCircle size={20} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Recebido</p>
-                      <p className="text-xl font-black text-slate-900 italic">R$ {formatCurrency(platformStats.withdrawn)}</p>
-                    </div>
-                  </div>
-
-                  <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 group hover:border-[#002b5c]/20 transition-all">
-                    <div className="w-10 h-10 bg-amber-50 rounded-xl flex items-center justify-center text-amber-600 group-hover:scale-110 transition-transform shrink-0">
-                      <Clock size={20} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Em Quarentena <span className="hidden lg:inline">(7 dias)</span></p>
-                      <p className="text-xl font-black text-slate-900 italic">R$ {formatCurrency(platformStats.pending)}</p>
-                    </div>
-                  </div>
-
-                  <div className="bg-[#002b5c] p-4 rounded-xl shadow-xl shadow-blue-900/10 flex items-center gap-4 relative overflow-hidden group">
-                    <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center text-white relative z-10 group-hover:scale-110 transition-transform shrink-0">
-                      <DollarSign size={20} />
-                    </div>
-                    <div className="relative z-10">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Disponível p/ Saque</p>
-                      <p className="text-xl font-black text-white italic">R$ {formatCurrency(platformStats.available)}</p>
-                    </div>
-                    <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-white/5 rounded-full blur-2xl group-hover:bg-white/10 transition-all"></div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                    <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
-                      <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
-                        <ClipboardList size={18} /> Detalhamento por Pedido
-                      </h4>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left">
-                        <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                          <tr>
-                            <th className="px-4 py-2.5">Pedido</th>
-                            <th className="px-4 py-2.5">Data</th>
-                            <th className="px-4 py-2.5">Cliente</th>
-                            <th className="px-4 py-2.5 text-right">Comissão</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {(orders || []).filter(o => (o.platform_commission || 0) > 0).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).slice(0, 10).map(order => (
-                            <tr key={order.id} className="hover:bg-slate-50/50 transition-colors group">
-                              <td className="px-4 py-2.5 font-black text-[#002b5c] italic text-xs">#{order.id.slice(-6).toUpperCase()}</td>
-                              <td className="px-4 py-2.5 text-[10px] font-bold text-slate-500">
-                                {order.createdAt ? (
-                                  <>{new Date(order.createdAt).toLocaleDateString('pt-BR')} <span className="text-[9px] text-slate-400 font-normal">às {new Date(order.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span></>
-                                ) : '---'}
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <p className="text-[10px] font-black text-slate-700 leading-none">{order.customerName?.split(' ')[0]}</p>
-                              </td>
-                              <td className="px-4 py-2.5 text-right font-black text-[#002b5c] italic text-xs">R$ {formatCurrency(order.platform_commission || 0)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="p-4 bg-slate-50 border-t border-slate-100 text-center">
-                      <button className="text-[10px] font-black text-[#002b5c] uppercase tracking-widest hover:underline">Ver todos os pedidos</button>
-                    </div>
-                  </div>
-
-                  <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-                    <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
-                      <h4 className="text-sm font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-2">
-                        <History size={18} /> Histórico de Saques
-                      </h4>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left">
-                        <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
-                          <tr>
-                            <th className="px-4 py-2.5">Data</th>
-                            <th className="px-4 py-2.5">Valor</th>
-                            <th className="px-4 py-2.5 text-right">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {(withdrawalRequests || []).filter(r => r && (adminUserIds.has(r.userId) || r.userId === currentUser?.id)).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()).map(req => {
-                            const requester = (users || []).find(u => u.id === req.userId);
-                            return (
-                              <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
-                                <td className="px-4 py-2.5 text-xs font-bold text-slate-500">
-                                  {req.createdAt ? new Date(req.createdAt).toLocaleDateString('pt-BR') : '---'}
-                                  {requester && (
-                                    <span className="block text-[10px] text-slate-400 font-medium">{requester.name?.split(' ')[0]}</span>
-                                  )}
-                                  {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') && (
-                                    <span className="block text-[9px] text-emerald-500 mt-0.5 flex items-center gap-1"><Wallet size={10} />Uso na Loja</span>
-                                  )}
-                                </td>
-                                <td className="px-4 py-2.5 font-black text-slate-900 text-xs">R$ {formatCurrency(req.amount)}</td>
-                                <td className="px-4 py-2.5 text-right">
-                                  <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
-                                    req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'bg-emerald-50 text-emerald-600' :
-                                    req.status === 'APPROVED' ? 'bg-green-50 text-green-600' :
-                                    req.status === 'REJECTED' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-600'
-                                    }`}>
-                                    {req.pixKey?.startsWith('PAGAMENTO_PEDIDO_') ? 'ABATIDO' : req.status === 'APPROVED' ? 'Pago' : req.status === 'REJECTED' ? 'Rejeitado' : 'Pendente'}
-                                  </span>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                          {(withdrawalRequests || []).filter(r => r && (adminUserIds.has(r.userId) || r.userId === currentUser?.id)).length === 0 && (
-                            <tr>
-                              <td colSpan={3} className="px-8 py-10 text-center text-slate-400 italic text-xs">Nenhum saque solicitado.</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Modal de Saque Plataforma */}
-                {showPlatformWithdrawModal && (
-                  <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
-                    <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden p-6 space-y-6 animate-in zoom-in-95 duration-300">
-                      <div className="flex items-center justify-between border-b border-slate-50 pb-4">
-                        <h3 className="text-xl font-black text-[#002b5c] italic">Solicitar Saque Plataforma</h3>
-                        <button
-                          onClick={() => setShowPlatformWithdrawModal(false)}
-                          className="text-slate-400 hover:text-red-500 transition-colors"
-                        >
-                          <X size={24} />
-                        </button>
+              return (
+                <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                  {/* Cabeçalho */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-black text-black tracking-tight">Saque Plataforma</h3>
+                        {s && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#1d1d1f] text-white text-[10px] font-black uppercase tracking-wider">
+                            {s.billingModel === 'COMMISSION_RETENTION'
+                              ? 'Custeio 1ªs Comissões'
+                              : s.billingModel === 'HYBRID'
+                                ? 'Modelo Híbrido'
+                                : '% sobre Vendas'}
+                          </span>
+                        )}
+                        {s?.nextDueDate && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-black uppercase">
+                            Próx. Vencimento: {dueLabel}
+                          </span>
+                        )}
                       </div>
-                      <div className="text-center bg-blue-50 py-4 rounded-xl border border-blue-100/50">
-                        <p className="text-[10px] font-black text-[#002b5c]/60 uppercase tracking-widest mb-1">Disponível para Saque</p>
-                        <h4 className="text-3xl font-black text-[#002b5c] tracking-tighter italic">R$ {formatCurrency(platformStats.available)}</h4>
-                      </div>
-                      <div className="space-y-6">
-                        <div className="space-y-3">
-                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-2 ml-1">
-                            <DollarSign size={14} /> Valor do Saque (R$)
-                          </p>
-                          <div className="relative">
-                            <input
-                              type="text"
-                              value={withdrawalAmountStr}
-                              onChange={(e) => {
-                                const val = e.target.value.replace(/\D/g, '');
-                                if (!val) {
-                                  setWithdrawalAmountStr('');
-                                  setWithdrawalAmount(0);
-                                  return;
-                                }
-                                const cents = parseInt(val);
-                                const amount = cents / 100;
-                                setWithdrawalAmount(amount);
-                                setWithdrawalAmountStr(amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
-                              }}
-                              className="w-full bg-slate-50 px-4 py-3 rounded-xl font-black text-xl text-[#002b5c] outline-none border-2 border-slate-100 focus:border-[#002b5c] focus:bg-white transition-all"
-                              placeholder="0,00"
-                            />
-                            {withdrawalAmount > platformStats.available && (
-                              <p className="text-[10px] font-black text-red-500 uppercase mt-2 ml-1">O valor excede o saldo disponível</p>
-                            )}
-                          </div>
-                        </div>
+                      <p className="text-xs text-slate-500 font-medium">
+                        Valores consolidados que o cliente pagará à plataforma (Regra CDC 7 dias + Custeio 1ªs Comissões + Banco de Dados).
+                      </p>
+                    </div>
 
-                        <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 bg-white rounded-lg flex items-center justify-center text-[#002b5c] shadow-sm">
-                              <Landmark size={20} />
-                            </div>
-                            <div>
-                              <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Chave PIX (Admin)</p>
-                              <p className="text-sm font-black text-[#002b5c]">{currentUser?.bankAccount?.pixKey || 'Não cadastrada'}</p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        onClick={loadPlatformBillingSummary}
+                        disabled={loadingPlatformBilling}
+                        className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                        title="Atualizar valores"
+                      >
+                        <RefreshCw size={15} className={loadingPlatformBilling ? 'animate-spin' : ''} />
+                      </button>
 
                       <button
-                        onClick={handlePlatformWithdrawal}
-                        disabled={isSubmittingWithdrawal || withdrawalAmount <= 0 || withdrawalAmount > platformStats.available}
-                        className="w-full bg-[#002b5c] text-white py-4 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-[#003d82] transition-all shadow-lg shadow-blue-900/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                        onClick={() => setActiveTab('withdrawals')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors"
                       >
-                        {isSubmittingWithdrawal ? (
-                          <>
-                            <RefreshCw size={18} className="animate-spin" />
-                            Processando...
-                          </>
-                        ) : (
-                          <>
-                            <Check size={18} />
-                            Confirmar Saque
-                          </>
+                        <Wallet size={14} /> Ver em Saques Parceiros
+                        {(s?.openCount || 0) > 0 && (
+                          <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black">
+                            {s.openCount}
+                          </span>
                         )}
                       </button>
+
+                      {isSuperAdmin && (
+                        <button
+                          onClick={handleGeneratePlatformBillingNow}
+                          disabled={generatingPlatformBilling || loadingPlatformBilling || (s?.totalAvailableToPay || 0) <= 0}
+                          className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-200 disabled:text-slate-400 text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider transition-all shadow-sm"
+                        >
+                          <DollarSign size={14} /> {generatingPlatformBilling ? 'Gerando...' : 'Gerar Cobrança Agora'}
+                        </button>
+                      )}
                     </div>
                   </div>
-                )}
-              </div>
-            )
+
+                  {platformBillingError && (
+                    <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between">
+                      <span>{platformBillingError}</span>
+                      <button onClick={() => setPlatformBillingError(null)}><X size={14} /></button>
+                    </div>
+                  )}
+
+                  {platformBillingSuccess && (
+                    <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between">
+                      <span>{platformBillingSuccess}</span>
+                      <button onClick={() => setPlatformBillingSuccess(null)}><X size={14} /></button>
+                    </div>
+                  )}
+
+                  {loadingPlatformBilling && !s ? (
+                    <div className="bg-white rounded-xl border border-slate-200 p-12 flex flex-col items-center justify-center gap-2">
+                      <RefreshCw size={22} className="animate-spin text-slate-400" />
+                      <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Calculando valores da plataforma...</p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* 4 Cards Principais */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="bg-[#1d1d1f] text-white p-4 rounded-xl shadow-md flex items-center gap-3.5">
+                          <div className="w-10 h-10 bg-emerald-500/20 rounded-xl flex items-center justify-center text-emerald-400 shrink-0">
+                            <DollarSign size={20} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-300">Disponível p/ Pagar (&gt;7d)</p>
+                            <p className="text-xl font-black text-white tabular-nums">R$ {formatCurrency(s?.totalAvailableToPay || 0)}</p>
+                            <p className="text-[10px] text-slate-300 truncate">Vencimento: {dueLabel}</p>
+                          </div>
+                        </div>
+
+                        <div className="bg-white p-4 rounded-xl border border-amber-200 shadow-sm flex items-center gap-3.5">
+                          <div className="w-10 h-10 bg-amber-50 rounded-xl flex items-center justify-center text-amber-700 shrink-0">
+                            <Clock size={20} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-amber-800">Comissão Pendente (≤7d)</p>
+                            <p className="text-xl font-black text-black tabular-nums">R$ {formatCurrency(s?.totalPending7d || 0)}</p>
+                            <p className="text-[10px] text-slate-500 truncate">Prazo legal CDC (7 dias)</p>
+                          </div>
+                        </div>
+
+                        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3.5">
+                          <div className="w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center text-slate-800 shrink-0">
+                            <Wallet size={20} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Em Aberto (Saques)</p>
+                            <p className="text-xl font-black text-black tabular-nums">R$ {formatCurrency(s?.totalOpenToPay || 0)}</p>
+                            <p className="text-[10px] text-slate-500 truncate">{s?.openCount || 0} cobrança(s) aguardando pgto</p>
+                          </div>
+                        </div>
+
+                        <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm flex items-center gap-3.5">
+                          <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-700 shrink-0">
+                            <CheckCircle size={20} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">Total Pago à Plataforma</p>
+                            <p className="text-xl font-black text-emerald-700 tabular-nums">R$ {formatCurrency(s?.totalPaidToPlatform || 0)}</p>
+                            <p className="text-[10px] text-slate-500 truncate">Histórico liquidado</p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Composição Detalhada do Valor a Pagar + Dados PIX da Plataforma */}
+                      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                          <h4 className="text-xs font-black uppercase tracking-widest text-black">
+                            Composição da Cobrança da Plataforma (Valores a Pagar)
+                          </h4>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            Fechamento dia <strong className="text-black">{s?.billingCycleDay || 5}</strong> • Próximo vencimento: <strong className="text-black">{dueLabel}</strong>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                          <div className={`rounded-xl border p-3 ${usesPercent ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200 opacity-60'}`}>
+                            <div className="flex items-center justify-between text-[10px] font-black uppercase text-emerald-800">
+                              <span>% sobre Pedidos</span>
+                              <span className="bg-emerald-700 text-white px-1.5 py-0.5 rounded tabular-nums">
+                                {Number(s?.platformFeePercent || 0).toFixed(2).replace('.', ',')}%
+                              </span>
+                            </div>
+                            <p className="text-lg font-black text-black tabular-nums mt-1">
+                              R$ {formatCurrency(s?.salesFeeAvailable || 0)}
+                            </p>
+                            <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                              Disponível (&gt;7d) • Pendente ≤7d: R$ {formatCurrency(s?.salesFeePending || 0)}
+                            </p>
+                          </div>
+
+                          <div className={`rounded-xl border p-3 ${usesRetention ? 'bg-amber-50/50 border-amber-200' : 'bg-slate-50 border-slate-200 opacity-60'}`}>
+                            <div className="flex items-center justify-between text-[10px] font-black uppercase text-amber-900">
+                              <span>Custeio 1ªs Comissões</span>
+                              <span className="bg-amber-600 text-white px-1.5 py-0.5 rounded tabular-nums">
+                                R$ {formatCurrency(s?.monthlyCommissionFeeAmount || 0)}/mês
+                              </span>
+                            </div>
+                            <p className="text-lg font-black text-black tabular-nums mt-1">
+                              R$ {formatCurrency(s?.retentionFeeAvailable || 0)}
+                            </p>
+                            <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                              Disponível (&gt;7d) • Pendente ≤7d: R$ {formatCurrency(s?.retentionFeePending || 0)}
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                            <div className="flex items-center justify-between text-[10px] font-black uppercase text-slate-600">
+                              <span>Banco de Dados</span>
+                              <span className="bg-[#1d1d1f] text-white px-1.5 py-0.5 rounded">Fixo/mês</span>
+                            </div>
+                            <p className="text-lg font-black text-black tabular-nums mt-1">
+                              R$ {formatCurrency(s?.databaseCostAmount || 0)}
+                            </p>
+                            <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                              Infraestrutura dedicada mensal
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
+                            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase text-slate-500">
+                              <Landmark size={12} /> PIX de Destino
+                            </div>
+                            <p className="text-xs font-black text-black truncate">{s?.beneficiaryName || 'Plataforma SB2B'}</p>
+                            <p className="text-[11px] font-mono font-bold text-emerald-700 truncate" title={s?.pixKey}>
+                              {s?.pixKey || 'Configurar no Painel Master'}
+                            </p>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              {s?.bankName || 'Plataforma'}
+                              {(s?.agency || s?.account) ? ` • Ag ${s.agency || '-'} / Cc ${s.account || '-'}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Tabelas: Detalhamento por Pedido + Histórico de Cobranças */}
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                          <div className="p-3.5 border-b border-slate-100 bg-slate-50/70 flex justify-between items-center">
+                            <h4 className="text-xs font-black text-black uppercase tracking-widest flex items-center gap-2">
+                              <ClipboardList size={15} /> Detalhamento por Pedido (Regra 7d CDC)
+                            </h4>
+                          </div>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left">
+                              <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                                <tr>
+                                  <th className="px-3.5 py-2.5">Pedido / Data</th>
+                                  <th className="px-3.5 py-2.5 text-right">Valor</th>
+                                  <th className="px-3.5 py-2.5 text-right">Plataforma</th>
+                                  <th className="px-3.5 py-2.5 text-right">Situação</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {(s?.ordersBreakdown || []).map((ord: any) => {
+                                  const totalOrderFee = Number(ord.salesFeeAmount || 0) + Number(ord.retentionAmount || 0);
+                                  return (
+                                    <tr key={ord.orderId} className="hover:bg-slate-50/60 transition-colors">
+                                      <td className="px-3.5 py-2.5">
+                                        <p className="font-black text-black text-xs">#{String(ord.orderId).slice(-6).toUpperCase()}</p>
+                                        <p className="text-[10px] text-slate-500">
+                                          {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString('pt-BR') : '---'} • {ord.customerName?.split(' ')[0]}
+                                        </p>
+                                      </td>
+                                      <td className="px-3.5 py-2.5 text-right text-xs font-bold text-slate-700 tabular-nums">
+                                        R$ {formatCurrency(ord.orderTotal || 0)}
+                                      </td>
+                                      <td className="px-3.5 py-2.5 text-right">
+                                        <p className="font-black text-black text-xs tabular-nums">R$ {formatCurrency(totalOrderFee)}</p>
+                                        {Number(ord.retentionAmount || 0) > 0 && (
+                                          <p className="text-[9px] font-bold text-amber-700 tabular-nums">
+                                            Custeio: R$ {formatCurrency(ord.retentionAmount)}
+                                          </p>
+                                        )}
+                                      </td>
+                                      <td className="px-3.5 py-2.5 text-right">
+                                        {ord.isBilled ? (
+                                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[9px] font-black uppercase">
+                                            Faturado
+                                          </span>
+                                        ) : ord.isAvailable7d ? (
+                                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase">
+                                            Disponível (&gt;7d)
+                                          </span>
+                                        ) : (
+                                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-black uppercase">
+                                            Pendente (≤7d)
+                                          </span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                                {(!s?.ordersBreakdown || s.ordersBreakdown.length === 0) && (
+                                  <tr>
+                                    <td colSpan={4} className="px-6 py-8 text-center text-slate-400 italic text-xs">
+                                      Nenhum pedido pago registrado neste cliente ainda.
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+                          <div className="p-3.5 border-b border-slate-100 bg-slate-50/70 flex justify-between items-center">
+                            <h4 className="text-xs font-black text-black uppercase tracking-widest flex items-center gap-2">
+                              <History size={15} /> Histórico de Cobranças da Plataforma
+                            </h4>
+                          </div>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left">
+                              <thead className="bg-slate-50 text-slate-400 text-[10px] uppercase font-black tracking-widest border-b border-slate-100">
+                                <tr>
+                                  <th className="px-3.5 py-2.5">Vencimento / Composição</th>
+                                  <th className="px-3.5 py-2.5 text-right">Total</th>
+                                  <th className="px-3.5 py-2.5 text-right">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {(s?.invoices || []).map((inv: any) => (
+                                  <tr key={inv.id} className="hover:bg-slate-50/60 transition-colors">
+                                    <td className="px-3.5 py-2.5">
+                                      <p className="text-xs font-black text-black">
+                                        Venc. {inv.dueDate ? new Date(inv.dueDate + 'T12:00:00').toLocaleDateString('pt-BR') : '---'}
+                                      </p>
+                                      <p className="text-[10px] text-slate-500 font-medium">
+                                        {Number(inv.salesFeeAvailable || 0) > 0 && `% Vendas: R$ ${formatCurrency(inv.salesFeeAvailable)} `}
+                                        {Number(inv.retentionFeeAvailable || 0) > 0 && `• Custeio: R$ ${formatCurrency(inv.retentionFeeAvailable)} `}
+                                        {Number(inv.databaseCostAmount || 0) > 0 && `• BD: R$ ${formatCurrency(inv.databaseCostAmount)}`}
+                                      </p>
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-right font-black text-black text-xs tabular-nums">
+                                      R$ {formatCurrency(inv.totalAmount || 0)}
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-right">
+                                      <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                                        inv.status === 'PAID'
+                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          : inv.status === 'CANCELLED'
+                                            ? 'bg-red-50 text-red-700 border border-red-200'
+                                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                      }`}>
+                                        {inv.status === 'PAID' ? 'Pago' : inv.status === 'CANCELLED' ? 'Cancelado' : 'Pendente'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                                {(!s?.invoices || s.invoices.length === 0) && (
+                                  <tr>
+                                    <td colSpan={3} className="px-6 py-8 text-center text-slate-400 italic text-xs">
+                                      Nenhuma cobrança gerada ainda. Elas são lançadas automaticamente na data de vencimento em Saques Parceiros.
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()
           }
 
           {activeTab === 'withdrawals' && (

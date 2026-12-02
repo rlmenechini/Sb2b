@@ -1044,4 +1044,197 @@ BEGIN
   );
 END $$;
 
+-- 11. RPC for Admin "Saque Plataforma" tab: full breakdown of what the client pays to the platform
+CREATE OR REPLACE FUNCTION public.get_tenant_platform_billing_summary(
+  p_tenant_id uuid DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_target_tenant uuid;
+  v_tenant record;
+  v_cfg record;
+  v_sa record;
+  v_sales_gmv_pend numeric := 0;
+  v_sales_gmv_avail numeric := 0;
+  v_sales_fee_pend numeric := 0;
+  v_sales_fee_avail numeric := 0;
+  v_ret_pend numeric := 0;
+  v_ret_avail numeric := 0;
+  v_db_cost numeric := 0;
+  v_open_total numeric := 0;
+  v_open_count integer := 0;
+  v_paid_total numeric := 0;
+  v_orders_json jsonb := '[]'::jsonb;
+  v_invoices_json jsonb := '[]'::jsonb;
+  v_pix_key text;
+  v_bank_name text;
+  v_beneficiary text;
+  v_agency text;
+  v_account text;
+BEGIN
+  IF NOT (public.is_super_admin() OR public.current_user_role() = 'ADMIN'::public.user_role) THEN
+    RAISE EXCEPTION 'Acesso negado: apenas Administrador ou Super Admin.';
+  END IF;
+
+  IF public.is_super_admin() THEN
+    v_target_tenant := COALESCE(p_tenant_id, public.current_tenant_id());
+  ELSE
+    v_target_tenant := public.auth_user_tenant_id();
+  END IF;
+
+  SELECT * INTO v_tenant FROM public.tenants WHERE id = v_target_tenant;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Empresa (tenant) não encontrada.';
+  END IF;
+
+  -- Sales % fee (unbilled paid orders split by 7-day CDC rule)
+  IF v_tenant.billing_model IN ('PERCENT_SALES', 'HYBRID') AND COALESCE(v_tenant.platform_fee_percent, 0) > 0 THEN
+    SELECT
+      COALESCE(SUM(o.total) FILTER (WHERE o.created_at > NOW() - INTERVAL '7 days'), 0),
+      COALESCE(SUM(o.total) FILTER (WHERE o.created_at <= NOW() - INTERVAL '7 days'), 0)
+    INTO v_sales_gmv_pend, v_sales_gmv_avail
+    FROM public.orders o
+    WHERE o.tenant_id = v_tenant.id
+      AND o.status IN ('APPROVED','LABEL_GENERATED','PRINT_LABEL','SHIPPED','DELIVERED')
+      AND o.platform_billing_id IS NULL;
+
+    v_sales_fee_pend  := ROUND(v_sales_gmv_pend * v_tenant.platform_fee_percent / 100.0, 2);
+    v_sales_fee_avail := ROUND(v_sales_gmv_avail * v_tenant.platform_fee_percent / 100.0, 2);
+  END IF;
+
+  -- First-commissions monthly retention (unbilled active retentions split by 7-day CDC rule)
+  IF v_tenant.billing_model IN ('COMMISSION_RETENTION', 'HYBRID') THEN
+    SELECT
+      COALESCE(SUM(r.retained_amount) FILTER (WHERE o.created_at > NOW() - INTERVAL '7 days'), 0),
+      COALESCE(SUM(r.retained_amount) FILTER (WHERE o.created_at <= NOW() - INTERVAL '7 days'), 0)
+    INTO v_ret_pend, v_ret_avail
+    FROM public.platform_commission_retentions r
+    JOIN public.orders o ON o.id = r.order_id
+    WHERE r.tenant_id = v_tenant.id
+      AND r.status = 'ACTIVE'
+      AND r.platform_billing_id IS NULL
+      AND o.status IN ('APPROVED','LABEL_GENERATED','PRINT_LABEL','SHIPPED','DELIVERED');
+  END IF;
+
+  v_db_cost := GREATEST(0, COALESCE(v_tenant.database_cost_amount, 0));
+
+  -- Open & paid platform billing withdrawals
+  SELECT
+    COALESCE(SUM(w.amount) FILTER (WHERE w.status = 'PENDING'), 0),
+    COUNT(*) FILTER (WHERE w.status = 'PENDING'),
+    COALESCE(SUM(w.amount) FILTER (WHERE w.status = 'APPROVED'), 0)
+  INTO v_open_total, v_open_count, v_paid_total
+  FROM public.withdrawal_requests w
+  WHERE w.tenant_id = v_tenant.id
+    AND w.is_platform_billing = true;
+
+  -- Resolve Platform PIX/Bank
+  SELECT * INTO v_cfg FROM public.platform_billing_settings WHERE id = 'default' LIMIT 1;
+  SELECT id, name, bank_account INTO v_sa
+    FROM public.users
+   WHERE role = 'SUPER_ADMIN' AND deleted_at IS NULL
+   ORDER BY created_at ASC LIMIT 1;
+
+  v_beneficiary := COALESCE(NULLIF(btrim(COALESCE(v_cfg.beneficiary_name, '')), ''), v_sa.name, 'Plataforma SB2B');
+  v_pix_key := COALESCE(
+    NULLIF(btrim(COALESCE(v_cfg.pix_key, '')), ''),
+    NULLIF(btrim(COALESCE(v_sa.bank_account->>'pixKey', '')), ''),
+    'Configurar PIX no Painel Master'
+  );
+  v_bank_name := COALESCE(
+    NULLIF(btrim(COALESCE(v_cfg.bank_name, '')), ''),
+    NULLIF(btrim(COALESCE(v_sa.bank_account->>'bankName', '')), ''),
+    'Plataforma SB2B'
+  );
+  v_agency := COALESCE(NULLIF(btrim(COALESCE(v_cfg.agency, '')), ''), NULLIF(btrim(COALESCE(v_sa.bank_account->>'agency', '')), ''), '');
+  v_account := COALESCE(NULLIF(btrim(COALESCE(v_cfg.account, '')), ''), NULLIF(btrim(COALESCE(v_sa.bank_account->>'account', '')), ''), '');
+
+  -- Recent paid orders breakdown (last 20)
+  SELECT COALESCE(jsonb_agg(row_to_json(sub)), '[]'::jsonb)
+  INTO v_orders_json
+  FROM (
+    SELECT
+      o.id AS "orderId",
+      o.created_at AS "createdAt",
+      COALESCE(o.customer_name, 'Cliente') AS "customerName",
+      o.total AS "orderTotal",
+      (CASE
+        WHEN v_tenant.billing_model IN ('PERCENT_SALES', 'HYBRID')
+          THEN ROUND(o.total * v_tenant.platform_fee_percent / 100.0, 2)
+        ELSE 0
+      END) AS "salesFeeAmount",
+      COALESCE((
+        SELECT SUM(r.retained_amount)
+        FROM public.platform_commission_retentions r
+        WHERE r.order_id = o.id AND r.status = 'ACTIVE'
+      ), 0) AS "retentionAmount",
+      (o.created_at <= NOW() - INTERVAL '7 days') AS "isAvailable7d",
+      (o.platform_billing_id IS NOT NULL) AS "isBilled"
+    FROM public.orders o
+    WHERE o.tenant_id = v_tenant.id
+      AND o.status IN ('APPROVED','LABEL_GENERATED','PRINT_LABEL','SHIPPED','DELIVERED')
+    ORDER BY o.created_at DESC
+    LIMIT 20
+  ) sub;
+
+  -- Platform billing invoices / withdrawals history
+  SELECT COALESCE(jsonb_agg(row_to_json(inv)), '[]'::jsonb)
+  INTO v_invoices_json
+  FROM (
+    SELECT
+      i.id,
+      i.withdrawal_request_id AS "withdrawalRequestId",
+      i.reference_month AS "referenceMonth",
+      i.due_date AS "dueDate",
+      i.sales_fee_available AS "salesFeeAvailable",
+      i.sales_fee_pending_snapshot AS "salesFeePendingSnapshot",
+      i.retention_fee_available AS "retentionFeeAvailable",
+      i.database_cost_amount AS "databaseCostAmount",
+      i.total_amount AS "totalAmount",
+      i.status,
+      i.pix_key AS "pixKey",
+      i.bank_name AS "bankName",
+      i.created_at AS "createdAt",
+      i.paid_at AS "paidAt"
+    FROM public.platform_billing_invoices i
+    WHERE i.tenant_id = v_tenant.id
+    ORDER BY i.created_at DESC
+    LIMIT 25
+  ) inv;
+
+  RETURN jsonb_build_object(
+    'tenantId', v_tenant.id,
+    'tenantName', v_tenant.name,
+    'billingModel', v_tenant.billing_model,
+    'platformFeePercent', COALESCE(v_tenant.platform_fee_percent, 0),
+    'monthlyCommissionFeeAmount', COALESCE(v_tenant.monthly_commission_fee_amount, 0),
+    'databaseCostAmount', v_db_cost,
+    'billingCycleDay', COALESCE(v_tenant.billing_cycle_day, 5),
+    'nextDueDate', v_tenant.next_due_date,
+    'salesFeePending', v_sales_fee_pend,
+    'salesFeeAvailable', v_sales_fee_avail,
+    'retentionFeePending', v_ret_pend,
+    'retentionFeeAvailable', v_ret_avail,
+    'totalPending7d', ROUND((v_sales_fee_pend + v_ret_pend)::numeric, 2),
+    'totalAvailableToPay', ROUND((v_sales_fee_avail + v_ret_avail + v_db_cost)::numeric, 2),
+    'totalOpenToPay', v_open_total,
+    'openCount', v_open_count,
+    'totalPaidToPlatform', v_paid_total,
+    'beneficiaryName', v_beneficiary,
+    'pixKey', v_pix_key,
+    'bankName', v_bank_name,
+    'agency', v_agency,
+    'account', v_account,
+    'ordersBreakdown', v_orders_json,
+    'invoices', v_invoices_json
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_tenant_platform_billing_summary(uuid) TO authenticated, service_role;
+
 NOTIFY pgrst, 'reload schema';
