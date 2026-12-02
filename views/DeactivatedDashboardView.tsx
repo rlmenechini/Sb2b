@@ -301,9 +301,9 @@ const DeactivatedDashboardView: React.FC<DeactivatedDashboardViewProps> = ({
             <div className="space-y-3 mb-6">
               <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Declarações Obrigatórias</p>
               {[
-                { key: 'commissions', label: 'Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliada da ONBIO.' },
-                { key: 'taxes', label: 'Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a ONBIO de qualquer responsabilidade.' },
-                { key: 'noEmployment', label: 'Declaro que não possuo vínculo empregatício, societário ou de representação com a ONBIO, tratando-se de relação autônoma de afiliada.' },
+                { key: 'commissions', label: 'Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliado(a) da plataforma.' },
+                { key: 'taxes', label: 'Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a empresa de qualquer responsabilidade.' },
+                { key: 'noEmployment', label: 'Declaro que não possuo vínculo empregatício, societário ou de representação com a empresa, tratando-se de relação autônoma de afiliado(a).' },
               ].map(d => (
                 <label key={d.key} className="flex items-start gap-3 cursor-pointer bg-white border border-slate-100 rounded-xl p-3 hover:border-slate-200 transition-colors">
                   <input

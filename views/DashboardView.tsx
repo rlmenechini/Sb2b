@@ -22,6 +22,7 @@ import { PixTimer } from '../src/components/PixTimer';
 import { Alert } from '../components/Alert';
 import { sendInactivityAlertEmail } from '../src/services/email';
 import { isSingleUnitProduct } from '../src/utils/singleUnitRule';
+import { isVariationSoldOut } from '../src/utils/stock';
 
 // Statuses that represent a valid, counted sale
 const VALID_SALE_STATUSES = [
@@ -163,13 +164,13 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Estados para Adicionar Afiliado com persistência em sessionStorage
   const [showAddAffiliateModal, setShowAddAffiliateModal] = useState(() => {
-    return sessionStorage.getItem('onbio_show_add_affiliate') === 'true';
+    return sessionStorage.getItem('sb2b_show_add_affiliate') === 'true';
   });
   const [affiliateFormTab, setAffiliateFormTab] = useState<'ident' | 'address' | 'bank'>(() => {
-    return (sessionStorage.getItem('onbio_affiliate_form_tab') as any) || 'ident';
+    return (sessionStorage.getItem('sb2b_affiliate_form_tab') as any) || 'ident';
   });
   const [affiliateForm, setAffiliateForm] = useState<Partial<User>>(() => {
-    const saved = sessionStorage.getItem('onbio_affiliate_form_data');
+    const saved = sessionStorage.getItem('sb2b_affiliate_form_data');
     return saved ? JSON.parse(saved) : {
       name: '', email: '', cpf: '', phone: '', birthDate: '', gender: '',
       address: { street: '', number: '', zipCode: '', neighborhood: '', city: '', state: '' },
@@ -179,9 +180,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Efeito para persistir estados do formulário de afiliado
   useEffect(() => {
-    sessionStorage.setItem('onbio_show_add_affiliate', showAddAffiliateModal.toString());
-    sessionStorage.setItem('onbio_affiliate_form_tab', affiliateFormTab);
-    sessionStorage.setItem('onbio_affiliate_form_data', JSON.stringify(affiliateForm));
+    sessionStorage.setItem('sb2b_show_add_affiliate', showAddAffiliateModal.toString());
+    sessionStorage.setItem('sb2b_affiliate_form_tab', affiliateFormTab);
+    sessionStorage.setItem('sb2b_affiliate_form_data', JSON.stringify(affiliateForm));
   }, [showAddAffiliateModal, affiliateFormTab, affiliateForm]);
 
   // --- Estados de Compras Pessoais ---
@@ -385,7 +386,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   }, [pixData, showPaymentSelector, onUpdateOrder]);
 
   const releaseLock = () => {
-    (window as any).__onbio_checkout_lock = false;
+    (window as any).__sb2b_checkout_lock = false;
     processingRef.current = false;
     setIsPaying(null);
   };
@@ -672,8 +673,14 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   }, [showWithdrawalModal, stats.availableBalance, MINIMUM_WITHDRAWAL]);
 
   const handleWithdrawalRequestInternal = () => {
-    if (!user.bankAccount?.pixKey) {
-      setErrorMessage('Configure sua chave PIX no perfil antes de solicitar o saque.');
+    const hasPix = Boolean(user.bankAccount?.pixKey?.trim());
+    const hasBankDetails = Boolean(
+      user.bankAccount?.bankName?.trim() &&
+      user.bankAccount?.agency?.trim() &&
+      user.bankAccount?.account?.trim()
+    );
+    if (!hasPix && !hasBankDetails) {
+      setErrorMessage('Configure sua chave PIX ou dados bancários completos (Banco, Agência e Conta) no perfil antes de solicitar o saque.');
       setActiveSubTab('profile');
       setTimeout(() => setErrorMessage(null), 5000);
       return;
@@ -702,7 +709,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         userId: user.id,
         amount: withdrawalAmount,
         status: 'PENDING',
-        pixKey: user.bankAccount!.pixKey,
+        pixKey: user.bankAccount?.pixKey?.trim() || `Ag: ${user.bankAccount?.agency || ''} / Cc: ${user.bankAccount?.account || ''}`,
         bankName: user.bankAccount?.bankName,
         createdAt: new Date().toISOString(),
         declarationCommissions: withdrawalDeclarations.commissions,
@@ -914,20 +921,20 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const handlePayOrder = async (order: Order, newMethod?: PaymentMethod) => {
-    if (isPaying || processingRef.current || (window as any).__onbio_checkout_lock) {
+    if (isPaying || processingRef.current || (window as any).__sb2b_checkout_lock) {
       return;
     }
 
     const finalMethod = newMethod || order.paymentMethod;
     let isPixGenerated = false;
     processingRef.current = true;
-    (window as any).__onbio_checkout_lock = true;
+    (window as any).__sb2b_checkout_lock = true;
     setIsPaying(order.id);
 
     try {
       if (finalMethod === PaymentMethod.PIX) {
         const { processDirectPayment } = await import('../src/services/mercadopago');
-        const nameParts = (user.name || 'Parceiro Onbio').trim().split(' ');
+        const nameParts = (user.name || 'Parceiro').trim().split(' ');
         const firstName = nameParts[0];
         const lastName = nameParts.slice(1).join(' ') || ' ';
 
@@ -940,7 +947,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           (window as any).MP_DEVICE_SESSION_ID || '',
           order.items?.map(item => ({
             id: item.productId,
-            title: products?.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+            title: products?.find(p => p.id === item.productId)?.name || 'Produto',
             quantity: item.quantity,
             unit_price: item.price,
             category_id: 'others'
@@ -959,7 +966,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
         // Se gerou Pix, mantemos o seletor aberto para o QR aparecer
         if (isPixGenerated) {
-          (window as any).__onbio_checkout_lock = false;
+          (window as any).__sb2b_checkout_lock = false;
           processingRef.current = false;
           setIsPaying(null);
           return;
@@ -975,9 +982,9 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         if (!(window as any).MercadoPago) throw new Error("SDK do Mercado Pago não carregado.");
 
         const mp = new (window as any).MercadoPago(paymentConfig?.mercadopagoPublicKey);
-        const sessionLock = sessionStorage.getItem(`onbio_pay_lock_${order.id}`);
+        const sessionLock = sessionStorage.getItem(`sb2b_pay_lock_${order.id}`);
         if (sessionLock && Date.now() - Number(sessionLock) < 30000) throw new Error("Aguarde 30 segundos.");
-        sessionStorage.setItem(`onbio_pay_lock_${order.id}`, Date.now().toString());
+        sessionStorage.setItem(`sb2b_pay_lock_${order.id}`, Date.now().toString());
 
         let cardNumber = cardData.number.replace(/\s/g, '');
         if (selectedCardId !== 'new') {
@@ -1010,7 +1017,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           (window as any).MP_DEVICE_SESSION_ID || '',
           order.items?.map(item => ({
             id: item.productId,
-            title: products?.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+            title: products?.find(p => p.id === item.productId)?.name || 'Produto',
             quantity: item.quantity,
             unit_price: item.price,
             category_id: 'others'
@@ -1039,7 +1046,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     } catch (err: any) {
       console.error(err);
       setErrorMessage(err.message || "Erro ao processar pagamento.");
-      sessionStorage.removeItem(`onbio_pay_lock_${order.id}`);
+      sessionStorage.removeItem(`sb2b_pay_lock_${order.id}`);
       releaseLock();
     } finally {
       setIsPaying(null);
@@ -1109,7 +1116,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
     setIsSubmittingReview(true);
     try {
       await onSubmitTestimonial({
-        id: `t_${Date.now()}`, name: user.name, role: 'Parceiro Onbio', content: reviewContent,
+        id: `t_${Date.now()}`, name: user.name, role: 'Parceiro', content: reviewContent,
         rating, avatar: '', status: 'PENDING', userId: user.id, productId: selectedProductId
       });
       setSuccessMessage('Obrigado pela sua avaliação! Ela será analisada pelo administrador.');
@@ -1460,7 +1467,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
                             />
                             <span className="text-[9px] font-medium text-slate-600 leading-tight">
-                              Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliada da ONBIO.
+                              Declaro que os valores solicitados referem-se às comissões geradas por minha atuação como afiliado(a) da plataforma.
                             </span>
                           </label>
 
@@ -1472,7 +1479,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
                             />
                             <span className="text-[9px] font-medium text-slate-600 leading-tight">
-                              Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a ONBIO de qualquer responsabilidade.
+                              Declaro que estou ciente de que sou responsável pela declaração e recolhimento de eventuais tributos sobre os valores recebidos, isentando a empresa de qualquer responsabilidade.
                             </span>
                           </label>
 
@@ -1484,7 +1491,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                               className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-[#002b5c] focus:ring-[#002b5c]"
                             />
                             <span className="text-[9px] font-medium text-slate-600 leading-tight">
-                              Declaro que não possuo vínculo empregatício, societário ou de representação com a ONBIO, tratando-se de relação autônoma de afiliada.
+                              Declaro que não possuo vínculo empregatício, societário ou de representação com a empresa, tratando-se de relação autônoma de afiliado(a).
                             </span>
                           </label>
                         </div>
@@ -1911,7 +1918,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <h1 className="text-xl font-black text-slate-900 tracking-tight italic">Painel de Performance</h1>
-          <p className="text-slate-400 text-xs font-medium">Gestão de resultados Onbio.</p>
+          <p className="text-slate-400 text-xs font-medium">Gestão de resultados.</p>
         </div>
         <div className="flex gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-sm overflow-x-auto lg:overflow-x-visible scrollbar-hide">
           {['overview', 'product-links', (isLeader ? 'direct-sales' : null), 'sales', 'withdrawals', 'purchases', (isLeader ? 'team' : null), (isLeader ? 'invites' : null), 'marketing-kits', 'profile'].filter(Boolean).map(tab => (
@@ -3062,10 +3069,12 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                                 const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!order.paymentMethod || (order.paymentMethod === 'MERCADO_PAGO' && (!order.paymentId || order.total === 0))));
                                 const hasPartBalance = balanceUsed && balanceUsed > 0;
 
-                                let label = order.paymentMethod === 'PIX' ? 'PIX' :
-                                  (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão' :
-                                    order.paymentMethod === 'BOLETO' ? 'Boleto' :
-                                      isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
+                                let label = rawMethod === 'PIX' ? 'PIX' :
+                                  rawMethod === 'CARD_PIX' ? 'Cartão + Pix' :
+                                    rawMethod === 'CARD_CARD' ? '2 Cartões' :
+                                      (rawMethod === 'MERCADO_PAGO' || rawMethod === 'CARD') ? 'Cartão' :
+                                        rawMethod === 'BOLETO' ? 'Boleto' :
+                                          isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
 
                                 if (isBalance) {
                                   return (
@@ -3100,9 +3109,25 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           {order.total > 0 && order.payment_data?.commissionBalanceUsed && order.payment_data.commissionBalanceUsed > 0 && (
                             <div className="flex justify-between items-center text-[#002b5c] font-bold bg-blue-50 border border-blue-100 px-3 py-2 rounded-xl">
                               <span className="text-[9px] uppercase flex items-center gap-1.5">
-                                <CreditCard size={11} /> Pago via {order.paymentMethod === 'PIX' ? 'PIX' : 'Cartão'}
+                                <CreditCard size={11} /> Pago via {order.paymentMethod === 'PIX' ? 'PIX' : order.paymentMethod === 'CARD_PIX' ? 'Cartão + Pix' : order.paymentMethod === 'CARD_CARD' ? '2 Cartões' : 'Cartão'}
                               </span>
                               <span className="text-[10px] tracking-tighter">R$ {formatCurrency(order.total)}</span>
+                            </div>
+                          )}
+                          {Array.isArray(order.payment_data?.splitPayments) && order.payment_data.splitPayments.length > 0 && (
+                            <div className="space-y-1.5">
+                              {order.payment_data.splitPayments.map((sp: any, idx: number) => {
+                                const st = String(sp.status || 'pending').toLowerCase();
+                                const stLabel = st === 'approved' ? 'Aprovado' : st === 'refunded' ? 'Estornado' : (st === 'rejected' || st === 'cancelled') ? 'Cancelado' : 'Pendente';
+                                return (
+                                  <div key={idx} className="flex justify-between items-center text-[#002b5c] font-bold bg-white border border-slate-200 px-3 py-1.5 rounded-xl text-[9px]">
+                                    <span className="uppercase">
+                                      Parte {sp.index || idx + 1}: {sp.method === 'PIX' ? 'PIX' : `Cartão${sp.installments > 1 ? ` (${sp.installments}x)` : ''}`} • {stLabel}
+                                    </span>
+                                    <span className="font-black">R$ {formatCurrency(Number(sp.amount || 0))}</span>
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                           <div className="flex justify-between items-center text-[10px] font-black tracking-widest border-t border-slate-200 pt-4">
@@ -3288,35 +3313,42 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {marketingKitsAndLaunches.map(product => (
-              <div key={product.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col items-center text-center">
-                {product.images?.[0] ? (
-                  <img src={product.images[0]} alt={product.name} className="w-32 h-32 object-contain mb-3" />
-                ) : (
-                  <div className="w-32 h-32 bg-slate-50 rounded-xl mb-3 flex items-center justify-center text-slate-300">
-                    <Package size={32} />
+            {marketingKitsAndLaunches.map(product => {
+              const isSoldOut = product.sizes?.[0] ? isVariationSoldOut(product, product.sizes[0]) : false;
+              return (
+                <div key={product.id} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col items-center text-center">
+                  {product.images?.[0] ? (
+                    <img src={product.images[0]} alt={product.name} className={`w-32 h-32 object-contain mb-3 ${isSoldOut ? 'opacity-60 grayscale-[30%]' : ''}`} />
+                  ) : (
+                    <div className="w-32 h-32 bg-slate-50 rounded-xl mb-3 flex items-center justify-center text-slate-300">
+                      <Package size={32} />
+                    </div>
+                  )}
+                  {product.isOneTimePurchase && (
+                    <div className="bg-purple-100 text-purple-700 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full mb-2">
+                      Oferta Única
+                    </div>
+                  )}
+                  <h3 className="text-sm font-black text-[#002b5c] line-clamp-2 leading-tight mb-2">{product.name}</h3>
+                  <p className="text-xs text-slate-500 mb-4 line-clamp-2">{product.description}</p>
+                  <div className="mt-auto w-full">
+                    <div className="text-lg font-black text-slate-900 mb-3">
+                      R$ {(product.price || 0).toFixed(2).replace('.', ',')}
+                    </div>
+                    <button
+                      disabled={isSoldOut}
+                      onClick={() => !isSoldOut && onAddToCart && onAddToCart(product, 1)}
+                      className={`w-full py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-colors ${isSoldOut
+                          ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                          : 'bg-[#002b5c] text-white hover:bg-blue-900 shadow-md active:scale-95'
+                        }`}
+                    >
+                      {isSoldOut ? 'Esgotado' : 'Comprar Agora'}
+                    </button>
                   </div>
-                )}
-                {product.isOneTimePurchase && (
-                  <div className="bg-purple-100 text-purple-700 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full mb-2">
-                    Oferta Única
-                  </div>
-                )}
-                <h3 className="text-sm font-black text-[#002b5c] line-clamp-2 leading-tight mb-2">{product.name}</h3>
-                <p className="text-xs text-slate-500 mb-4 line-clamp-2">{product.description}</p>
-                <div className="mt-auto w-full">
-                  <div className="text-lg font-black text-slate-900 mb-3">
-                    R$ {(product.price || 0).toFixed(2).replace('.', ',')}
-                  </div>
-                  <button
-                    onClick={() => onAddToCart && onAddToCart(product, 1)}
-                    className="w-full bg-[#002b5c] text-white py-2 rounded-xl text-xs font-black uppercase tracking-widest hover:bg-blue-900 transition-colors shadow-md active:scale-95"
-                  >
-                    Comprar Agora
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {marketingKitsAndLaunches.length === 0 && (
               <div className="col-span-full py-12 text-center text-slate-400">
                 <Package size={48} className="mx-auto mb-3 opacity-20" />
@@ -3719,7 +3751,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex justify-between items-start">
                 <div className="space-y-1">
                   <h3 className="text-2xl font-black text-slate-900 tracking-tighter italic leading-none">Avaliar Produto</h3>
-                  <p className="text-[10px] font-black text-slate-400 tracking-widest">Parceiro, sua opinião ajuda a Onbio!</p>
+                  <p className="text-[10px] font-black text-slate-400 tracking-widest">Parceiro, sua opinião é muito importante!</p>
                 </div>
                 <button onClick={() => setReviewOrder(null)} className="p-2 hover:bg-slate-50 rounded-xl transition-colors"><X size={20} className="text-slate-400" /></button>
               </div>

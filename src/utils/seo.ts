@@ -1,5 +1,5 @@
 /**
- * Utilitário de SEO Dinâmico para Onbio
+ * Utilitário de SEO Dinâmico
  * Atualiza metatags, OpenGraph, Twitter Cards e Schema.org JSON-LD em tempo de execução
  */
 
@@ -21,10 +21,10 @@ export interface SEOConfig {
   };
 }
 
-const DEFAULT_TITLE = 'Onbio | Limpeza Ecológica Concentrada e Refis do Chão ao Teto';
-const DEFAULT_DESC = 'Limpeza ecológica do chão ao teto. Linha concentrada onde 1 frasco rende até 20L. Menos plástico, máxima economia e sustentabilidade. Conheça a Onbio.';
-const DEFAULT_IMAGE = 'https://onbio.eco.br/banner-og-onbio.jpg';
-const BASE_URL = 'https://onbio.eco.br';
+const DEFAULT_TITLE = 'SB2B | Loja Oficial';
+const DEFAULT_DESC = 'Loja oficial e plataforma comercial de produtos, catálogo e programa de parceiros.';
+const DEFAULT_IMAGE = '';
+const getBaseUrl = () => (typeof window !== 'undefined' ? window.location.origin : '');
 
 function setMetaTag(attributeName: 'name' | 'property', attributeValue: string, content: string) {
   let element = document.querySelector(`meta[${attributeName}="${attributeValue}"]`);
@@ -49,12 +49,13 @@ function setCanonical(url: string) {
 export function updatePageSEO(config: SEOConfig) {
   if (typeof document === 'undefined') return;
 
+  const baseUrl = getBaseUrl();
   const title = config.title ? `${config.title}` : DEFAULT_TITLE;
   const description = config.description || DEFAULT_DESC;
-  const image = config.image 
-    ? (config.image.startsWith('http') ? config.image : `${BASE_URL}${config.image.startsWith('/') ? '' : '/'}${config.image}`) 
+  const image = config.image
+    ? (config.image.startsWith('http') ? config.image : `${baseUrl}${config.image.startsWith('/') ? '' : '/'}${config.image}`)
     : DEFAULT_IMAGE;
-  const pageUrl = config.url ? (config.url.startsWith('http') ? config.url : `${BASE_URL}${config.url}`) : window.location.href;
+  const pageUrl = config.url ? (config.url.startsWith('http') ? config.url : `${baseUrl}${config.url}`) : window.location.href;
   const type = config.type || 'website';
   const robots = config.noIndex ? 'noindex, nofollow' : 'index, follow';
 
@@ -73,7 +74,7 @@ export function updatePageSEO(config: SEOConfig) {
   setMetaTag('property', 'og:image', image);
   setMetaTag('property', 'og:url', pageUrl);
   setMetaTag('property', 'og:type', type);
-  setMetaTag('property', 'og:site_name', 'Onbio');
+  setMetaTag('property', 'og:site_name', 'SB2B');
   setMetaTag('property', 'og:locale', 'pt_BR');
 
   // 4. Twitter / X Card
@@ -98,9 +99,9 @@ export function updatePageSEO(config: SEOConfig) {
       "sku": config.product.sku || config.product.name.toLowerCase().replace(/\s+/g, '-'),
       "brand": {
         "@type": "Brand",
-        "name": "Onbio"
+        "name": "SB2B"
       },
-      "category": config.product.category || "Produtos de Limpeza Ecológica",
+      "category": config.product.category || "Produtos",
       "offers": {
         "@type": "Offer",
         "url": pageUrl,

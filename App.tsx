@@ -7,6 +7,7 @@ const StoreView = lazy(() => import('./views/StoreView'));
 // OTIMIZAÇÃO: Lazy loading de views pesadas (code splitting)
 const DashboardView = lazy(() => import('./views/DashboardView'));
 const AdminView = lazy(() => import('./views/AdminView'));
+const SuperAdminTenantsView = lazy(() => import('./views/SuperAdminTenantsView'));
 const CustomerDashboardView = lazy(() => import('./views/CustomerDashboardView'));
 const DeactivatedDashboardView = lazy(() => import('./views/DeactivatedDashboardView'));
 const HomeComercialView = lazy(() => import('./views/HomeComercialView'));
@@ -40,6 +41,10 @@ import { getVariationStock } from './src/utils/stock';
 import { updatePageSEO } from './src/utils/seo';
 import { parseCartShareParam } from './src/utils/cartShare';
 import { isSingleUnitProduct } from './src/utils/singleUnitRule';
+import { useTenant } from './src/contexts/TenantContext';
+
+const isAdminRole = (role?: UserRole | string | null): boolean =>
+  role === UserRole.ADMIN || role === UserRole.SUPER_ADMIN;
 
 // Helper centralizado para pré-carregamento assíncrono de imagens críticas com Timeout de segurança
 const preloadImages = async (urls: string[], timeoutMs = 1500) => {
@@ -93,6 +98,7 @@ const formatUserData = (userData: any): User => {
     mustResetPassword: userData.must_reset_password,
     joinedAt: userData.joined_at,
     auth_id: userData.auth_id,
+    tenantId: userData.tenant_id,
     teamGoal: userData.team_goal ? parseFloat(userData.team_goal) : undefined,
     marketing_opt_in: userData.marketing_opt_in,
     can_buy_marketing_kit: userData.can_buy_marketing_kit !== undefined ? userData.can_buy_marketing_kit : true,
@@ -101,6 +107,8 @@ const formatUserData = (userData: any): User => {
 };
 
 const App: React.FC = () => {
+  const { tenant, tenantId, isSuspended, isModuleEnabled } = useTenant();
+
   useEffect(() => {
     console.log('[App] v1.1.2 - Inicializando');
 
@@ -179,17 +187,17 @@ const App: React.FC = () => {
   // Cart com persistência em localStorage
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
-      const savedCart = localStorage.getItem('onbio_cart');
+      const savedCart = localStorage.getItem('sb2b_cart');
       return savedCart ? JSON.parse(savedCart) : [];
     } catch {
       return [];
     }
   });
-  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'customer-dashboard' | 'deactivated-dashboard' | 'login' | 'about' | 'security' | 'contact' | 'pre-cadastro' | 'home-comercial'>(() => {
+  const [view, setView] = useState<'store' | 'checkout' | 'dashboard' | 'admin' | 'super-admin' | 'customer-dashboard' | 'deactivated-dashboard' | 'login' | 'about' | 'security' | 'contact' | 'pre-cadastro' | 'home-comercial'>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const v = params.get('view');
-      const validViews = ['store', 'checkout', 'dashboard', 'admin', 'customer-dashboard', 'deactivated-dashboard', 'login', 'about', 'security', 'contact', 'pre-cadastro', 'home-comercial'];
+      const validViews = ['store', 'checkout', 'dashboard', 'admin', 'super-admin', 'customer-dashboard', 'deactivated-dashboard', 'login', 'about', 'security', 'contact', 'pre-cadastro', 'home-comercial'];
       if (v && validViews.includes(v)) {
         return v as any;
       }
@@ -289,9 +297,9 @@ const App: React.FC = () => {
     currentUserRef.current = currentUser;
     try {
       if (currentUser) {
-        localStorage.setItem('onbio_role', currentUser.role);
+        localStorage.setItem('sb2b_role', currentUser.role);
       } else {
-        localStorage.removeItem('onbio_role');
+        localStorage.removeItem('sb2b_role');
       }
     } catch (e) {
       console.warn('[App] LocalStorage erro ao salvar role', e);
@@ -489,6 +497,7 @@ const App: React.FC = () => {
     EXECUTIVE_DIRECTOR_PERCENTAGE: 0.01,
     PLATFORM_COMMISSION_PERCENTAGE: 0.03,
     RELEASE_DAYS: 7,
+    ADDITIONAL_SHIPPING_DAYS: 2,
     MIN_WITHDRAWAL_AMOUNT: 100.00,
     WITHDRAWAL_LIMIT: 3000.00,
     // Novos campos de Ciclo de Pagamento
@@ -545,9 +554,9 @@ const App: React.FC = () => {
 
   // Helper para limpar cache de dados (Produtos/Categorias)
   const clearDataCache = () => {
-    localStorage.removeItem('onbio_products_cache');
-    localStorage.removeItem('onbio_categories_cache');
-    localStorage.removeItem('onbio_cache_timestamp');
+    localStorage.removeItem('sb2b_products_cache');
+    localStorage.removeItem('sb2b_categories_cache');
+    localStorage.removeItem('sb2b_cache_timestamp');
     console.log('[Cache] Cache de dados invalidado manualmente.');
   };
 
@@ -566,7 +575,7 @@ const App: React.FC = () => {
   }, []);
 
   const [customization, setCustomization] = useState<SiteCustomization>({
-    logo: 'https://storage.googleapis.com/a1aa/image/onbio_logo_placeholder.png',
+    logo: tenant?.logo_url || '',
     banners: [
       '',
       ''
@@ -581,16 +590,27 @@ const App: React.FC = () => {
     const NON_CUSTOMER_ROLES = ['AFFILIATE', 'MANAGER', 'ADMIN'];
     const affiliate = (activeAffiliate && !activeAffiliate.deletedAt) ? activeAffiliate : (NON_CUSTOMER_ROLES.includes(currentUser?.role || '') && !currentUser?.deletedAt ? currentUser : null);
 
-    if (!affiliate) return products;
+    // Regra de Negócio: descontos de campanha só podem ser aplicados com código de afiliado ativo
+    // (via link/código de indicação ou próprio afiliado/gestor logado com código de afiliado)
+    const PARTNER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA'];
+    const hasAffiliateCodeForCampaign = Boolean(
+      (activeAffiliate && !activeAffiliate.deletedAt) ||
+      (PARTNER_ROLES.includes(currentUser?.role || '') && !currentUser?.deletedAt && Boolean(currentUser?.affiliateCode))
+    );
 
-    // Buscar campanhas ativas para aplicar desconto
+    // Buscar campanhas ativas para aplicar desconto (somente quando há código de afiliado)
     const now = new Date();
-    const activeCampaigns = campaigns.filter(c => {
-      if (c.status !== 'ACTIVE') return false;
-      const start = new Date(c.startDate);
-      const end = new Date(c.endDate);
-      return now >= start && now <= end && c.discountPercentage !== undefined && c.discountPercentage > 0;
-    });
+    const activeCampaigns = hasAffiliateCodeForCampaign
+      ? campaigns.filter(c => {
+          if (c.status !== 'ACTIVE') return false;
+          const start = new Date(c.startDate);
+          const end = new Date(c.endDate);
+          const hasPerTargetDiscount = Boolean(c.targetDiscounts && Object.values(c.targetDiscounts).some(v => Number(v) > 0));
+          return now >= start && now <= end && ((c.discountPercentage !== undefined && c.discountPercentage > 0) || hasPerTargetDiscount);
+        })
+      : [];
+
+    if (!affiliate && activeCampaigns.length === 0) return products;
 
     return products.map(product => {
       // Regra de Campanha: desconto da Campanha assume no lugar da categoria/subcategoria
@@ -609,7 +629,7 @@ const App: React.FC = () => {
       const categoryDiscount = category?.affiliateDiscountPercentage || 0;
       const subCategory = category?.subCategories?.find(sc => String(sc.id) === String(product.subCategoryId));
       const subCategoryDiscount = subCategory?.affiliateDiscountPercentage || 0;
-      const fallbackDiscount = categoryDiscount > 0 ? categoryDiscount : subCategoryDiscount;
+      const fallbackDiscount = affiliate ? (categoryDiscount > 0 ? categoryDiscount : subCategoryDiscount) : 0;
 
       // Produto com tamanhos/variações
       if (product.sizes && product.sizePrices) {
@@ -617,23 +637,45 @@ const App: React.FC = () => {
         if ((product as any).originalPrice && !(product as any).originalSizePrices) return product;
 
         const originalSizes = product.originalSizePrices || [...product.sizePrices];
+        const appliedCampaignBySize: Record<string, string> = {};
         const newSizePrices = product.sizes.map((sizeName, idx) => {
           const origPrice = originalSizes[idx];
           
-          let effectiveDiscount = 0;
-          if (matchingCampaign && matchingCampaign.discountPercentage !== undefined) {
+          let effectiveDiscount = fallbackDiscount;
+          let appliedByCampaign = false;
+          if (matchingCampaign) {
+            const td = matchingCampaign.targetDiscounts || {};
+            const varDisc = td[`${product.id}:::${sizeName}`];
+            const prodDisc = td[product.id];
+            const catDisc = td[String(product.categoryId)];
+            const subDisc = product.subCategoryId ? td[String(product.subCategoryId)] : undefined;
+
             if (matchingCampaign.targetType === 'PRODUCT') {
               const targetList = matchingCampaign.targetIds || [];
-              const isTargeted = targetList.includes(product.id) || targetList.includes(`${product.id}:::${sizeName}`);
-              effectiveDiscount = isTargeted ? matchingCampaign.discountPercentage : fallbackDiscount;
-            } else {
+              const isVarTargeted = targetList.includes(`${product.id}:::${sizeName}`);
+              const isProdTargeted = targetList.includes(product.id);
+              if (varDisc !== undefined && varDisc > 0) { effectiveDiscount = varDisc; appliedByCampaign = true; }
+              else if (prodDisc !== undefined && prodDisc > 0) { effectiveDiscount = prodDisc; appliedByCampaign = true; }
+              else if ((isVarTargeted || isProdTargeted) && matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) {
+                effectiveDiscount = matchingCampaign.discountPercentage;
+                appliedByCampaign = true;
+              }
+            } else if (matchingCampaign.targetType === 'CATEGORY') {
+              if (catDisc !== undefined && catDisc > 0) { effectiveDiscount = catDisc; appliedByCampaign = true; }
+              else if (matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) { effectiveDiscount = matchingCampaign.discountPercentage; appliedByCampaign = true; }
+            } else if (matchingCampaign.targetType === 'SUBCATEGORY') {
+              if (subDisc !== undefined && subDisc > 0) { effectiveDiscount = subDisc; appliedByCampaign = true; }
+              else if (matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) { effectiveDiscount = matchingCampaign.discountPercentage; appliedByCampaign = true; }
+            } else if (matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) {
               effectiveDiscount = matchingCampaign.discountPercentage;
+              appliedByCampaign = true;
             }
-          } else {
-            effectiveDiscount = fallbackDiscount;
           }
 
           if (effectiveDiscount > 0) {
+            if (appliedByCampaign && matchingCampaign) {
+              appliedCampaignBySize[sizeName] = matchingCampaign.name;
+            }
             return Number((origPrice * (1 - effectiveDiscount)).toFixed(2));
           }
           return origPrice;
@@ -648,23 +690,39 @@ const App: React.FC = () => {
             originalSizePrices: originalSizes,
             sizePrices: newSizePrices,
             originalPrice: product.price > 0 ? product.price : (firstOriginal > 0 ? firstOriginal : undefined),
-            discountPrice: firstNew < firstOriginal ? firstNew : (product.price > 0 && fallbackDiscount > 0 ? Number((product.price * (1 - fallbackDiscount)).toFixed(2)) : undefined)
-          };
+            discountPrice: firstNew < firstOriginal ? firstNew : (product.price > 0 && fallbackDiscount > 0 ? Number((product.price * (1 - fallbackDiscount)).toFixed(2)) : undefined),
+            appliedCampaignBySize
+          } as any;
         }
         return product;
       }
 
       // Produto simples (sem tamanhos)
-      let simpleDiscount = 0;
-      if (matchingCampaign && matchingCampaign.discountPercentage !== undefined) {
+      let simpleDiscount = fallbackDiscount;
+      let simpleAppliedByCampaign = false;
+      if (matchingCampaign) {
+        const td = matchingCampaign.targetDiscounts || {};
+        const prodDisc = td[product.id];
+        const catDisc = td[String(product.categoryId)];
+        const subDisc = product.subCategoryId ? td[String(product.subCategoryId)] : undefined;
+
         if (matchingCampaign.targetType === 'PRODUCT') {
           const targetList = matchingCampaign.targetIds || [];
-          simpleDiscount = targetList.includes(product.id) ? matchingCampaign.discountPercentage : fallbackDiscount;
-        } else {
+          if (prodDisc !== undefined && prodDisc > 0) { simpleDiscount = prodDisc; simpleAppliedByCampaign = true; }
+          else if (targetList.includes(product.id) && matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) {
+            simpleDiscount = matchingCampaign.discountPercentage;
+            simpleAppliedByCampaign = true;
+          }
+        } else if (matchingCampaign.targetType === 'CATEGORY') {
+          if (catDisc !== undefined && catDisc > 0) { simpleDiscount = catDisc; simpleAppliedByCampaign = true; }
+          else if (matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) { simpleDiscount = matchingCampaign.discountPercentage; simpleAppliedByCampaign = true; }
+        } else if (matchingCampaign.targetType === 'SUBCATEGORY') {
+          if (subDisc !== undefined && subDisc > 0) { simpleDiscount = subDisc; simpleAppliedByCampaign = true; }
+          else if (matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) { simpleDiscount = matchingCampaign.discountPercentage; simpleAppliedByCampaign = true; }
+        } else if (matchingCampaign.discountPercentage !== undefined && matchingCampaign.discountPercentage > 0) {
           simpleDiscount = matchingCampaign.discountPercentage;
+          simpleAppliedByCampaign = true;
         }
-      } else {
-        simpleDiscount = fallbackDiscount;
       }
 
       if (simpleDiscount > 0) {
@@ -674,8 +732,9 @@ const App: React.FC = () => {
           ...product,
           price: Number((product.price * (1 - simpleDiscount)).toFixed(2)),
           originalPrice: product.price,
-          discountPrice: Number((product.price * (1 - simpleDiscount)).toFixed(2))
-        };
+          discountPrice: Number((product.price * (1 - simpleDiscount)).toFixed(2)),
+          appliedCampaignName: simpleAppliedByCampaign && matchingCampaign ? matchingCampaign.name : undefined
+        } as any;
       }
 
       return product;
@@ -773,7 +832,7 @@ const App: React.FC = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [products, productsWithDiscounts]);
 
-  const resolveCartItemPricing = (activeProd: Product, resolvedSize?: string) => {
+  const resolveCartItemPricing = (activeProd: Product, resolvedSize?: string, quantity: number = 1) => {
     let itemPrice = activeProd.price;
     let itemOriginalPrice = activeProd.originalPrice;
     let itemDiscountPrice = activeProd.discountPrice;
@@ -807,6 +866,18 @@ const App: React.FC = () => {
       itemPrice = itemDiscountPrice;
     }
 
+    // Atacado B2B progressivo (aplica se faixa por quantidade for mais vantajosa)
+    if (activeProd.wholesaleTiers && activeProd.wholesaleTiers.length > 0 && quantity > 0) {
+      const matchingTier = [...activeProd.wholesaleTiers]
+        .filter(t => t.minQty > 0 && t.price > 0 && quantity >= t.minQty)
+        .sort((a, b) => b.minQty - a.minQty)[0];
+      if (matchingTier && matchingTier.price < itemPrice) {
+        itemOriginalPrice = itemOriginalPrice || itemPrice;
+        itemPrice = matchingTier.price;
+        itemDiscountPrice = matchingTier.price;
+      }
+    }
+
     return { itemPrice, itemOriginalPrice, itemDiscountPrice };
   };
 
@@ -832,7 +903,7 @@ const App: React.FC = () => {
 
             const resolvedSize = item.size || product.selectedSize || product.sizes?.[0];
             const resolvedVariation = item.variation || product.selectedVariation;
-            const { itemPrice, itemOriginalPrice, itemDiscountPrice } = resolveCartItemPricing(product, resolvedSize);
+            const { itemPrice, itemOriginalPrice, itemDiscountPrice } = resolveCartItemPricing(product, resolvedSize, item.qty || 1);
 
             loadedCartItems.push({
               ...product,
@@ -855,7 +926,7 @@ const App: React.FC = () => {
               });
               const newCart = Array.from(existingMap.values());
               try {
-                localStorage.setItem('onbio_cart', JSON.stringify(newCart));
+                localStorage.setItem('sb2b_cart', JSON.stringify(newCart));
               } catch (e) {
                 console.warn('Erro ao salvar carrinho compartilhado no localStorage:', e);
               }
@@ -880,29 +951,29 @@ const App: React.FC = () => {
     switch (view) {
       case 'home-comercial':
         updatePageSEO({
-          title: 'Onbio | Limpeza Ecológica Concentrada e Refis do Chão ao Teto',
-          description: 'Limpeza ecológica do chão ao teto. Linha concentrada onde 1 frasco rende até 20L. Menos plástico, máxima economia e sustentabilidade. Conheça a Onbio.',
-          image: '/banner-og-onbio.jpg',
+          title: 'SB2B | Loja Oficial',
+          description: 'Loja oficial e plataforma comercial de produtos, catálogo e programa de parceiros.',
+          image: customization.logo || '',
           url: '/'
         });
         break;
       case 'store':
         updatePageSEO({
-          title: 'Loja Oficial Onbio | Linha Completa de Limpeza Ecológica Concentrada',
-          description: 'Explore nossa linha completa: Limpadores Concentrados, Difusores de Ambiente, Odorizantes de Tecidos e Kits Sustentáveis. Alta eficiência do chão ao teto.',
-          image: '/banner-og-onbio.jpg',
+          title: 'Loja Oficial | Catálogo Completo',
+          description: 'Explore nosso catálogo completo de produtos, ofertas e lançamentos.',
+          image: customization.logo || '',
           url: '/?view=store'
         });
         break;
       case 'product-detail':
         if (activeProductForDetail) {
           const categoryObj = categories.find(c => c.id === activeProductForDetail.categoryId);
-          const firstImg = activeProductForDetail.images?.[0] || '/banner-og-onbio.jpg';
+          const firstImg = activeProductForDetail.images?.[0] || customization.logo || '';
           updatePageSEO({
-            title: `${activeProductForDetail.name} | Onbio`,
-            description: activeProductForDetail.description 
-              ? `${activeProductForDetail.description.slice(0, 155)}... Compre online na Onbio.` 
-              : `Compre ${activeProductForDetail.name} na loja oficial Onbio. Limpeza ecológica e eficiente.`,
+            title: `${activeProductForDetail.name} | Loja Oficial`,
+            description: activeProductForDetail.description
+              ? `${activeProductForDetail.description.slice(0, 155)}... Compre online.`
+              : `Compre ${activeProductForDetail.name} em nossa loja oficial.`,
             image: firstImg,
             url: `/?p=${activeProductForDetail.id}`,
             type: 'product',
@@ -911,7 +982,7 @@ const App: React.FC = () => {
               description: activeProductForDetail.description,
               image: firstImg,
               price: activeProductForDetail.price || 0,
-              category: categoryObj?.name || 'Limpeza Ecológica',
+              category: categoryObj?.name || 'Catálogo',
               sku: activeProductForDetail.id
             }
           });
@@ -919,29 +990,29 @@ const App: React.FC = () => {
         break;
       case 'about':
         updatePageSEO({
-          title: 'Sobre a Onbio | Nossa História e Compromisso com a Sustentabilidade',
-          description: 'Conheça a missão da Onbio: revolucionar a limpeza doméstica com fórmulas ecológicas concentradas, reduzindo o descarte de plástico e cuidando da sua família.',
+          title: 'Sobre Nós | Nossa História e Propósito',
+          description: 'Conheça nossa história, missão e compromisso com clientes e parceiros.',
           url: '/?view=about'
         });
         break;
       case 'contact':
         updatePageSEO({
-          title: 'Fale Conosco | Central de Atendimento Onbio',
-          description: 'Tire dúvidas sobre seus pedidos, fretes ou produtos ecológicos Onbio. Nossa equipe está pronta para atender você.',
+          title: 'Fale Conosco | Central de Atendimento',
+          description: 'Tire dúvidas sobre seus pedidos, fretes ou produtos. Nossa equipe está pronta para atender você.',
           url: '/?view=contact'
         });
         break;
       case 'pre-cadastro':
         updatePageSEO({
-          title: 'Seja um Afiliado ou Consultor Onbio | Ganhe Dinheiro com Sustentabilidade',
-          description: 'Cadastre-se na Onbio e participe do modelo de franquia digital. Ganhe comissões promovendo produtos ecológicos de alta recorrência.',
+          title: 'Seja um Afiliado ou Consultor',
+          description: 'Cadastre-se e participe do nosso programa de parceiros e afiliados.',
           url: '/?view=pre-cadastro'
         });
         break;
       case 'security':
         updatePageSEO({
-          title: 'Segurança, Privacidade e Termos | Onbio',
-          description: 'Confira nossas políticas de privacidade, segurança de dados e termos de uso na Onbio.',
+          title: 'Segurança, Privacidade e Termos',
+          description: 'Confira nossas políticas de privacidade, segurança de dados e termos de uso.',
           url: '/?view=security'
         });
         break;
@@ -951,7 +1022,7 @@ const App: React.FC = () => {
       case 'admin':
       case 'login':
         updatePageSEO({
-          title: 'Onbio | Área Segura',
+          title: 'Área Segura',
           noIndex: true
         });
         break;
@@ -1194,9 +1265,9 @@ const App: React.FC = () => {
     const refCode = searchParams.get('ref') || (window.location.hash.includes('ref=') ? new URLSearchParams(window.location.hash.split('?')[1] || window.location.hash.replace('#', '')).get('ref') : null);
     if (refCode) {
       console.log('[Cache] Link de parceiro detectado na inicialização. Invalidando caches de dados para garantir descontos corretos.');
-      localStorage.removeItem('onbio_products_cache');
-      localStorage.removeItem('onbio_categories_cache');
-      localStorage.removeItem('onbio_cache_timestamp');
+      localStorage.removeItem('sb2b_products_cache');
+      localStorage.removeItem('sb2b_categories_cache');
+      localStorage.removeItem('sb2b_cache_timestamp');
     }
   }, []);
 
@@ -1206,9 +1277,11 @@ const App: React.FC = () => {
 
     const getProxiedUrl = (url: string | null | undefined) => {
       if (!url || typeof url !== 'string') return url;
-      // Sl faz o proxy em produo para evitar quebra em localhost
-      if (import.meta.env.PROD && url.includes('kvidtdqphevzxbpbkadq.supabase.co')) {
-        return url.replace('https://kvidtdqphevzxbpbkadq.supabase.co', 'https://onbio.eco.br/supabase-proxy.php');
+      const supabaseOrigin = (import.meta.env.VITE_SUPABASE_URL?.trim() || 'https://ppnjfawmeayynawqodkv.supabase.co').replace(/\/$/, '');
+      const isVercel = typeof window !== 'undefined' && window.location.hostname.includes('vercel.app');
+      // Usa o proxy PHP apenas em produção fora da Vercel, respeitando dinamicamente o domínio atual
+      if (import.meta.env.PROD && !isVercel && typeof window !== 'undefined' && url.includes(supabaseOrigin)) {
+        return url.replace(supabaseOrigin, `${window.location.origin}/supabase-proxy.php`);
       }
       return url;
     };
@@ -1216,10 +1289,10 @@ const App: React.FC = () => {
     try {
       const CACHE_TTL = 60 * 60 * 1000;
       const CACHE_VERSION = 'v4';
-      const cachedProducts = localStorage.getItem('onbio_products_cache');
-      const cachedCategories = localStorage.getItem('onbio_categories_cache');
-      const cacheTimestamp = localStorage.getItem('onbio_cache_timestamp');
-      const cacheVersion = localStorage.getItem('onbio_cache_version');
+      const cachedProducts = localStorage.getItem('sb2b_products_cache');
+      const cachedCategories = localStorage.getItem('sb2b_categories_cache');
+      const cacheTimestamp = localStorage.getItem('sb2b_cache_timestamp');
+      const cacheVersion = localStorage.getItem('sb2b_cache_version');
       const isCacheValid = cacheTimestamp && (Date.now() - parseInt(cacheTimestamp)) < CACHE_TTL && cacheVersion === CACHE_VERSION;
 
       let productsPromise: any, categoriesPromise: any;
@@ -1267,6 +1340,39 @@ const App: React.FC = () => {
         showFragrance: p.show_fragrance ?? true,
         isMarketingKit: p.is_marketing_kit || p.isMarketingKit || false,
         isOneTimePurchase: p.is_one_time_purchase, isAdhesionKit: p.is_adhesion_kit ?? false,
+        // Multi-niche product fields
+        productType: p.product_type || p.productType || 'SIMPLE',
+        brand: p.brand || undefined,
+        gtinEan: p.gtin_ean || p.gtinEan || undefined,
+        shortDescription: p.short_description || p.shortDescription || undefined,
+        tags: Array.isArray(p.tags) ? p.tags : [],
+        variationLabels: Array.isArray(p.variation_labels || p.variationLabels) ? (p.variation_labels || p.variationLabels) : [],
+        attributes: Array.isArray(p.attributes) ? p.attributes : [],
+        customBadge: p.custom_badge || p.customBadge || undefined,
+        compareAtPrice: (p.compare_at_price ?? p.compareAtPrice) ? parseFloat(p.compare_at_price ?? p.compareAtPrice) : undefined,
+        costPrice: (p.cost_price ?? p.costPrice) ? parseFloat(p.cost_price ?? p.costPrice) : undefined,
+        commissionable: p.commissionable ?? true,
+        customCommissionPercent: (p.custom_commission_percent ?? p.customCommissionPercent) !== null && (p.custom_commission_percent ?? p.customCommissionPercent) !== undefined ? parseFloat(p.custom_commission_percent ?? p.customCommissionPercent) : undefined,
+        cest: p.cest || undefined,
+        originCode: p.origin_code !== undefined ? Number(p.origin_code) : (p.originCode !== undefined ? Number(p.originCode) : 0),
+        unitOfMeasure: p.unit_of_measure || p.unitOfMeasure || 'UN',
+        minOrderQty: Number(p.min_order_qty ?? p.minOrderQty ?? 1) || 1,
+        maxOrderQty: (p.max_order_qty ?? p.maxOrderQty) ? Number(p.max_order_qty ?? p.maxOrderQty) : undefined,
+        wholesaleTiers: Array.isArray(p.wholesale_tiers || p.wholesaleTiers) ? (p.wholesale_tiers || p.wholesaleTiers) : [],
+        trackStock: p.track_stock ?? p.trackStock ?? true,
+        allowBackorder: p.allow_backorder ?? p.allowBackorder ?? false,
+        minStockAlert: Number(p.min_stock_alert ?? p.minStockAlert ?? 5),
+        handlingDays: Number(p.handling_days ?? p.handlingDays ?? 0),
+        requiresShipping: p.requires_shipping ?? p.requiresShipping ?? true,
+        freeShipping: p.free_shipping ?? p.freeShipping ?? false,
+        digitalFileUrl: p.digital_file_url || p.digitalFileUrl || undefined,
+        kitItems: Array.isArray(p.kit_items || p.kitItems) ? (p.kit_items || p.kitItems) : [],
+        videoUrl: p.video_url || p.videoUrl || undefined,
+        slug: p.slug || undefined,
+        seoTitle: p.seo_title || p.seoTitle || undefined,
+        seoDescription: p.seo_description || p.seoDescription || undefined,
+        isFeatured: p.is_featured ?? p.isFeatured ?? false,
+        displayOrder: Number(p.display_order ?? p.displayOrder ?? 0),
       });
 
       // Timeout de 8s para queries em rede móvel lenta
@@ -1307,9 +1413,9 @@ const App: React.FC = () => {
           setProducts(mapped);
           if (!isCacheValid) {
             try {
-              localStorage.setItem('onbio_products_cache', JSON.stringify(mapped));
-              localStorage.setItem('onbio_cache_timestamp', Date.now().toString());
-              localStorage.setItem('onbio_cache_version', CACHE_VERSION);
+              localStorage.setItem('sb2b_products_cache', JSON.stringify(mapped));
+              localStorage.setItem('sb2b_cache_timestamp', Date.now().toString());
+              localStorage.setItem('sb2b_cache_version', CACHE_VERSION);
             } catch { /* localStorage cheio — ignora */ }
           }
         }
@@ -1340,7 +1446,7 @@ const App: React.FC = () => {
         })).sort((a: any, b: any) => (a.featuredOrder || 0) - (b.featuredOrder || 0));
         setCategories(sorted);
         if (!isCacheValid) {
-          try { localStorage.setItem('onbio_categories_cache', JSON.stringify(sorted)); } catch { /* ignora */ }
+          try { localStorage.setItem('sb2b_categories_cache', JSON.stringify(sorted)); } catch { /* ignora */ }
         }
       }).catch(() => { /* categorias opcionais - ignora falha */ });
 
@@ -1448,6 +1554,13 @@ const App: React.FC = () => {
         }
       }).catch(() => { /* ignora erro de config pública */ });
 
+      supabase.from('app_settings').select('rules').maybeSingle().then((pubSettings: any) => {
+        if (!isMountedRef.current) return;
+        if (pubSettings?.data?.rules) {
+          setRules(prev => ({ ...prev, ...pubSettings.data.rules }));
+        }
+      }).catch(() => { /* ignora se RLS bloquear visitante */ });
+
       console.log(`[ParallelLoad] Fase 1 disparada em ${(performance.now() - startTime).toFixed(0)}ms`);
 
       // FASE 2: Configurações administrativas e dados do usuário — só quando há sessão ativa
@@ -1457,9 +1570,9 @@ const App: React.FC = () => {
         console.log('[ParallelLoad] Sessão ativa detectada. Carregando configs admin...');
 
         const [settingsRes, tiersRes, blingRes] = await Promise.all([
-          supabase.from('app_settings').select('rules, global_payment_days').maybeSingle(),
+          supabase.from('app_settings').select('rules, global_payment_days').limit(1).maybeSingle(),
           supabase.from('commission_tiers').select('*'),
-          supabase.from('bling_config').select('*').eq('id', 'default').maybeSingle()
+          supabase.from('bling_config').select('*').limit(1).maybeSingle()
         ]);
 
         if (!isMountedRef.current) return;
@@ -1579,7 +1692,7 @@ const App: React.FC = () => {
           if (dbUser) {
             console.log('[Auth] Perfil carregado do DB via auth_id:', dbUser.role);
             const formattedUser = formatUserData(dbUser);
-            localStorage.setItem('onbio_role', formattedUser.role);
+            localStorage.setItem('sb2b_role', formattedUser.role);
             setCurrentUser(formattedUser);
             
             // Check for mandatory password reset
@@ -1601,7 +1714,7 @@ const App: React.FC = () => {
             if (emailUser) {
               console.log('[Auth] Perfil encontrado via Email Fallback.');
               const formattedUser = formatUserData(emailUser);
-              localStorage.setItem('onbio_role', formattedUser.role);
+              localStorage.setItem('sb2b_role', formattedUser.role);
               setCurrentUser(formattedUser);
               
               // Check for mandatory password reset
@@ -1668,7 +1781,7 @@ const App: React.FC = () => {
         // Isso evita limpar o carrinho de um visitante se houver um evento SIGNED_OUT inesperado
         if (currentUser) {
           setCart([]);
-          localStorage.removeItem('onbio_cart');
+          localStorage.removeItem('sb2b_cart');
           hasLoadedDeferredRef.current = false; // Permite recarga de dados para um novo login
         }
 
@@ -1690,7 +1803,7 @@ const App: React.FC = () => {
   // Persistir View sempre que mudar
   useEffect(() => {
     if (!isLoadingAuth) {
-      localStorage.setItem('onbio_current_view', view);
+      localStorage.setItem('sb2b_current_view', view);
     }
   }, [view, isLoadingAuth]);
 
@@ -1709,8 +1822,16 @@ const App: React.FC = () => {
       }
     }
 
-    // Se estiver na view de admin mas não for admin, volta para loja
-    if (view === 'admin' && currentUser.role !== UserRole.ADMIN) {
+    // Se estiver na view de super-admin mas não for SUPER_ADMIN, volta para loja
+    if (view === 'super-admin' && currentUser.role !== UserRole.SUPER_ADMIN) {
+      console.warn('[Security] Acesso negado à Gestão de Clientes.');
+      setView('store');
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    // Se estiver na view de admin mas não for admin/super-admin, volta para loja
+    if (view === 'admin' && !isAdminRole(currentUser.role)) {
       console.warn('[Security] Perfil alterado ou acesso negado. Saindo da visão Admin.');
       setView('store');
       window.scrollTo(0, 0);
@@ -1739,7 +1860,7 @@ const App: React.FC = () => {
 
   // Persistir carrinho sempre que mudar
   useEffect(() => {
-    localStorage.setItem('onbio_cart', JSON.stringify(cart));
+    localStorage.setItem('sb2b_cart', JSON.stringify(cart));
 
     // Sincronizar com Supabase se logado e não estiver em processo de carga
     if (currentUser && !isLoadingAuth && !isCartLoading) {
@@ -2045,45 +2166,24 @@ const App: React.FC = () => {
         const product = productsWithDiscounts.find(p => p.id === item.id || p.id === (item as any).productId);
         if (!product) return item;
 
-        let correctPrice = item.price;
-        let correctDiscountPrice = item.discountPrice;
+        const {
+          itemPrice: correctPrice,
+          itemOriginalPrice: correctOriginalPrice,
+          itemDiscountPrice: correctDiscountPrice
+        } = resolveCartItemPricing(product, item.selectedSize, item.quantity);
 
-        // Se o item tem tamanho selecionado e o produto tem preços por tamanho
-        if (item.selectedSize && product.sizes && product.sizePrices) {
-          const sizeIdx = product.sizes.findIndex(
-            (s: string) => s.toLowerCase().trim() === (item.selectedSize || '').toLowerCase().trim()
-          );
-          if (sizeIdx !== -1 && Number(product.sizePrices![sizeIdx]) > 0) {
-            correctPrice = Number(product.sizePrices![sizeIdx]);
-          }
-          // Se o produto tem originalSizePrices (com desconto de afiliado aplicado)
-          if (sizeIdx !== -1 && (product as any).originalSizePrices) {
-            const originalPrice = Number((product as any).originalSizePrices[sizeIdx]);
-            if (originalPrice > 0) {
-              correctDiscountPrice = correctPrice; // price já é o desconto
-              correctPrice = originalPrice;        // original sem desconto
-            }
-          }
-        } else if (item.price === 0 && product.price > 0) {
-          correctPrice = product.price;
-          correctDiscountPrice = (product as any).discountPrice;
-        } else {
-          // Fallback para produtos simples: garante que se o produto tem discountPrice na vitrine, o carrinho reflita isso
-          const productDiscountPrice = (product as any).discountPrice;
-          const productOriginalPrice = (product as any).originalPrice || product.price;
-          
-          if (productDiscountPrice && item.discountPrice !== productDiscountPrice) {
-            correctDiscountPrice = productDiscountPrice;
-            correctPrice = productOriginalPrice;
-          }
-        }
-
-        if (correctPrice !== item.price || correctDiscountPrice !== item.discountPrice || JSON.stringify(item.sizePrices) !== JSON.stringify(product.sizePrices) || JSON.stringify(item.originalSizePrices) !== JSON.stringify((product as any).originalSizePrices)) {
+        if (
+          correctPrice !== item.price ||
+          correctOriginalPrice !== item.originalPrice ||
+          correctDiscountPrice !== item.discountPrice ||
+          JSON.stringify(item.sizePrices) !== JSON.stringify(product.sizePrices) ||
+          JSON.stringify(item.originalSizePrices) !== JSON.stringify((product as any).originalSizePrices)
+        ) {
           changed = true;
           return {
             ...item,
             price: correctPrice,
-            originalPrice: (product as any).originalPrice || item.originalPrice,
+            originalPrice: correctOriginalPrice,
             discountPrice: correctDiscountPrice,
             sizePrices: product.sizePrices,
             originalSizePrices: (product as any).originalSizePrices
@@ -2212,19 +2312,19 @@ const App: React.FC = () => {
         if (affiliate && affiliate.id !== activeAffiliateRef.current?.id) {
           setActiveAffiliate(affiliate);
           // Persiste o objeto completo atomicamente — evita dessincronia entre affiliate_id e manager_id
-          localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+          localStorage.setItem('sb2b_affiliate_session', JSON.stringify({
             id: affiliate.id,
             name: affiliate.name,
             managerId: affiliate.managerId || null,
           }));
-          localStorage.setItem('onbio_last_activity', Date.now().toString());
+          localStorage.setItem('sb2b_last_activity', Date.now().toString());
         } else if (!affiliate) {
           handleClearAffiliate();
         }
       } else {
         // Se NÃO há parâmetro ref na URL atual, verifica se há sessão ativa e válida em localStorage
-        const sessionStr = localStorage.getItem('onbio_affiliate_session');
-        const lastActivity = localStorage.getItem('onbio_last_activity');
+        const sessionStr = localStorage.getItem('sb2b_affiliate_session');
+        const lastActivity = localStorage.getItem('sb2b_last_activity');
         const INACTIVITY_LIMIT = 60 * 60 * 1000;
         const isSessionActive = sessionStr && lastActivity && (Date.now() - parseInt(lastActivity)) < INACTIVITY_LIMIT;
 
@@ -2262,8 +2362,8 @@ const App: React.FC = () => {
 
     if (!refCode) {
       // Tentar restaurar da sessão ativa em localStorage se não expirou
-      const sessionStr = localStorage.getItem('onbio_affiliate_session');
-      const lastActivity = localStorage.getItem('onbio_last_activity');
+      const sessionStr = localStorage.getItem('sb2b_affiliate_session');
+      const lastActivity = localStorage.getItem('sb2b_last_activity');
       const INACTIVITY_LIMIT = 60 * 60 * 1000;
       if (sessionStr && lastActivity && (Date.now() - parseInt(lastActivity)) < INACTIVITY_LIMIT) {
         try {
@@ -2285,12 +2385,12 @@ const App: React.FC = () => {
     const affiliate = users.find(u => u.affiliateCode?.toUpperCase() === refCode!.toUpperCase() && !u.deletedAt);
     if (affiliate) {
       setActiveAffiliate(affiliate);
-      localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+      localStorage.setItem('sb2b_affiliate_session', JSON.stringify({
         id: affiliate.id,
         name: affiliate.name,
         managerId: affiliate.managerId || null,
       }));
-      localStorage.setItem('onbio_last_activity', Date.now().toString());
+      localStorage.setItem('sb2b_last_activity', Date.now().toString());
     }
   }, [users]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2298,10 +2398,10 @@ const App: React.FC = () => {
     console.log('[App] Clearing affiliate indication.');
     setActiveAffiliate(null);
     // Remove sessão atômica e chaves legadas
-    localStorage.removeItem('onbio_affiliate_session');
-    localStorage.removeItem('onbio_active_affiliate_id');
-    localStorage.removeItem('onbio_active_affiliate_manager_id');
-    localStorage.removeItem('onbio_last_activity');
+    localStorage.removeItem('sb2b_affiliate_session');
+    localStorage.removeItem('sb2b_active_affiliate_id');
+    localStorage.removeItem('sb2b_active_affiliate_manager_id');
+    localStorage.removeItem('sb2b_last_activity');
   };
   
   // Sincronização automática de Afiliados/Gestores logados
@@ -2315,7 +2415,7 @@ const App: React.FC = () => {
       if (!refCode && !activeAffiliate) {
         console.log('[App] Iniciando auto-atribuição para usuário logado:', currentUser.name);
         setActiveAffiliate(currentUser);
-        localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+        localStorage.setItem('sb2b_affiliate_session', JSON.stringify({
           id: currentUser.id,
           name: currentUser.name,
           managerId: currentUser.managerId || null,
@@ -2339,7 +2439,7 @@ const App: React.FC = () => {
     const INACTIVITY_LIMIT = 60 * 60 * 1000; // 60 minutes
 
     const checkInactivity = () => {
-      const last = localStorage.getItem('onbio_last_activity');
+      const last = localStorage.getItem('sb2b_last_activity');
       if (last) {
         const timeSinceLastActivity = Date.now() - parseInt(last);
         if (timeSinceLastActivity > INACTIVITY_LIMIT) {
@@ -2351,18 +2451,18 @@ const App: React.FC = () => {
             handleClearAffiliate();
           } else {
             // Se tem itens com desconto, renovamos o timestamp para não ficar tentando limpar toda hora
-            localStorage.setItem('onbio_last_activity', Date.now().toString());
+            localStorage.setItem('sb2b_last_activity', Date.now().toString());
             console.log('[Inactivity] Affiliate session timeout reached but cart has discounted items. Keeping session.');
           }
         }
       } else {
         // Se não tem timestamp, inicia agora
-        localStorage.setItem('onbio_last_activity', Date.now().toString());
+        localStorage.setItem('sb2b_last_activity', Date.now().toString());
       }
     };
 
     const updateActivity = () => {
-      localStorage.setItem('onbio_last_activity', Date.now().toString());
+      localStorage.setItem('sb2b_last_activity', Date.now().toString());
     };
 
     // Initial check
@@ -2388,7 +2488,7 @@ const App: React.FC = () => {
     const USER_INACTIVITY_LIMIT = 30 * 60 * 1000; // 30 minutos
 
     const checkUserInactivity = async () => {
-      const last = localStorage.getItem('onbio_session_last_activity');
+      const last = localStorage.getItem('sb2b_session_last_activity');
       if (last) {
         const timeSinceLastActivity = Date.now() - parseInt(last);
         if (timeSinceLastActivity > USER_INACTIVITY_LIMIT) {
@@ -2397,20 +2497,20 @@ const App: React.FC = () => {
           await supabase.auth.signOut();
           setCurrentUser(null);
           setCart([]);
-          localStorage.removeItem('onbio_session_last_activity');
-          localStorage.removeItem('onbio_active_affiliate_id');
-          localStorage.removeItem('onbio_last_activity');
+          localStorage.removeItem('sb2b_session_last_activity');
+          localStorage.removeItem('sb2b_active_affiliate_id');
+          localStorage.removeItem('sb2b_last_activity');
 
           alert('Sua sessão expirou por inatividade. Faça login novamente.');
           window.location.href = '/'; // Opcional: Redireciona para o login
         }
       } else {
-        localStorage.setItem('onbio_session_last_activity', Date.now().toString());
+        localStorage.setItem('sb2b_session_last_activity', Date.now().toString());
       }
     };
 
     const updateUserActivity = () => {
-      localStorage.setItem('onbio_session_last_activity', Date.now().toString());
+      localStorage.setItem('sb2b_session_last_activity', Date.now().toString());
     };
 
     // Checagem inicial
@@ -2579,7 +2679,7 @@ const App: React.FC = () => {
 
       const { data: authData, error: authError } = await tempClient.auth.signUp({
         email: cleanEmail,
-        password: 'Onbio123',
+        password: 'Mudar@123',
         options: {
           data: {
             name: user.name, // Nome completo no metadata
@@ -2618,7 +2718,7 @@ const App: React.FC = () => {
         .single();
 
       // 4. Preparar payload completo para ATUALIZAR o registro do trigger
-      const hashedPassword = user.password ? hashPassword(user.password) : hashPassword('Onbio123');
+      const hashedPassword = user.password ? hashPassword(user.password) : hashPassword('Mudar@123');
 
       // Geração automática de código se for parceiro e não tiver um
       let finalAffiliateCode = user.affiliateCode;
@@ -2667,7 +2767,7 @@ const App: React.FC = () => {
           sendWelcomeEmail({ email: cleanEmail, name: user.name! } as any);
         }).catch(err => console.error('Erro ao enviar email de boas-vindas:', err));
 
-        alert(`Usuário cadastrado com sucesso! \n\nLogin: ${cleanEmail}\nSenha: Onbio123 \n(Será solicitado a troca no primeiro acesso)`);
+        alert(`Usuário cadastrado com sucesso! \n\nLogin: ${cleanEmail}\nSenha: Mudar@123 \n(Será solicitado a troca no primeiro acesso)`);
       } else {
         // Fallback: Se o trigger não criou (improvável), criar manualmente
         console.warn("Trigger não criou o usuário, criando manualmente...");
@@ -2685,7 +2785,7 @@ const App: React.FC = () => {
         }
 
         setUsers(prev => [...prev, { ...user, email: cleanEmail, id: manualPayload.id, auth_id: authId, affiliateCode: finalAffiliateCode }]);
-        alert(`Usuário cadastrado com sucesso! \n\nLogin: ${cleanEmail}\nSenha: Onbio123 \n(Será solicitado a troca no primeiro acesso)`);
+        alert(`Usuário cadastrado com sucesso! \n\nLogin: ${cleanEmail}\nSenha: Mudar@123 \n(Será solicitado a troca no primeiro acesso)`);
       }
     } catch (e: any) {
       console.error('Error adding user', e);
@@ -2867,7 +2967,7 @@ const App: React.FC = () => {
         ...request.data as User,
         id: `u_aff_${registrationNumber}`,
         role: UserRole.AFFILIATE,
-        password: 'Onbio123', // Senha inicial padrão
+        password: 'Mudar@123', // Senha inicial padrão
         mustResetPassword: true,
         managerId: request.managerId,
         affiliateCode: registrationNumber,
@@ -2973,7 +3073,7 @@ const App: React.FC = () => {
 
         const { data: authData, error: authError } = await tempClient.auth.signUp({
           email: newUser.email,
-          password: 'Onbio123',
+          password: 'Mudar@123',
           options: {
             data: {
               name: newUser.name,
@@ -3019,7 +3119,7 @@ const App: React.FC = () => {
           manager_id: newUser.managerId,
           address: newUser.address,
           bank_account: newUser.bankAccount,
-          password: hashPassword('Onbio123'), // Hash para registro visual no banco
+          password: hashPassword('Mudar@123'), // Hash para registro visual no banco
           must_reset_password: true,
           joined_at: newUser.joinedAt
         });
@@ -3059,7 +3159,7 @@ const App: React.FC = () => {
             sendWelcomeEmail({ email: newUser.email!, name: newUser.name! } as any);
           }).catch(err => console.error('Erro ao enviar email de boas-vindas:', err));
 
-          alert(`Afiliação aprovada e conta criada com sucesso!\n\nLogin: ${newUser.email}\nSenha: Onbio123`);
+          alert(`Afiliação aprovada e conta criada com sucesso!\n\nLogin: ${newUser.email}\nSenha: Mudar@123`);
         } else {
           // Fallback: Se o trigger não criou (improvável), criar manualmente
           console.warn("Trigger não criou o usuário, criando manualmente...");
@@ -3090,7 +3190,7 @@ const App: React.FC = () => {
           await supabase.from('affiliate_requests').delete().eq('id', requestId);
           setUsers(prev => [...prev, { ...newUser, auth_id: authId }]);
           setAffiliateRequests(prev => prev.filter(r => r.id !== requestId));
-          alert(`Afiliação aprovada e conta criada com sucesso!\n\nLogin: ${newUser.email}\nSenha: Onbio123`);
+          alert(`Afiliação aprovada e conta criada com sucesso!\n\nLogin: ${newUser.email}\nSenha: Mudar@123`);
         }
       } catch (e: any) {
         console.error('Erro ao aprovar afiliação:', e);
@@ -3114,7 +3214,7 @@ const App: React.FC = () => {
     const affiliate = users.find(u => u.affiliateCode?.toUpperCase() === code.toUpperCase());
     if (affiliate) {
       setActiveAffiliate(affiliate);
-      localStorage.setItem('onbio_affiliate_session', JSON.stringify({
+      localStorage.setItem('sb2b_affiliate_session', JSON.stringify({
         id: affiliate.id,
         name: affiliate.name,
         managerId: affiliate.managerId || null,
@@ -3168,12 +3268,12 @@ const App: React.FC = () => {
 
   const handlePlaceOrder = async (order: Order, options?: { silent?: boolean }) => {
     // Lê sessão do afiliado de forma atômica — garante que affiliate e manager sempre ficam juntos
-    const sessionStr = localStorage.getItem('onbio_affiliate_session');
+    const sessionStr = localStorage.getItem('sb2b_affiliate_session');
     const storedSession = sessionStr ? JSON.parse(sessionStr) : null;
 
     // Fallback para chaves legadas (compatibilidade com browsers sem a sessão nova)
-    const legacyAffiliateId = localStorage.getItem('onbio_active_affiliate_id');
-    const legacyManagerId = localStorage.getItem('onbio_active_affiliate_manager_id');
+    const legacyAffiliateId = localStorage.getItem('sb2b_active_affiliate_id');
+    const legacyManagerId = localStorage.getItem('sb2b_active_affiliate_manager_id');
 
     let finalAffiliateId = activeAffiliate?.id || storedSession?.id || legacyAffiliateId || undefined;
     
@@ -3598,17 +3698,17 @@ const App: React.FC = () => {
         // Envia notificação tanto para usuários logados quanto para visitantes (guests)
         const notificationUser = currentUser || ({
           name: orderWithAffiliate.customerName || 'Cliente',
-          email: orderWithAffiliate.customerEmail || 'visitante@onbio.eco.br',
+          email: orderWithAffiliate.customerEmail || 'visitante@sistema.local',
           id: orderWithAffiliate.customerId
         } as any);
 
         // 1. Confirmação para o Cliente (Apenas se tivermos um e-mail válido)
-        if (notificationUser.email && !notificationUser.email.includes('visitante@onbio.eco.br')) {
+        if (notificationUser.email && !notificationUser.email.includes('visitante@sistema.local')) {
           sendOrderConfirmationEmail(orderWithAffiliate, notificationUser, products);
         }
 
         // 2. Notificação para Admin e Parceiros (Afiliado/Gestor)
-        const recipients = ['contato@onbio.eco.br'];
+        const recipients: string[] = users.filter(u => u.role === UserRole.ADMIN && u.email).map(u => u.email);
         if (orderWithAffiliate.affiliateId) {
           const aff = users.find(u => u.id === orderWithAffiliate.affiliateId);
           if (aff?.email) recipients.push(aff.email);
@@ -3710,7 +3810,7 @@ const App: React.FC = () => {
         const customer = users.find(u => u.id === order.customerId) || { name: 'Cliente', email: order.customerEmail || '' } as any;
 
         // 2.1.1. Lista de Destinatários (Admin + Parceiros)
-        const recipients = ['contato@onbio.eco.br'];
+        const recipients: string[] = users.filter(u => u.role === UserRole.ADMIN && u.email).map(u => u.email);
         if (order.affiliateId) {
           const aff = users.find(u => u.id === order.affiliateId);
           if (aff?.email) recipients.push(aff.email);
@@ -3724,7 +3824,7 @@ const App: React.FC = () => {
         sendOrderNotification({ ...order, status }, customer, products, recipients);
 
         // Notificação para Cliente (Confirmação de Pagamento Aprovado)
-        if (customer.email && !customer.email.includes('visitante@onbio.eco.br')) {
+        if (customer.email && !customer.email.includes('visitante@sistema.local')) {
           sendOrderConfirmationEmail({ ...order, status }, customer, products);
         }
       }
@@ -4164,7 +4264,23 @@ const App: React.FC = () => {
         return;
       }
     }
-    const { itemPrice, itemOriginalPrice, itemDiscountPrice } = resolveCartItemPricing(activeProd, resolvedSize);
+    // Regras B2B de quantidade mínima e máxima por pedido
+    const minOrderQty = Math.max(1, Number(activeProd.minOrderQty || 1));
+    const maxOrderQty = activeProd.maxOrderQty ? Number(activeProd.maxOrderQty) : undefined;
+    const existingItem = cart.find(item =>
+      item.id === activeProd.id &&
+      item.selectedVariation === resolvedVariation &&
+      item.selectedSize === resolvedSize
+    );
+    const effectiveAddQty = existingItem ? quantity : Math.max(quantity, minOrderQty);
+    const projectedQty = (existingItem?.quantity || 0) + effectiveAddQty;
+
+    if (maxOrderQty !== undefined && maxOrderQty > 0 && projectedQty > maxOrderQty) {
+      showGlobalAlert('info', `O produto "${activeProd.name}" tem limite máximo de ${maxOrderQty} unidade(s) por pedido.`);
+      return;
+    }
+
+    const { itemPrice, itemOriginalPrice, itemDiscountPrice } = resolveCartItemPricing(activeProd, resolvedSize, projectedQty);
 
     setCart(prev => {
       const existing = prev.find(item =>
@@ -4173,12 +4289,12 @@ const App: React.FC = () => {
         item.selectedSize === resolvedSize
       );
       if (existing) {
-        trackEvent('add_to_cart', activeProd.id, { quantity });
+        trackEvent('add_to_cart', activeProd.id, { quantity: effectiveAddQty });
         return prev.map(item =>
           (item.id === activeProd.id && item.selectedVariation === resolvedVariation && item.selectedSize === resolvedSize)
             ? {
                 ...item,
-                quantity: item.quantity + quantity,
+                quantity: item.quantity + effectiveAddQty,
                 price: itemPrice,
                 originalPrice: itemOriginalPrice,
                 discountPrice: itemDiscountPrice
@@ -4187,13 +4303,13 @@ const App: React.FC = () => {
         );
       }
       
-      trackEvent('add_to_cart', activeProd.id, { quantity });
+      trackEvent('add_to_cart', activeProd.id, { quantity: effectiveAddQty });
       return [...prev, {
         ...activeProd,
         price: itemPrice,
         originalPrice: itemOriginalPrice,
         discountPrice: itemDiscountPrice,
-        quantity,
+        quantity: effectiveAddQty,
         selectedVariation: resolvedVariation,
         selectedSize: resolvedSize,
         selected: true
@@ -4205,11 +4321,36 @@ const App: React.FC = () => {
   const handleUpdateCartQty = (id: string, delta: number) => {
     setCart(prev => prev.map(item => {
       if (item.id !== id) return item;
+      const activeProd = productsWithDiscounts.find(p => p.id === item.id) || item;
       if (delta > 0 && isSingleUnitProduct(item)) {
         showGlobalAlert('info', `O produto "${item.name}" é de compra única. Máximo de 1 unidade.`);
         return item;
       }
-      return { ...item, quantity: Math.max(1, item.quantity + delta) };
+      const minQty = Math.max(1, Number(activeProd.minOrderQty || 1));
+      const maxQty = activeProd.maxOrderQty ? Number(activeProd.maxOrderQty) : undefined;
+      if (delta > 0 && maxQty !== undefined && maxQty > 0 && item.quantity + delta > maxQty) {
+        showGlobalAlert('info', `Limite máximo de ${maxQty} unidade(s) por pedido para "${item.name}".`);
+        return item;
+      }
+      if (delta > 0) {
+        const sizeKey = item.selectedSize || item.selectedVariation;
+        const availableStock = getVariationStock(activeProd, sizeKey);
+        if (availableStock !== undefined && item.quantity + delta > availableStock) {
+          showGlobalAlert('error', availableStock <= 0
+            ? `A variação "${sizeKey || item.name}" está esgotada.`
+            : `Apenas ${availableStock} unidade(s) disponível(is) de "${sizeKey || item.name}".`);
+          return item;
+        }
+      }
+      const nextQty = Math.max(minQty, item.quantity + delta);
+      const { itemPrice, itemOriginalPrice, itemDiscountPrice } = resolveCartItemPricing(activeProd, item.selectedSize, nextQty);
+      return {
+        ...item,
+        quantity: nextQty,
+        price: itemPrice,
+        originalPrice: itemOriginalPrice,
+        discountPrice: itemDiscountPrice
+      };
     }));
   };
 
@@ -4280,7 +4421,7 @@ const App: React.FC = () => {
     }
 
     setCurrentUser(u);
-    localStorage.setItem('onbio_user_session', JSON.stringify({ id: u.id, role: u.role }));
+    localStorage.setItem('sb2b_user_session', JSON.stringify({ id: u.id, role: u.role }));
 
     // Se o usuário ainda precisa de reset (ex: admin mudou senha mas marcou flag), mantemos no login
     if (u.mustResetPassword) {
@@ -4294,7 +4435,11 @@ const App: React.FC = () => {
     isResettingPasswordRef.current = false;
     setForcePasswordReset(false);
 
-    const targetView = u.deletedAt ? 'deactivated-dashboard' : (u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'home-comercial' : 'dashboard'));
+    const targetView = u.deletedAt
+      ? 'deactivated-dashboard'
+      : (u.role === UserRole.SUPER_ADMIN
+          ? 'super-admin'
+          : (u.role === UserRole.ADMIN ? 'admin' : (u.role === UserRole.CUSTOMER ? 'home-comercial' : 'dashboard')));
     console.log('[Auth] Redirecionamento final após login:', targetView);
 
     if (redirectAfterLogin) {
@@ -4308,7 +4453,7 @@ const App: React.FC = () => {
   // --- PERSISTENCE HANDLERS ---
 
   const handleUpdateCustomization = async (newCustomization: SiteCustomization) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem alterar a customização.');
       return;
     }
@@ -4316,6 +4461,7 @@ const App: React.FC = () => {
       const { data: existing } = await supabase.from('site_customization').select('id').limit(1).maybeSingle();
 
       const payload = sanitizeForSupabase({
+        tenant_id: tenantId,
         logo: newCustomization.logo,
         banners: newCustomization.banners,
         primary_color: newCustomization.primaryColor,
@@ -4358,7 +4504,7 @@ const App: React.FC = () => {
   };
 
   const handleUpdateCategories = async (newCategories: Category[]) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem atualizar categorias.');
       return;
     }
@@ -4401,7 +4547,7 @@ const App: React.FC = () => {
   };
 
   const handleUpdateCoupons = async (newCoupons: Coupon[]) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem atualizar cupons.');
       return;
     }
@@ -4447,7 +4593,7 @@ const App: React.FC = () => {
   };
 
   const handleUpdateTestimonials = async (newTestimonials: Testimonial[]) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem moderar depoimentos.');
       return;
     }
@@ -4519,7 +4665,7 @@ const App: React.FC = () => {
   };
 
   const handleUpdateTiers = async (newTiers: CommissionTier[]) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem alterar níveis de comissão.');
       return;
     }
@@ -4551,13 +4697,13 @@ const App: React.FC = () => {
   };
 
   const handleUpdateRules = async (newRules: any) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem alterar as regras.');
       return;
     }
     try {
-      const payload = sanitizeForSupabase({ id: 'default', rules: newRules });
-      const { error } = await supabase.from('app_settings').upsert(payload);
+      const payload = sanitizeForSupabase({ id: tenantId || 'default', tenant_id: tenantId, rules: newRules });
+      const { error } = await supabase.from('app_settings').upsert(payload, { onConflict: 'tenant_id' });
       if (error) throw error;
       setRules(newRules);
       alert('Regras de comissão atualizadas!');
@@ -4568,13 +4714,13 @@ const App: React.FC = () => {
   };
 
   const handleUpdateGlobalPaymentDays = async (days: number) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado.');
       return;
     }
     try {
-      const payload = sanitizeForSupabase({ id: 'default', global_payment_days: days });
-      const { error } = await supabase.from('app_settings').upsert(payload);
+      const payload = sanitizeForSupabase({ id: tenantId || 'default', tenant_id: tenantId, global_payment_days: days });
+      const { error } = await supabase.from('app_settings').upsert(payload, { onConflict: 'tenant_id' });
       if (error) throw error;
       setGlobalPaymentDays(days);
       alert('Configuração de pagamento salva!');
@@ -4584,7 +4730,7 @@ const App: React.FC = () => {
 
 
   const handleUpdateLogisticsConfig = async (newConfig: LogisticsConfig) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem alterar configurações de logística.');
       return;
     }
@@ -4607,7 +4753,7 @@ const App: React.FC = () => {
   };
 
   const handleUpdateBlingConfig = async (config: BlingConfig) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       alert('Acesso negado: Apenas administradores podem alterar configurações do Bling.');
       return;
     }
@@ -4615,7 +4761,8 @@ const App: React.FC = () => {
       const { error } = await supabase
         .from('bling_config')
         .upsert({
-          id: 'default',
+          id: tenantId || 'default',
+          tenant_id: tenantId,
           client_id: config.clientId,
           client_secret: config.clientSecret,
           enabled: config.enabled,
@@ -4624,7 +4771,7 @@ const App: React.FC = () => {
           expires_in: config.expiresIn,
           token_updated_at: config.tokenUpdatedAt,
           payment_mapping: config.paymentMapping
-        });
+        }, { onConflict: 'tenant_id' });
 
       if (error) throw error;
       setBlingConfig(config);
@@ -4689,7 +4836,7 @@ const App: React.FC = () => {
   };
 
   const handleUpdatePaymentConfig = async (newConfig: PaymentConfig) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       showGlobalAlert('error', 'Acesso negado: Apenas administradores podem alterar as credenciais de pagamento.');
       return;
     }
@@ -4724,7 +4871,7 @@ const App: React.FC = () => {
   };
 
   const handleAddProduct = async (product: Product) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       showGlobalAlert('error', 'Acesso negado: Apenas administradores podem adicionar produtos.');
       return;
     }
@@ -4763,7 +4910,39 @@ const App: React.FC = () => {
         is_enabled: product.is_enabled,
         show_fragrance: product.showFragrance ?? true,
         is_marketing_kit: product.isMarketingKit ?? false,
-        is_one_time_purchase: product.isOneTimePurchase ?? false, is_adhesion_kit: product.isAdhesionKit ?? false
+        is_one_time_purchase: product.isOneTimePurchase ?? false, is_adhesion_kit: product.isAdhesionKit ?? false,
+        product_type: product.productType || 'SIMPLE',
+        brand: product.brand || null,
+        gtin_ean: product.gtinEan || null,
+        short_description: product.shortDescription || null,
+        tags: product.tags || [],
+        variation_labels: product.variationLabels || [],
+        attributes: product.attributes || [],
+        custom_badge: product.customBadge || null,
+        compare_at_price: product.compareAtPrice ?? null,
+        cost_price: product.costPrice ?? null,
+        commissionable: product.commissionable ?? true,
+        custom_commission_percent: product.customCommissionPercent ?? null,
+        cest: product.cest || null,
+        origin_code: product.originCode ?? 0,
+        unit_of_measure: product.unitOfMeasure || 'UN',
+        min_order_qty: product.minOrderQty ?? 1,
+        max_order_qty: product.maxOrderQty ?? null,
+        wholesale_tiers: product.wholesaleTiers || [],
+        track_stock: product.trackStock ?? true,
+        allow_backorder: product.allowBackorder ?? false,
+        min_stock_alert: product.minStockAlert ?? 5,
+        handling_days: product.handlingDays ?? 0,
+        requires_shipping: product.requiresShipping ?? true,
+        free_shipping: product.freeShipping ?? false,
+        digital_file_url: product.digitalFileUrl || null,
+        kit_items: product.kitItems || [],
+        video_url: product.videoUrl || null,
+        slug: product.slug || null,
+        seo_title: product.seoTitle || null,
+        seo_description: product.seoDescription || null,
+        is_featured: product.isFeatured ?? false,
+        display_order: product.displayOrder ?? 0
       });
 
       payload.description = payload.description ?? '';
@@ -4780,7 +4959,7 @@ const App: React.FC = () => {
   };
 
   const handleUpdateProduct = async (updatedProduct: Product) => {
-    if (currentUser?.role !== UserRole.ADMIN) {
+    if (!isAdminRole(currentUser?.role)) {
       showGlobalAlert('error', 'Acesso negado.');
       return;
     }
@@ -4818,7 +4997,39 @@ const App: React.FC = () => {
         is_enabled: updatedProduct.is_enabled,
         show_fragrance: updatedProduct.showFragrance ?? true,
         is_marketing_kit: updatedProduct.isMarketingKit ?? false,
-        is_one_time_purchase: updatedProduct.isOneTimePurchase ?? false, is_adhesion_kit: updatedProduct.isAdhesionKit ?? false
+        is_one_time_purchase: updatedProduct.isOneTimePurchase ?? false, is_adhesion_kit: updatedProduct.isAdhesionKit ?? false,
+        product_type: updatedProduct.productType || 'SIMPLE',
+        brand: updatedProduct.brand || null,
+        gtin_ean: updatedProduct.gtinEan || null,
+        short_description: updatedProduct.shortDescription || null,
+        tags: updatedProduct.tags || [],
+        variation_labels: updatedProduct.variationLabels || [],
+        attributes: updatedProduct.attributes || [],
+        custom_badge: updatedProduct.customBadge || null,
+        compare_at_price: updatedProduct.compareAtPrice ?? null,
+        cost_price: updatedProduct.costPrice ?? null,
+        commissionable: updatedProduct.commissionable ?? true,
+        custom_commission_percent: updatedProduct.customCommissionPercent ?? null,
+        cest: updatedProduct.cest || null,
+        origin_code: updatedProduct.originCode ?? 0,
+        unit_of_measure: updatedProduct.unitOfMeasure || 'UN',
+        min_order_qty: updatedProduct.minOrderQty ?? 1,
+        max_order_qty: updatedProduct.maxOrderQty ?? null,
+        wholesale_tiers: updatedProduct.wholesaleTiers || [],
+        track_stock: updatedProduct.trackStock ?? true,
+        allow_backorder: updatedProduct.allowBackorder ?? false,
+        min_stock_alert: updatedProduct.minStockAlert ?? 5,
+        handling_days: updatedProduct.handlingDays ?? 0,
+        requires_shipping: updatedProduct.requiresShipping ?? true,
+        free_shipping: updatedProduct.freeShipping ?? false,
+        digital_file_url: updatedProduct.digitalFileUrl || null,
+        kit_items: updatedProduct.kitItems || [],
+        video_url: updatedProduct.videoUrl || null,
+        slug: updatedProduct.slug || null,
+        seo_title: updatedProduct.seoTitle || null,
+        seo_description: updatedProduct.seoDescription || null,
+        is_featured: updatedProduct.isFeatured ?? false,
+        display_order: updatedProduct.displayOrder ?? 0
       });
 
       payload.description = payload.description ?? '';
@@ -4943,13 +5154,45 @@ const App: React.FC = () => {
           isMarketingKit: p.is_marketing_kit || p.isMarketingKit || false,
           isOneTimePurchase: p.is_one_time_purchase,
           isAdhesionKit: p.is_adhesion_kit ?? false,
+          productType: p.product_type || 'SIMPLE',
+          brand: p.brand || undefined,
+          gtinEan: p.gtin_ean || undefined,
+          shortDescription: p.short_description || undefined,
+          tags: Array.isArray(p.tags) ? p.tags : [],
+          variationLabels: Array.isArray(p.variation_labels) ? p.variation_labels : [],
+          attributes: Array.isArray(p.attributes) ? p.attributes : [],
+          customBadge: p.custom_badge || undefined,
+          compareAtPrice: p.compare_at_price ? parseFloat(p.compare_at_price) : undefined,
+          costPrice: p.cost_price ? parseFloat(p.cost_price) : undefined,
+          commissionable: p.commissionable ?? true,
+          customCommissionPercent: p.custom_commission_percent !== null && p.custom_commission_percent !== undefined ? parseFloat(p.custom_commission_percent) : undefined,
+          cest: p.cest || undefined,
+          originCode: p.origin_code !== undefined ? Number(p.origin_code) : 0,
+          unitOfMeasure: p.unit_of_measure || 'UN',
+          minOrderQty: Number(p.min_order_qty ?? 1) || 1,
+          maxOrderQty: p.max_order_qty ? Number(p.max_order_qty) : undefined,
+          wholesaleTiers: Array.isArray(p.wholesale_tiers) ? p.wholesale_tiers : [],
+          trackStock: p.track_stock ?? true,
+          allowBackorder: p.allow_backorder ?? false,
+          minStockAlert: Number(p.min_stock_alert ?? 5),
+          handlingDays: Number(p.handling_days ?? 0),
+          requiresShipping: p.requires_shipping ?? true,
+          freeShipping: p.free_shipping ?? false,
+          digitalFileUrl: p.digital_file_url || undefined,
+          kitItems: Array.isArray(p.kit_items) ? p.kit_items : [],
+          videoUrl: p.video_url || undefined,
+          slug: p.slug || undefined,
+          seoTitle: p.seo_title || undefined,
+          seoDescription: p.seo_description || undefined,
+          isFeatured: p.is_featured ?? false,
+          displayOrder: Number(p.display_order ?? 0),
         }));
         setProducts(mapped);
         clearDataCache();
         try {
-          localStorage.setItem('onbio_products_cache', JSON.stringify(mapped));
-          localStorage.setItem('onbio_cache_timestamp', Date.now().toString());
-          localStorage.setItem('onbio_cache_version', 'v4');
+          localStorage.setItem('sb2b_products_cache', JSON.stringify(mapped));
+          localStorage.setItem('sb2b_cache_timestamp', Date.now().toString());
+          localStorage.setItem('sb2b_cache_version', 'v4');
         } catch { /* ignore */ }
       }
     } catch (e) {
@@ -4959,7 +5202,7 @@ const App: React.FC = () => {
 
   // Carregar dados sensíveis apenas quando necessário (Admin)
   const handleAdminLoad = async () => {
-    if (currentUser?.role !== UserRole.ADMIN) return;
+    if (!isAdminRole(currentUser?.role)) return;
 
     console.log('[Auth] Carregando dados administrativos seguros...');
     handleReloadProducts();
@@ -5031,7 +5274,7 @@ const App: React.FC = () => {
 
   // Recarrega dados de comissões e pedidos para afiliados/gestores após login autenticado
   const handleAffiliateLoad = async () => {
-    if (!currentUser || currentUser.role === UserRole.ADMIN) return;
+    if (!currentUser || isAdminRole(currentUser.role)) return;
     console.log('[AffiliateLoad] Recarregando comissões e pedidos para:', currentUser.role);
 
     try {
@@ -5135,7 +5378,7 @@ const App: React.FC = () => {
 
   // Trigger Admin Load
   useEffect(() => {
-    if (currentUser?.role === UserRole.ADMIN) {
+    if (isAdminRole(currentUser?.role)) {
       handleAdminLoad();
     } else if ([UserRole.AFFILIATE, UserRole.MANAGER].includes(currentUser?.role as UserRole)) {
       handleAffiliateLoad();
@@ -5150,9 +5393,9 @@ const App: React.FC = () => {
     setCommissions([]);
     setWithdrawalRequests([]);
     setCart([]);
-    localStorage.removeItem('onbio_cart');
-    localStorage.removeItem('onbio_user_session');
-    localStorage.removeItem('onbio_current_view');
+    localStorage.removeItem('sb2b_cart');
+    localStorage.removeItem('sb2b_user_session');
+    localStorage.removeItem('sb2b_current_view');
     // Limpar flag de carregamento do carrinho para permitir recarga no próximo login
     Object.keys(sessionStorage).forEach(key => {
       if (key.startsWith('cart_loaded_')) sessionStorage.removeItem(key);
@@ -5187,12 +5430,30 @@ const App: React.FC = () => {
         onLogout={handleLogout}
         onSimulateAffiliate={handleManualAffiliate}
         onClearAffiliate={handleClearAffiliate}
-        logo={customization.logo}
+        logo={customization.logo || tenant?.logo_url || ''}
+        brandName={tenant?.name}
         categories={categories}
         onSelectCategory={handleSelectCategory}
         currentView={view}
         onOpenCart={() => setIsCartDrawerOpen(true)}
       />
+
+      {currentUser?.role === UserRole.SUPER_ADMIN && view !== 'super-admin' && tenant && (
+        <div className="bg-[#0f172a] text-slate-200 px-4 py-1.5 text-xs border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="font-bold text-slate-400">Super Admin — Tenant ativo:</span>
+            <strong className="text-white">{tenant.name}</strong>
+            <code className="text-[11px] bg-white/10 px-1.5 py-0.5 rounded text-emerald-300">{tenant.slug}</code>
+          </div>
+          <button
+            onClick={() => { setView('super-admin'); window.scrollTo(0, 0); }}
+            className="text-[11px] font-black uppercase tracking-wider text-emerald-400 hover:text-emerald-300 underline"
+          >
+            Voltar para Gestão de Clientes
+          </button>
+        </div>
+      )}
 
       <CartDrawer
         isOpen={isCartDrawerOpen}
@@ -5217,9 +5478,29 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {isLoadingAuth ? (
+      {isSuspended && currentUser?.role !== UserRole.SUPER_ADMIN && view !== 'login' ? (
+        <main className="flex-grow flex items-center justify-center bg-slate-50 px-4 py-20">
+          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-sm space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-600 flex items-center justify-center">
+              <ShieldCheck size={28} />
+            </div>
+            <h1 className="text-xl font-black text-slate-900">Conta Temporariamente Suspensa</h1>
+            <p className="text-sm text-slate-500">
+              O acesso ao ambiente <strong>{tenant?.name}</strong> está suspenso no momento. Entre em contato com o suporte da plataforma para regularização.
+            </p>
+            <button
+              onClick={() => setView('login')}
+              className="text-xs font-bold text-slate-400 hover:text-slate-700 underline pt-2"
+            >
+              Acesso Administrativo
+            </button>
+          </div>
+        </main>
+      ) : isLoadingAuth ? (
         <div className="flex-grow flex flex-col items-center justify-center bg-white animate-pulse">
-          <img src={customization.logo} alt="Loading..." className="h-20 w-auto mb-6 opacity-30 grayscale" />
+          {customization.logo && !customization.logo.includes('placeholder') && (
+            <img src={customization.logo} alt="Carregando..." className="h-20 w-auto mb-6 opacity-30 grayscale" />
+          )}
           <div className="w-12 h-12 border-4 border-slate-100 border-t-[#002b5c] rounded-full animate-spin"></div>
         </div>
       ) : (
@@ -5333,6 +5614,7 @@ const App: React.FC = () => {
                     const { error } = await supabase.from('users').upsert({
                       id: u.id,
                       auth_id: u.auth_id,
+                      tenant_id: tenantId,
                       name: u.name,
                       email: cleanEmail,
                       role: u.role,
@@ -5347,7 +5629,7 @@ const App: React.FC = () => {
                       must_reset_password: u.mustResetPassword,
                       marketing_opt_in: u.marketing_opt_in,
                       joined_at: u.joinedAt
-                    }, { onConflict: 'email' });
+                    }, { onConflict: 'tenant_id,email' });
 
                     if (error) {
                       console.error('[App] Erro no INSERT/UPSERT:', error);
@@ -5361,7 +5643,7 @@ const App: React.FC = () => {
 
                   const userToSet = { ...u, id: finalUserId, email: cleanEmail };
                   setCurrentUser(userToSet);
-                  localStorage.setItem('onbio_user_session', JSON.stringify({ id: finalUserId, role: u.role }));
+                  localStorage.setItem('sb2b_user_session', JSON.stringify({ id: finalUserId, role: u.role }));
 
                   if (redirectAfterLogin) {
                     setView(redirectAfterLogin);
@@ -5514,6 +5796,7 @@ const App: React.FC = () => {
               onBack={() => { setView('store'); window.scrollTo(0, 0); }}
               logisticsConfig={logisticsConfig}
               paymentConfig={paymentConfig}
+              additionalShippingDays={rules.ADDITIONAL_SHIPPING_DAYS ?? 2}
             />
           )}
 
@@ -5553,6 +5836,7 @@ const App: React.FC = () => {
               products={products}
               commissions={commissions}
               withdrawalRequests={withdrawalRequests}
+              additionalShippingDays={rules.ADDITIONAL_SHIPPING_DAYS ?? 2}
             />
           )}
 
@@ -5680,7 +5964,13 @@ const App: React.FC = () => {
             );
           })()}
 
-          {view === 'admin' && currentUser?.role === UserRole.ADMIN && (
+          {view === 'super-admin' && currentUser?.role === UserRole.SUPER_ADMIN && (
+            <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#002b5c]"></div></div>}>
+              <SuperAdminTenantsView />
+            </Suspense>
+          )}
+
+          {view === 'admin' && isAdminRole(currentUser?.role) && (
             <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div></div>}>
               <AdminView
                 users={users}
@@ -5721,6 +6011,22 @@ const App: React.FC = () => {
                 paymentConfig={paymentConfig}
                 onUpdatePaymentConfig={handleUpdatePaymentConfig}
                 onUpdateOrder={handleUpdateOrder}
+                onOrderAffiliateAssigned={(orderId, affiliateId, managerId, newComms) => {
+                  setOrders(prev =>
+                    prev.map(o =>
+                      o.id === orderId
+                        ? { ...o, affiliateId, managerId, commissionCalculated: Boolean(newComms && newComms.length > 0) }
+                        : o
+                    )
+                  );
+                  if (newComms && newComms.length > 0) {
+                    setCommissions(prev => {
+                      const existingIds = new Set(prev.map(c => c.id));
+                      const merged = [...prev, ...newComms.filter(c => !existingIds.has(c.id))];
+                      return merged;
+                    });
+                  }
+                }}
                 totalOrdersCount={totalOrdersCount}
                 isLoadingOrdersPage={isLoadingOrdersPage}
                 onLoadOrdersPage={loadOrdersPage}
@@ -5747,7 +6053,8 @@ const App: React.FC = () => {
 
       <Footer
         onViewChange={(v) => { setView(v); window.scrollTo(0, 0); }}
-        logo={customization.logo}
+        logo={customization.logo || tenant?.logo_url || ''}
+        brandName={tenant?.name}
       />
 
       <CookieBanner

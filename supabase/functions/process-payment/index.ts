@@ -4,7 +4,7 @@ import { MercadoPagoConfig, Payment, Preference } from 'npm:mercadopago'
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-meli-session-id',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-meli-session-id, x-tenant-id',
 }
 
 serve(async (req) => {
@@ -15,8 +15,8 @@ serve(async (req) => {
 
     try {
         const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
-        const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
-        const supabaseClient = createClient(supabaseUrl, supabaseAnonKey)
+        const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+        const supabaseService = createClient(supabaseUrl, supabaseServiceKey)
 
         // Parse Request Body
         let body: any;
@@ -43,19 +43,38 @@ serve(async (req) => {
         const paymentMethodId = body.payment_method_id || body.paymentMethodId;
         const token = body.token;
         const deviceId = req.headers.get('x-meli-session-id') || body.deviceId;
-        const description = body.description || `Pagamento Onbio #${orderId}`;
+        const description = body.description || `Pagamento Pedido #${orderId}`;
         const payer = body.payer;
         const items = body.items || body.order?.items || [];
 
-        // Fetch Mercadopago config from database
-        const { data: config, error: configError } = await supabaseClient
-            .from('payment_config')
-            .select('*')
-            .single()
-
-        if (configError || !config) {
-            throw new Error('Mercado Pago configuration not found in database');
+        // Multi-tenant resolution: prefer order.tenant_id, fallback to header/body x-tenant-id
+        let resolvedTenantId: string | null = req.headers.get('x-tenant-id') || body.tenantId || null;
+        if (orderId) {
+            const { data: orderTenantRow } = await supabaseService
+                .from('orders')
+                .select('tenant_id')
+                .eq('id', orderId)
+                .maybeSingle();
+            if (orderTenantRow?.tenant_id) {
+                resolvedTenantId = orderTenantRow.tenant_id;
+            }
         }
+
+        // Fetch Mercadopago config from database scoped to tenant
+        let configQuery = supabaseService.from('payment_config').select('*');
+        if (resolvedTenantId) {
+            configQuery = configQuery.eq('tenant_id', resolvedTenantId);
+        }
+        const { data: config, error: configError } = await configQuery.limit(1).maybeSingle();
+
+        if (configError || !config || !config.mercadopago_access_token) {
+            throw new Error('Configuração do Mercado Pago não encontrada para esta empresa.');
+        }
+
+        const effectiveTenantId = resolvedTenantId || config.tenant_id || null;
+        const webhookNotificationUrl = effectiveTenantId
+            ? `${supabaseUrl}/functions/v1/mercadopago-webhook?tenant_id=${encodeURIComponent(effectiveTenantId)}`
+            : `${supabaseUrl}/functions/v1/mercadopago-webhook`;
 
         const client = new MercadoPagoConfig({
             accessToken: config.mercadopago_access_token,
@@ -68,17 +87,17 @@ serve(async (req) => {
                 body: {
                     items: items.map((item: any) => ({
                         id: item.id || item.productId,
-                        title: item.title || item.name || 'Produto Onbio',
-                        description: item.description || item.title || item.name || 'Produto Onbio',
+                        title: item.title || item.name || 'Produto',
+                        description: item.description || item.title || item.name || 'Produto',
                         quantity: Number(item.quantity),
                         unit_price: Number(item.price || item.unit_price),
                         currency_id: 'BRL'
                     })),
                     payer: {
-                        email: payer?.email || body.payerEmail || 'cliente@onbio.eco.br'
+                        email: payer?.email || body.payerEmail || 'cliente@sb2b.com.br'
                     },
                     external_reference: String(orderId),
-                    notification_url: `${supabaseUrl}/functions/v1/mercadopago-webhook`,
+                    notification_url: webhookNotificationUrl,
                     back_urls: {
                         success: `${body.siteUrl}/?payment=success`,
                         failure: `${body.siteUrl}/?payment=failure`,
@@ -94,16 +113,132 @@ serve(async (req) => {
             });
         }
 
+        // ── ASYNC QUEUE-FIRST MODE (high-concurrency safe) ───────────────────
+        if (body.async === true) {
+            if (!orderId) {
+                throw new Error('orderId é obrigatório para enfileirar pagamento assíncrono.');
+            }
+            const isSplit = action === 'process-split-payment';
+            let queueAmount = amount;
+            let queueMethod = paymentMethodId === 'pix' ? 'PIX' : 'CARD';
+            let queuePriority = paymentMethodId === 'pix' ? 1 : 5;
+
+            if (isSplit) {
+                const splitMode = body.splitMode;
+                const amt1 = Number(body.payment1?.amount);
+                const amt2 = Number(body.payment2?.amount);
+                if ((splitMode !== 'CARD_PIX' && splitMode !== 'CARD_CARD') || isNaN(amt1) || isNaN(amt2) || amt1 < 5 || amt2 < 5) {
+                    throw new Error('O valor mínimo para cada forma de pagamento no pagamento dividido é R$ 5,00.');
+                }
+                queueAmount = Number((amt1 + amt2).toFixed(2));
+                queueMethod = splitMode;
+                queuePriority = splitMode === 'CARD_PIX' ? 2 : 5;
+            } else if (!queueAmount || queueAmount <= 0) {
+                throw new Error('O valor do pagamento deve ser maior que zero.');
+            }
+
+            // Idempotency guard: if order already has an active job in queue, return it immediately
+            const { data: existingJob } = await supabaseService
+                .from('payment_queue')
+                .select('id, status')
+                .eq('order_id', String(orderId))
+                .in('status', ['PENDING', 'PROCESSING'])
+                .maybeSingle();
+
+            if (existingJob) {
+                return new Response(JSON.stringify({
+                    queued: true,
+                    alreadyQueued: true,
+                    jobId: existingJob.id,
+                    status: existingJob.status,
+                    orderId: String(orderId)
+                }), {
+                    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                    status: 202,
+                });
+            }
+
+            const jobPayload = {
+                ...body,
+                deviceId: deviceId || body.deviceId || '',
+                tenantId: effectiveTenantId
+            };
+
+            const { data: insertedJob, error: queueErr } = await supabaseService
+                .from('payment_queue')
+                .insert({
+                    order_id: String(orderId),
+                    tenant_id: effectiveTenantId,
+                    job_type: isSplit ? 'SPLIT' : 'SINGLE',
+                    payment_method: queueMethod,
+                    amount: queueAmount,
+                    priority: queuePriority,
+                    status: 'PENDING',
+                    retry_count: 0,
+                    max_retries: 3,
+                    next_retry_at: new Date().toISOString(),
+                    payload: jobPayload
+                })
+                .select('id, status')
+                .single();
+
+            if (queueErr || !insertedJob) {
+                console.error('[ENQUEUE ERROR]', queueErr);
+                throw new Error(`Falha ao enfileirar pagamento: ${queueErr?.message || 'Erro interno'}`);
+            }
+
+            // Mark order as queued/in_process immediately (reopen if previously cancelled)
+            const { data: existingOrder } = await supabaseService
+                .from('orders')
+                .select('status')
+                .eq('id', String(orderId))
+                .maybeSingle();
+
+            if (existingOrder) {
+                const preUpdate: Record<string, any> = {
+                    payment_status: 'in_process',
+                    updated_at: new Date().toISOString()
+                };
+                if (existingOrder.status === 'CANCELLED') {
+                    preUpdate.status = 'PENDING';
+                }
+                await supabaseService.from('orders').update(preUpdate).eq('id', String(orderId));
+            }
+
+            // Non-blocking nudge to payment-worker so latency stays low (~1-2s) while pg_cron acts as safety net
+            const workerTrigger = fetch(`${supabaseUrl}/functions/v1/payment-worker`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${supabaseServiceKey}`
+                },
+                body: JSON.stringify({ mode: 'SINGLE', jobId: insertedJob.id })
+            }).catch((err) => console.warn('[ENQUEUE] Worker trigger warning:', err?.message));
+
+            if (typeof (globalThis as any).EdgeRuntime?.waitUntil === 'function') {
+                (globalThis as any).EdgeRuntime.waitUntil(workerTrigger);
+            } else {
+                await Promise.race([workerTrigger, new Promise((r) => setTimeout(r, 150))]);
+            }
+
+            return new Response(JSON.stringify({
+                queued: true,
+                jobId: insertedJob.id,
+                status: insertedJob.status,
+                orderId: String(orderId)
+            }), {
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                status: 202,
+            });
+        }
+        // ── END ASYNC QUEUE-FIRST MODE ───────────────────────────────────────
+
         // Direct Payment (Credit Card or PIX)
         const payment = new Payment(client);
 
         // ── ANTI-DUPLICATION LOCK ────────────────────────────────────────────
         // Check if this order already has an active in-process payment to prevent
         // race conditions when users click the button multiple times or reload the page.
-        const supabaseService = createClient(
-            Deno.env.get('SUPABASE_URL') ?? '',
-            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-        );
         let lockAcquired = false;
 
         if (orderId) {
@@ -216,16 +351,17 @@ serve(async (req) => {
                     payer: {
                         email: (payer?.email || body.payerEmail || '').trim().toLowerCase(),
                         first_name: (payer?.first_name || 'Comprador').trim().substring(0, 30),
-                        last_name: (payer?.last_name || 'Onbio').trim().substring(0, 30),
+                        last_name: (payer?.last_name || 'Cliente').trim().substring(0, 30),
                         identification: {
                             type: body.identificationType || payer?.identification?.type || 'CPF',
                             number: (body.identificationNumber || payer?.identification?.number || '').replace(/\D/g, '')
                         }
                     },
                     external_reference: String(orderId),
-                    notification_url: `${supabaseUrl}/functions/v1/mercadopago-webhook`,
+                    notification_url: webhookNotificationUrl,
                     metadata: {
                         order_id: orderId,
+                        tenant_id: effectiveTenantId,
                         device_id: deviceId,
                         ...(opts.splitIndex ? { split_index: opts.splitIndex, split_mode: opts.splitMode } : {})
                     }
@@ -246,7 +382,7 @@ serve(async (req) => {
                 pBody.body.additional_info = {
                     items: items.map((item: any) => ({
                         id: String(item.id || item.productId),
-                        title: String(item.title || item.name || 'Produto Onbio').substring(0, 256),
+                        title: String(item.title || item.name || 'Produto').substring(0, 256),
                         quantity: Number(item.quantity),
                         unit_price: Number(Number(item.price || item.unit_price).toFixed(2)),
                         category_id: 'others'
@@ -288,8 +424,9 @@ serve(async (req) => {
 
             const amt1 = Number(p1.amount);
             const amt2 = Number(p2.amount);
-            if (isNaN(amt1) || isNaN(amt2) || amt1 <= 0 || amt2 <= 0) {
-                throw new Error('Os dois valores do pagamento dividido devem ser maiores que zero.');
+            const MIN_SPLIT_AMOUNT = 5.0;
+            if (isNaN(amt1) || isNaN(amt2) || amt1 < MIN_SPLIT_AMOUNT || amt2 < MIN_SPLIT_AMOUNT) {
+                throw new Error('O valor mínimo para cada forma de pagamento no pagamento dividido é R$ 5,00.');
             }
 
             const { data: orderRow } = await supabaseService

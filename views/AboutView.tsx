@@ -21,7 +21,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
     {
       icon: <Globe className="text-cyan-500" size={32} />,
       title: "Economia",
-      description: "Economizamos tempo e esforço na limpeza utilizando o limpador geral multiuso Onbio. Economizamos dinheiro eliminando gastos desnecessários com múltiplos produtos."
+      description: "Economizamos tempo e esforço oferecendo produtos de alto desempenho e excelente custo-benefício."
     },
     {
       icon: <Sparkles className="text-amber-500" size={32} />,
@@ -47,7 +47,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
       <section className="text-center space-y-3 pt-4">
         <h1 className="text-5xl md:text-6xl font-black text-slate-900 tracking-tighter italic">Nossa História</h1>
         <p className="text-xl text-slate-500 font-medium max-w-2xl mx-auto leading-relaxed">
-          A Onbio nasceu da união entre tecnologia de ponta e o desejo de transformar ambientes através de experiências sensoriais únicas.
+          Nascemos da união entre tecnologia, qualidade e o compromisso de oferecer a melhor experiência para clientes e parceiros.
         </p>
         <div className="h-1 w-24 bg-blue-600 mx-auto rounded-full"></div>
       </section>
@@ -57,8 +57,8 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
         <div className="h-full relative">
           <div className="rounded-[3rem] overflow-hidden shadow-2xl sticky top-32">
             <img
-              src="/sobre-onbio.jpg"
-              alt="História da Onbio"
+              src="/placeholder-about.jpg"
+              alt="Nossa História"
               className="w-full object-cover max-h-[85vh]"
             />
           </div>
@@ -67,7 +67,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Quem Somos</h2>
             <div className="text-slate-600 font-medium leading-relaxed space-y-4 text-justify">
-              <p>A história da Onbio começou muito antes da marca existir.</p>
+              <p>Nossa história começou com o propósito de levar soluções inovadoras e eficientes para o mercado.</p>
               <p>Em 2006, nossa mãe iniciou nossa trajetória no mercado de produtos de limpeza. Ela sempre teve um espírito empreendedor e uma grande determinação para construir algo próprio. Apaixonada por fragrâncias e pelo cuidado com os ambientes, foi através dela que demos os primeiros passos nesse setor.</p>
               <p>Durante muitos anos trabalhamos com distribuição, adquirindo experiência, conhecimento e construindo relacionamentos importantes no mercado.</p>
               <p>Alguns anos depois, uma oportunidade especial mudou o rumo da nossa história. Recebemos o apoio de alguém que acreditou no nosso potencial e nos ajudou a dar um novo passo dentro do mercado.</p>
@@ -75,7 +75,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
               <p>Em 2021, durante a pandemia, enfrentamos um dos momentos mais difíceis da nossa história com a perda da nossa mãe, fundadora e grande inspiração da empresa.</p>
               <p>Foi então que tomamos uma decisão: seguir em frente e honrar tudo o que ela construiu.</p>
               <p>Em 2022, iniciamos oficialmente nossa jornada como indústria, passando a fabricar nossos próprios produtos e dando origem a uma nova fase da nossa história.</p>
-              <p>Hoje, a Onbio continua crescendo com o mesmo propósito que deu início a tudo: levar qualidade, eficiência e confiança para dentro dos lares e empresas.</p>
+              <p>Hoje continuamos crescendo com o mesmo propósito que deu início a tudo: levar qualidade, eficiência e confiança para dentro dos lares e empresas.</p>
               <p className="italic font-bold text-slate-800 text-center mt-6">“Essa história começou com uma mãe empreendedora e continua hoje com a força de seus filhos, que decidiram seguir em frente.”</p>
             </div>
           </div>
@@ -121,7 +121,7 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
         </div>
         <h2 className="text-4xl font-black italic tracking-tight relative z-10">Faça parte da nossa rede</h2>
         <p className="text-slate-400 font-medium max-w-xl mx-auto relative z-10">
-          Seja como cliente ou como parceiro afiliado, a Onbio oferece o suporte que você precisa para crescer.
+          Seja como cliente ou como parceiro afiliado, oferecemos o suporte que você precisa para crescer.
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center relative z-10">
           <button

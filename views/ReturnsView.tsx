@@ -24,7 +24,7 @@ const ReturnsView: React.FC<ReturnsViewProps> = ({ onBack }) => {
           <h1 className="text-4xl font-black text-slate-900 tracking-tighter italic uppercase">Trocas, Devoluções e Cancelamento</h1>
           <div className="h-1 w-20 bg-rose-400 mx-auto rounded-full"></div>
           <p className="text-slate-500 font-medium leading-relaxed max-w-xl mx-auto">
-            A política de trocas, devoluções e cancelamento da Onbio respeita o Código de Defesa do Consumidor.
+            A política de trocas, devoluções e cancelamento respeita o Código de Defesa do Consumidor.
           </p>
         </header>
 
@@ -63,7 +63,7 @@ const ReturnsView: React.FC<ReturnsViewProps> = ({ onBack }) => {
             <AlertTriangle size={24} /> 2. Produto com Defeito ou Avaria
           </h2>
           <p className="text-sm text-slate-600 font-medium leading-relaxed">
-            Se o produto for recebido com defeito de fabricação, avaria no transporte ou divergência em relação ao pedido realizado, o cliente deverá entrar em contato com a Onbio em até <strong className="text-[#002b5c]">7 dias úteis</strong>.
+            Se o produto for recebido com defeito de fabricação, avaria no transporte ou divergência em relação ao pedido realizado, o cliente deverá entrar em contato conosco em até <strong className="text-[#002b5c]">7 dias úteis</strong>.
           </p>
           <p className="text-sm text-slate-600 font-medium leading-relaxed">
             A solicitação será analisada e, se confirmada, o cliente poderá optar por:

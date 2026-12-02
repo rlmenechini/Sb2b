@@ -1,0 +1,11 @@
+# Upgrade de Cadastro Multi-Nicho de Produtos
+
+## Goal
+Expandir o cadastro de produtos para suportar múltiplos segmentos (Moda, Cosméticos, Eletrônicos, Alimentos/Suplementos, Casa, Atacado B2B, Kits e Digitais/Serviços) no banco multi-tenant, no painel Admin e na vitrine/detalhe do produto.
+
+## Tasks
+- [x] **Task 1 — Migration PostgreSQL (`supabase/migration_products_multi_niche.sql`):** Adicionar campos multi-nicho em `public.products` (tipo, marca, EAN, resumo, tags, eixos de variação, ficha técnica `attributes`, selo, preço De, custo, `commissionable` / `%` customizada, CEST, origem NF-e, unidade, atacado B2B `min/max_order_qty` + `wholesale_tiers`, controle de estoque/encomenda, prazo preparo, frete grátis, `requires_shipping`, `digital_file_url`, `kit_items`, vídeo, SEO e destaque/ordem) e respeitar `commissionable` em `calculate_order_commissions_for_order`. → *Verify:* Todas as novas colunas criadas e indexadas no novo banco.
+- [x] **Task 2 — Types & Persistência (`types.ts` + `App.tsx`):** Expandir interface `Product` e atualizar mapeamento leitura/inserção/atualização em `App.tsx`. → *Verify:* Novo produto salvo e recarregado com 100% dos novos campos.
+- [x] **Task 3 — Formulário Profissional em 5 Abas (`views/admin/AdminProducts.tsx`):** Reorganizar modal de produtos em 5 abas (*Básico*, *Variações & Ficha Técnica*, *Logística & B2B*, *Fiscal & Comissões*, *Vitrine & SEO*), com botão Salvar sempre acessível, margem estimada automática (Preço vs Custo), construtor dinâmico de Ficha Técnica, tabela de preços de atacado e alerta de estoque baixo na listagem. → *Verify:* Criar e editar produto com atributos dinâmicos, atacado e fiscal.
+- [x] **Task 4 — Vitrine, Detalhe do Produto & Checkout (`StoreView.tsx`, `ProductDetailView.tsx`):** Exibir marca, selo customizado (`customBadge`), badge Frete Grátis / Destaque, preço "De/Por" (`compareAtPrice`), ficha técnica dinâmica (`attributes`), vídeo demonstrativo, tabela de preços por quantidade (`wholesaleTiers`) e quantidade mínima (`minOrderQty`). → *Verify:* Página do produto exibe ficha técnica, vídeo e selos corretamente.
+- [x] **Task 5 — Teste E2E & Build:** Testar persistência real de todos os novos campos + regra `commissionable = false` + `npm run build` sem erros. → *Verify:* E2E 100% verde e build limpo.

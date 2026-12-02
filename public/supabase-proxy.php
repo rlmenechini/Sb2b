@@ -1,26 +1,19 @@
 <?php
 /**
- * Supabase Reverse Proxy for Onbio
- * Purpose: Bypass ISP domain blocking by proxying all Supabase
- * requests through onbio.eco.br.
+ * Supabase Reverse Proxy for SB2B
+ * Purpose: Bypass ISP domain blocking by proxying Supabase requests.
  */
 
 // 1. CONFIGURATION
-$SUPABASE_URL = 'https://kvidtdqphevzxbpbkadq.supabase.co';
+$SUPABASE_URL = 'https://ppnjfawmeayynawqodkv.supabase.co';
 
-// 2. CORS HEADERS — Only allow known origins (CRIT-01 fix)
-$allowedOrigins = [
-    'https://onbio.eco.br',
-    'https://www.onbio.eco.br',
-    'http://onbio.eco.br',
-    'http://www.onbio.eco.br',
-    'http://localhost:5173',
-    'http://localhost:3000',
-    'http://localhost',
-];
+// 2. CORS HEADERS — Aberto temporariamente para cadastro posterior de domínio.
+// Quando definir o domínio final, preencha $allowedOrigins abaixo para restringir o CORS:
+// Ex: $allowedOrigins = ['https://seudominio.com.br', 'https://www.seudominio.com.br', 'http://localhost:5173'];
+$allowedOrigins = [];
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
 if (!empty($origin)) {
-    if (in_array($origin, $allowedOrigins)) {
+    if (empty($allowedOrigins) || in_array($origin, $allowedOrigins)) {
         header("Access-Control-Allow-Origin: $origin");
         header("Vary: Origin");
     } else {
@@ -36,7 +29,7 @@ header("Access-Control-Allow-Credentials: true");
 header("Access-Control-Max-Age: 86400");
 
 // Fixed allowed headers — do NOT reflect client-supplied headers (MED-02 fix)
-header("Access-Control-Allow-Headers: Content-Type, Authorization, apikey, X-Client-Info, Prefer, accept-profile, x-supabase-api-version");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, apikey, X-Client-Info, Prefer, accept-profile, x-supabase-api-version, x-tenant-id");
 
 if ($_SERVER['REQUEST_METHOD'] == 'OPTIONS') {
     exit;
@@ -89,7 +82,7 @@ if (!isset($incomingHeaders['Authorization']) && !isset($incomingHeaders['author
     }
 }
 
-$headersToForward = ['Authorization', 'apikey', 'Content-Type', 'Prefer', 'Accept', 'X-Client-Info', 'accept-profile', 'x-supabase-api-version'];
+$headersToForward = ['Authorization', 'apikey', 'Content-Type', 'Prefer', 'Accept', 'X-Client-Info', 'accept-profile', 'x-supabase-api-version', 'x-tenant-id'];
 
 foreach ($incomingHeaders as $name => $value) {
     $lowerName = strtolower($name);

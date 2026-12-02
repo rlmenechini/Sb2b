@@ -345,10 +345,10 @@ const AdminCategories: React.FC<AdminCategoriesProps> = ({ categories, onUpdateC
                               .replace(/[^a-zA-Z0-9._-]/g, '_');
                             const path = `categories/banner_${Date.now()}_${sanitized}`;
                             const { data, error } = await supabase.storage
-                              .from('onbio-images')
+                              .from('SB2B-images')
                               .upload(path, file, { contentType: file.type, upsert: true });
                             if (error) throw error;
-                            const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                            const { data: urlData } = supabase.storage.from('SB2B-images').getPublicUrl(path);
                             setNewCategoryBannerUrl(urlData.publicUrl);
                           } catch (err) {
                             console.error('Error uploading banner:', err);
@@ -403,10 +403,10 @@ const AdminCategories: React.FC<AdminCategoriesProps> = ({ categories, onUpdateC
                               .replace(/[^a-zA-Z0-9._-]/g, '_');
                             const path = `categories/banner_mobile_${Date.now()}_${sanitized}`;
                             const { data, error } = await supabase.storage
-                              .from('onbio-images')
+                              .from('SB2B-images')
                               .upload(path, file, { contentType: file.type, upsert: true });
                             if (error) throw error;
-                            const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                            const { data: urlData } = supabase.storage.from('SB2B-images').getPublicUrl(path);
                             setNewCategoryBannerUrlMobile(urlData.publicUrl);
                           } catch (err) {
                             console.error('Error uploading mobile banner:', err);
@@ -465,10 +465,10 @@ const AdminCategories: React.FC<AdminCategoriesProps> = ({ categories, onUpdateC
                               .replace(/[^a-zA-Z0-9._-]/g, '_');
                             const path = `categories/info_${Date.now()}_${sanitized}`;
                             const { data, error } = await supabase.storage
-                              .from('onbio-images')
+                              .from('SB2B-images')
                               .upload(path, file, { contentType: file.type, upsert: true });
                             if (error) throw error;
-                            const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                            const { data: urlData } = supabase.storage.from('SB2B-images').getPublicUrl(path);
                             setNewCategoryInfoImageUrl(urlData.publicUrl);
                           } catch (err) {
                             console.error('Error uploading info image:', err);
@@ -523,10 +523,10 @@ const AdminCategories: React.FC<AdminCategoriesProps> = ({ categories, onUpdateC
                               .replace(/[^a-zA-Z0-9._-]/g, '_');
                             const path = `categories/info_mobile_${Date.now()}_${sanitized}`;
                             const { data, error } = await supabase.storage
-                              .from('onbio-images')
+                              .from('SB2B-images')
                               .upload(path, file, { contentType: file.type, upsert: true });
                             if (error) throw error;
-                            const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+                            const { data: urlData } = supabase.storage.from('SB2B-images').getPublicUrl(path);
                             setNewCategoryInfoImageUrlMobile(urlData.publicUrl);
                           } catch (err) {
                             console.error('Error uploading mobile info image:', err);

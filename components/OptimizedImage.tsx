@@ -12,7 +12,8 @@ interface OptimizedImageProps extends React.ImgHTMLAttributes<HTMLImageElement> 
   responsive?: boolean;
 }
 
-const SUPABASE_STORAGE_URL = 'kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public';
+const SUPABASE_HOST = (import.meta.env.VITE_SUPABASE_URL?.trim() || 'https://ppnjfawmeayynawqodkv.supabase.co').replace(/^https?:\/\//, '').replace(/\/$/, '');
+const SUPABASE_STORAGE_URL = `${SUPABASE_HOST}/storage/v1/object/public`;
 
 // Qualidades por camada:
 // priority=true  → acima da dobra (banner, hero): alta fidelidade + eager

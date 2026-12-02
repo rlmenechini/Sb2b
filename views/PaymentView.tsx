@@ -24,7 +24,7 @@ const PaymentView: React.FC<PaymentViewProps> = ({ onBack }) => {
           <h1 className="text-4xl font-black text-slate-900 tracking-tighter italic uppercase">Formas de Pagamento</h1>
           <div className="h-1 w-20 bg-[#002b5c] mx-auto rounded-full"></div>
           <p className="text-slate-500 font-medium leading-relaxed max-w-xl mx-auto">
-            Na Onbio, oferecemos formas de pagamento práticas e seguras para facilitar sua compra.
+            Oferecemos formas de pagamento práticas e seguras para facilitar sua compra.
           </p>
         </header>
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { User, UserRole, Category } from '../types';
-import { ShoppingBag, User as UserIcon, LogOut, LayoutDashboard, Settings, Menu, X, Package, Link2, ChevronRight, Home, Info, ChevronDown, List, Sparkles, Search, MapPin, UserPlus, Mail } from 'lucide-react';
+import { ShoppingBag, User as UserIcon, LogOut, LayoutDashboard, Settings, Menu, X, Package, Link2, ChevronRight, Home, Info, ChevronDown, List, Sparkles, Search, MapPin, UserPlus, Mail, Building2 } from 'lucide-react';
 
 interface NavbarProps {
   currentUser: User | null;
@@ -11,6 +11,7 @@ interface NavbarProps {
   onLogout: () => void;
   onSimulateAffiliate?: (code: string) => void;
   logo?: string;
+  brandName?: string;
   categories: Category[];
   onSelectCategory: (id: string | null) => void;
   onClearAffiliate: () => void;
@@ -19,7 +20,7 @@ interface NavbarProps {
 }
 
 const Navbar: React.FC<NavbarProps> = ({
-  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, onClearAffiliate, logo, categories, onSelectCategory, currentView, onOpenCart
+  currentUser, activeAffiliate, cartCount, onViewChange, onLogin, onLogout, onSimulateAffiliate, onClearAffiliate, logo, brandName, categories, onSelectCategory, currentView, onOpenCart
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [showCategoriesMenu, setShowCategoriesMenu] = useState(false);
@@ -42,6 +43,8 @@ const Navbar: React.FC<NavbarProps> = ({
       currentUser.role === UserRole.MANAGER
     ) {
       onViewChange('dashboard');
+    } else if (currentUser.role === UserRole.SUPER_ADMIN) {
+      onViewChange('super-admin');
     } else if (currentUser.role === UserRole.ADMIN) {
       onViewChange('admin');
     }
@@ -59,10 +62,10 @@ const Navbar: React.FC<NavbarProps> = ({
   const isCustomerDashboardActive = currentView === 'customer-dashboard';
 
   const linkClass = (isActive: boolean) => `
-    h-full flex items-center gap-1.5 transition-all text-[15px] font-semibold border-b-2 px-1 pb-0.5
+    h-full flex items-center gap-1 transition-all text-xs xl:text-[13px] font-semibold whitespace-nowrap shrink-0 border-b-2 px-1 pb-0.5
     ${isActive
-      ? 'text-[#4f46e5] border-[#4f46e5] font-bold'
-      : 'text-[#1e1b4b] hover:text-[#4f46e5] border-transparent hover:border-[#4f46e5]/30'
+      ? 'text-[#002b5c] border-[#002b5c] font-bold'
+      : 'text-[#1e1b4b] hover:text-[#002b5c] border-transparent hover:border-[#002b5c]/30'
     }
   `;
 
@@ -101,32 +104,32 @@ const Navbar: React.FC<NavbarProps> = ({
       )}
 
       <div className="container mx-auto px-4">
-        <div className="flex justify-between items-center h-16">
-          <div className="flex items-center gap-10 h-full">
+        <div className="flex justify-between items-center h-16 gap-3">
+          <div className="flex items-center gap-5 xl:gap-7 h-full min-w-0">
             <a
               href="/"
               onClick={(e) => { e.preventDefault(); onSelectCategory(null); onViewChange('home-comercial'); }}
-              className="flex items-center"
-              aria-label="Página Inicial da Onbio"
+              className="flex items-center shrink-0"
+              aria-label="Página Inicial"
             >
               {logo && !logo.includes('placeholder') ? (
-                <img src={logo} alt="Onbio Logo" className="h-9 md:h-11 w-auto object-contain" />
+                <img src={logo} alt={brandName || 'Logotipo'} className="h-8 md:h-10 w-auto object-contain" />
               ) : (
                 <div className="flex flex-col items-start">
-                  <span className="text-2xl font-black text-[#1e1b4b] italic tracking-tighter leading-none">Onbio</span>
+                  <span className="text-xl font-black text-[#1e1b4b] italic tracking-tighter leading-none">{brandName || 'SB2B'}</span>
                 </div>
               )}
             </a>
-            <div className="hidden lg:flex items-center gap-8 h-full">
+            <div className="hidden lg:flex items-center gap-4 xl:gap-5 h-full">
               <a
                 href="/"
                 onClick={(e) => { e.preventDefault(); onSelectCategory(null); onViewChange('home-comercial'); }}
                 className={linkClass(isStoreActive)}
               >
-                <Home size={17} /> Início
+                <Home size={15} className="shrink-0" /> Início
               </a>
 
-              <div className="relative h-full flex items-center">
+              <div className="relative h-full flex items-center shrink-0">
                 <button
                   type="button"
                   onMouseEnter={() => setShowCategoriesMenu(true)}
@@ -135,7 +138,7 @@ const Navbar: React.FC<NavbarProps> = ({
                   aria-expanded={showCategoriesMenu}
                   aria-haspopup="true"
                 >
-                  <List size={17} /> Linha de Produtos <ChevronDown size={14} className={`transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
+                  <List size={15} className="shrink-0" /> Linha de Produtos <ChevronDown size={13} className={`shrink-0 transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
                 </button>
                 {showCategoriesMenu && (
                   <div
@@ -169,7 +172,7 @@ const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className={linkClass(false)}
               >
-                <MapPin size={17} /> Onde Usar
+                <MapPin size={15} className="shrink-0" /> Onde Usar
               </a>
 
               <a
@@ -184,7 +187,7 @@ const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className={linkClass(false)}
               >
-                <UserPlus size={17} /> Seja um afiliado
+                <UserPlus size={15} className="shrink-0" /> Seja um afiliado
               </a>
 
               <a
@@ -192,7 +195,7 @@ const Navbar: React.FC<NavbarProps> = ({
                 onClick={(e) => { e.preventDefault(); onViewChange('about'); }}
                 className={linkClass(isAboutActive)}
               >
-                <Info size={17} /> Sobre nós
+                <Info size={15} className="shrink-0" /> Sobre nós
               </a>
 
               <a
@@ -200,22 +203,50 @@ const Navbar: React.FC<NavbarProps> = ({
                 onClick={(e) => { e.preventDefault(); onViewChange('contact'); }}
                 className={linkClass(currentView === 'contact')}
               >
-                <Mail size={17} /> Contato
+                <Mail size={15} className="shrink-0" /> Contato
               </a>
 
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 xl:gap-3 shrink-0">
             {/* Search Icon */}
             <button
               onClick={() => { onSelectCategory(null); onViewChange('store'); }}
-              className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
+              className="p-2 text-[#1e1b4b] hover:text-[#002b5c] transition-colors"
               title="Buscar"
               aria-label="Buscar produtos"
             >
-              <Search size={22} />
+              <Search size={20} />
             </button>
+
+            {/* Atalho rápido para SUPER_ADMIN: Gestão de Clientes */}
+            {currentUser?.role === UserRole.SUPER_ADMIN && (
+              <div className="hidden sm:flex items-center gap-1.5">
+                <button
+                  onClick={() => onViewChange('super-admin')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
+                    currentView === 'super-admin'
+                      ? 'bg-[#0f172a] text-emerald-400 border-slate-800 shadow-sm'
+                      : 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200'
+                  }`}
+                  title="Gestão de Clientes Multi-Tenant"
+                >
+                  <Building2 size={13} /> Clientes
+                </button>
+                <button
+                  onClick={() => onViewChange('admin')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
+                    currentView === 'admin'
+                      ? 'bg-[#002b5c] text-white border-[#002b5c] shadow-sm'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                  title="Painel Admin do Tenant Atual"
+                >
+                  <Settings size={13} /> Admin
+                </button>
+              </div>
+            )}
 
             {/* Profile Icon */}
             <div className="relative">

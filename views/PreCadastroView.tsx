@@ -30,6 +30,7 @@ interface PreCadastroViewProps {
   inviteToken?: string | null;
   inviteTokenError?: 'USED' | 'INVALID' | null;
   usedByEmail?: string | null;
+  additionalShippingDays?: number;
 }
 
 type Step = 'ident' | 'address' | 'bank' | 'payment';
@@ -43,7 +44,8 @@ export default function PreCadastroView({
   usedByEmail,
   onBack,
   logisticsConfig,
-  paymentConfig
+  paymentConfig,
+  additionalShippingDays = 2
 }: PreCadastroViewProps) {
   const [currentStep, setCurrentStep] = useState<Step>('ident');
   const [isLoading, setIsLoading] = useState(false);
@@ -232,7 +234,8 @@ export default function PreCadastroView({
                     clean,
                     superFreteToken,
                     logisticsConfig.isSandbox,
-                    kitPrice
+                    kitPrice,
+                    additionalShippingDays
                   );
 
                   if (quotes && quotes.length > 0) {
@@ -373,7 +376,7 @@ export default function PreCadastroView({
               custom_delivery_range: { min: 5, max: 8 },
               packages: [],
               additional_services: { receipt: false, own_hand: false, collect: false },
-              company: { id: 1, name: 'Correios', picture: 'https://onbio.eco.br/assets/correios.png' }
+              company: { id: 1, name: 'Correios', picture: '/assets/correios.png' }
             },
             {
               id: 2,
@@ -388,7 +391,7 @@ export default function PreCadastroView({
               custom_delivery_range: { min: 2, max: 4 },
               packages: [],
               additional_services: { receipt: false, own_hand: false, collect: false },
-              company: { id: 1, name: 'Correios', picture: 'https://onbio.eco.br/assets/correios.png' }
+              company: { id: 1, name: 'Correios', picture: '/assets/correios.png' }
             }
           ]);
           return;
@@ -421,7 +424,8 @@ export default function PreCadastroView({
           clean,
           superFreteToken,
           logisticsConfig.isSandbox,
-          kitPrice
+          kitPrice,
+          additionalShippingDays
         );
 
         if (quotes && quotes.length > 0) {
@@ -720,7 +724,7 @@ export default function PreCadastroView({
           'pix',
           cleanEmail,
           totalAmount,
-          'Onbio - Kit de Adesão Parceiro de Rede',
+          'Kit de Adesão Parceiro de Rede',
           1,
           'CPF',
           cleanCPF,
@@ -813,7 +817,7 @@ export default function PreCadastroView({
           paymentMethodId,
           cleanEmail,
           totalAmount,
-          'Onbio - Kit de Adesão Parceiro de Rede',
+          'Kit de Adesão Parceiro de Rede',
           Number(cardData.installments),
           'CPF',
           cleanCPF,
@@ -1036,7 +1040,7 @@ export default function PreCadastroView({
 
           <div className="z-10">
             <h1 className="text-3xl font-black tracking-tighter italic leading-none mb-6">
-              ONBIO<span className="text-emerald-400">.</span>
+              SB2B<span className="text-emerald-400">.</span>
             </h1>
 
             {referredManager && (
@@ -1053,10 +1057,10 @@ export default function PreCadastroView({
 
             <div className="space-y-6">
               <h2 className="text-xl font-bold tracking-tight leading-snug">
-                Sua jornada com a Onbio começa aqui.
+                Sua jornada de parceria começa aqui.
               </h2>
               <p className="text-xs text-white/70 leading-relaxed">
-                Preencha seus dados para solicitar sua afiliação e receba o exclusivo **Kit de Adesão Onbio** para iniciar suas vendas.
+                Preencha seus dados para solicitar sua afiliação e receba o exclusivo **Kit de Adesão** para iniciar suas vendas.
               </p>
             </div>
           </div>
@@ -1389,7 +1393,7 @@ export default function PreCadastroView({
                   {/* Summary Box */}
                   <div className="bg-slate-50 border border-slate-100 rounded-3xl p-5 space-y-3">
                     <div className="flex justify-between items-center text-xs font-bold text-slate-500">
-                      <span>{kitProduct?.name || 'Kit de Adesão Onbio'}</span>
+                      <span>{kitProduct?.name || 'Kit de Adesão'}</span>
                       <span>R$ {Number(kitProduct?.price ?? 80).toFixed(2).replace('.', ',')}</span>
                     </div>
                     {selectedShipping && (

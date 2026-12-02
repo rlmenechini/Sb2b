@@ -11,7 +11,7 @@ export const CookieBanner: React.FC<LGPDConsentProps> = ({ onAccept, onViewPriva
     const [isVisible, setIsVisible] = useState(false);
 
     useEffect(() => {
-        const consent = localStorage.getItem('onbio_cookie_consent');
+        const consent = localStorage.getItem('sb2b_cookie_consent');
         if (!consent) {
             const timer = setTimeout(() => setIsVisible(true), 1500);
             return () => clearTimeout(timer);
@@ -19,8 +19,8 @@ export const CookieBanner: React.FC<LGPDConsentProps> = ({ onAccept, onViewPriva
     }, []);
 
     const handleAccept = () => {
-        localStorage.setItem('onbio_cookie_consent', 'true');
-        localStorage.setItem('onbio_cookie_consent_date', new Date().toISOString());
+        localStorage.setItem('sb2b_cookie_consent', 'true');
+        localStorage.setItem('sb2b_cookie_consent_date', new Date().toISOString());
         setIsVisible(false);
         onAccept();
     };

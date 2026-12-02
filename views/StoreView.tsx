@@ -33,6 +33,21 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     return banners[0] || null;
   }, [selectedCategoryId, categories, banners]);
 
+  const sortCatalogProducts = (a: Product, b: Product) => {
+    // 1. Prioridade: Em estoque primeiro (ignora se trackStock=false ou allowBackorder=true)
+    const aOut = a.trackStock !== false && !a.allowBackorder && a.stock <= 0;
+    const bOut = b.trackStock !== false && !b.allowBackorder && b.stock <= 0;
+    if (aOut !== bOut) return aOut ? 1 : -1;
+    // 2. Produtos em Destaque primeiro
+    if (Boolean(a.isFeatured) !== Boolean(b.isFeatured)) return a.isFeatured ? -1 : 1;
+    // 3. Ordem manual de exibição (>0 aparece antes de 0/padrão)
+    const aOrder = a.displayOrder && a.displayOrder > 0 ? a.displayOrder : 999999;
+    const bOrder = b.displayOrder && b.displayOrder > 0 ? b.displayOrder : 999999;
+    if (aOrder !== bOrder) return aOrder - bOrder;
+    // 4. Secundário: Preço do menor para o maior
+    return (a.discountPrice || a.price) - (b.discountPrice || b.price);
+  };
+
   const featuredSections = useMemo(() => {
     return categories
       .filter(c => c.is_featured && c.is_enabled !== false)
@@ -41,14 +56,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         category: cat,
         products: products
           .filter(p => p.categoryId === cat.id && p.is_enabled !== false && p.id !== 'p_kit_adesao' && !p.isAdhesionKit && !p.isMarketingKit)
-          .sort((a, b) => {
-            // 1. Prioridade: Em estoque primeiro
-            const aOut = a.stock <= 0;
-            const bOut = b.stock <= 0;
-            if (aOut !== bOut) return aOut ? 1 : -1;
-            // 2. Secundário: Preço do menor para o maior
-            return (a.discountPrice || a.price) - (b.discountPrice || b.price);
-          })
+          .sort(sortCatalogProducts)
       }))
       .filter(section => section.products.length > 0);
   }, [products, categories]);
@@ -79,7 +87,9 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
   };
 
   const ProductCard: React.FC<{ product: Product }> = ({ product }) => {
-    const [selectedSize, setSelectedSize] = useState<string>(product.sizes?.[0] || '');
+    const [selectedSize, setSelectedSize] = useState<string>(
+      () => product.sizes?.find(s => !isVariationSoldOut(product, s)) ?? product.sizes?.[0] ?? ''
+    );
 
     const selectedSizeIndex = useMemo(() => {
       if (!selectedSize || !product.sizes) return -1;
@@ -100,7 +110,19 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
       return product.images[0] || 'https://placehold.co/400';
     }, [selectedSize, product.variationImages, product.images]);
 
-    const isCurrentSoldOut = product.stock <= 0 || (selectedSize ? isVariationSoldOut(product, selectedSize) : false);
+    const isCurrentSoldOut = product.trackStock === false || product.allowBackorder
+      ? false
+      : (selectedSize ? isVariationSoldOut(product, selectedSize) : product.stock <= 0);
+
+    const lowestWholesalePrice = useMemo(() => {
+      if (!product.wholesaleTiers || product.wholesaleTiers.length === 0) return null;
+      const valid = product.wholesaleTiers.filter(t => t.minQty > 0 && t.price > 0);
+      if (valid.length === 0) return null;
+      const min = Math.min(...valid.map(t => t.price));
+      return min < displayPrice ? min : null;
+    }, [product.wholesaleTiers, displayPrice]);
+
+    const showFragranceHeader = product.showFragrance !== false && (fragrance.name !== 'Sem Aroma' || Boolean(product.fragranceIcon));
 
     const getBuyButtonColor = () => {
       if (isCurrentSoldOut) return 'bg-slate-300 pointer-events-none text-slate-500';
@@ -113,11 +135,12 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     };
 
     const getFragranceLabel = () => {
-      if (product.name.toLowerCase().includes('lavanda')) return { name: 'Lavanda', color: 'text-indigo-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/lavender-icon.png' };
-      if (product.name.toLowerCase().includes('algas')) return { name: 'Algas', color: 'text-[#0052a3]', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/algas-icon.png' };
-      if (product.name.toLowerCase().includes('campestre')) return { name: 'Campestre', color: 'text-orange-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/campestre-icon.png' };
-      if (product.name.toLowerCase().includes('citrus')) return { name: 'Cítrus', color: 'text-emerald-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/citrus-icon.png' };
-      return { name: 'Sem Aroma', color: 'text-slate-700', icon: 'https://kvidtdqphevzxbpbkadq.supabase.co/storage/v1/object/public/onbio-images/site-assets/semaroma-icon.png' };
+      const storageBase = `${(import.meta.env.VITE_SUPABASE_URL?.trim() || 'https://ppnjfawmeayynawqodkv.supabase.co').replace(/\/$/, '')}/storage/v1/object/public/SB2B-images/site-assets`;
+      if (product.name.toLowerCase().includes('lavanda')) return { name: 'Lavanda', color: 'text-indigo-700', icon: `${storageBase}/lavender-icon.png` };
+      if (product.name.toLowerCase().includes('algas')) return { name: 'Algas', color: 'text-[#0052a3]', icon: `${storageBase}/algas-icon.png` };
+      if (product.name.toLowerCase().includes('campestre')) return { name: 'Campestre', color: 'text-orange-700', icon: `${storageBase}/campestre-icon.png` };
+      if (product.name.toLowerCase().includes('citrus')) return { name: 'Cítrus', color: 'text-emerald-700', icon: `${storageBase}/citrus-icon.png` };
+      return { name: 'Sem Aroma', color: 'text-slate-700', icon: `${storageBase}/semaroma-icon.png` };
     };
 
     const fragrance = getFragranceLabel();
@@ -125,7 +148,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     const handleBuyClick = (e: React.MouseEvent) => {
       e.stopPropagation();
       trackEvent('product_click', product.id);
-      
+
       const itemToCart: Product = {
         ...product,
         price: displayPrice,
@@ -173,16 +196,19 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
     const cardStyle = getCardStyles();
 
     return (
-      <div 
+      <div
         onClick={() => {
           trackEvent('product_click', product.id);
           if (onProductClick) onProductClick(product);
         }}
         className={`group rounded-[1.5rem] sm:rounded-[2rem] border overflow-hidden hover:shadow-2xl transition-all duration-300 flex flex-col h-full p-2 sm:p-3 space-y-1 sm:space-y-2 cursor-pointer ${cardStyle.bg} ${cardStyle.border}`}
       >
-        {product.showFragrance !== false && (fragrance.name !== 'Sem Aroma' || product.fragranceIcon) && (
+        {showFragranceHeader ? (
           <>
             <div className="text-center">
+              {product.brand && (
+                <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 leading-none mb-0.5">{product.brand}</p>
+              )}
               <h4 className={`text-xs sm:text-sm font-black tracking-tight ${fragrance.color}`}>{fragrance.name}</h4>
             </div>
 
@@ -194,22 +220,67 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               renderFragranceIllustration()
             )}
           </>
+        ) : (
+          <div className="text-center px-1 pt-0.5 min-h-[40px] flex flex-col justify-center">
+            {product.brand && (
+              <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 leading-none mb-0.5 truncate">{product.brand}</p>
+            )}
+            <h4 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight leading-tight line-clamp-2">{product.name}</h4>
+            {product.shortDescription && (
+              <p className="text-[10px] font-medium text-slate-500 line-clamp-1 mt-0.5">{product.shortDescription}</p>
+            )}
+          </div>
         )}
 
         <div className="relative aspect-[5/4] w-full flex items-center justify-center -my-1 overflow-hidden">
-          <img src={displayImage} alt={product.name} className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 mix-blend-multiply" />
+          <img src={displayImage} alt={product.name} className={`w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 mix-blend-multiply ${isCurrentSoldOut ? 'opacity-60 grayscale-[30%]' : ''}`} />
+          {isCurrentSoldOut ? (
+            <span className="absolute top-2 left-2 bg-slate-800/90 text-white text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg shadow-md">
+              Esgotado
+            </span>
+          ) : product.customBadge ? (
+            <span className="absolute top-2 left-2 bg-[#002b5c] text-white text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg shadow-md">
+              {product.customBadge}
+            </span>
+          ) : product.isFeatured ? (
+            <span className="absolute top-2 left-2 bg-amber-500 text-white text-[9px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg shadow-md flex items-center gap-1">
+              <Star size={9} fill="currentColor" /> Destaque
+            </span>
+          ) : null}
+
+          <div className="absolute bottom-1.5 left-2 flex flex-wrap gap-1">
+            {product.freeShipping && (
+              <span className="bg-emerald-600/95 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm">
+                Frete Grátis
+              </span>
+            )}
+            {product.productType === 'DIGITAL' && (
+              <span className="bg-sky-600/95 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm">
+                Digital
+              </span>
+            )}
+            {product.productType === 'KIT' && (
+              <span className="bg-slate-800/90 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm">
+                Kit
+              </span>
+            )}
+          </div>
+
           {(() => {
-            const hasDiscount =
+            const hasPartnerOrCampaignDiscount =
               (product.originalSizePrices && product.sizePrices && selectedSizeIndex !== -1 &&
                 product.originalSizePrices[selectedSizeIndex] > product.sizePrices[selectedSizeIndex]) ||
               (product.originalPrice && product.originalPrice > displayPrice);
 
-            if (!hasDiscount) return null;
+            const hasCompareAtDiscount = !hasPartnerOrCampaignDiscount && product.compareAtPrice && product.compareAtPrice > displayPrice;
 
-            const originalVal =
-              (product.originalSizePrices && selectedSizeIndex !== -1
-                ? product.originalSizePrices[selectedSizeIndex]
-                : product.originalPrice) || 0;
+            if (!hasPartnerOrCampaignDiscount && !hasCompareAtDiscount) return null;
+
+            const originalVal = hasPartnerOrCampaignDiscount
+              ? ((product.originalSizePrices && selectedSizeIndex !== -1
+                  ? product.originalSizePrices[selectedSizeIndex]
+                  : product.originalPrice) || 0)
+              : (product.compareAtPrice || 0);
             const currentVal =
               (product.sizePrices && selectedSizeIndex !== -1
                 ? product.sizePrices[selectedSizeIndex]
@@ -218,9 +289,21 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
 
             if (pct <= 0) return null;
 
+            const isCampaignDiscount = Boolean(
+              (selectedSize && (product as any).appliedCampaignBySize?.[selectedSize]) ||
+              (product as any).appliedCampaignName
+            );
+
+            const badgeLabel = hasCompareAtDiscount ? 'Oferta' : (isCampaignDiscount ? 'Campanha' : 'Parceiro');
+            const badgeGradient = hasCompareAtDiscount
+              ? 'from-amber-500 to-amber-600 shadow-amber-500/30'
+              : isCampaignDiscount
+                ? 'from-amber-500 to-orange-600 shadow-orange-500/30'
+                : 'from-emerald-500 to-green-600 shadow-green-500/30';
+
             return (
-              <div className="absolute top-2 right-2 flex flex-col items-center justify-center bg-gradient-to-br from-emerald-500 to-green-600 text-white rounded-xl px-2.5 py-1.5 shadow-lg shadow-green-500/30 animate-in zoom-in duration-300">
-                <span className="text-[9px] font-black uppercase tracking-wider leading-none opacity-90">Parceiro</span>
+              <div className={`absolute top-2 right-2 flex flex-col items-center justify-center bg-gradient-to-br text-white rounded-xl px-2.5 py-1.5 shadow-lg animate-in zoom-in duration-300 ${badgeGradient}`}>
+                <span className="text-[9px] font-black uppercase tracking-wider leading-none opacity-90">{badgeLabel}</span>
                 <span className="text-lg font-black leading-tight">-{pct}%</span>
               </div>
             );
@@ -242,13 +325,12 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                     trackEvent('product_click', product.id);
                     setSelectedSize(size);
                   }}
-                  className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[8px] sm:text-[9px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${
-                    isVarSold
+                  className={`px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[8px] sm:text-[9px] font-black uppercase tracking-wide whitespace-nowrap transition-all border ${isVarSold
                       ? 'bg-slate-100 border-slate-200 text-slate-300 line-through cursor-not-allowed opacity-60'
                       : selectedSize === size
                         ? 'bg-white border-indigo-600 text-indigo-900 shadow-sm'
                         : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   {size}
                 </button>
@@ -262,12 +344,16 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
         <div className="text-center py-1 flex flex-col justify-center items-center min-h-[50px]">
           {(() => {
             const hasDiscount = selectedSizeIndex !== -1 && product.originalSizePrices && product.originalSizePrices[selectedSizeIndex] !== undefined && product.originalSizePrices[selectedSizeIndex] > displayPrice;
-            const originalVal = hasDiscount ? product.originalSizePrices![selectedSizeIndex] : (product.originalPrice && product.originalPrice > displayPrice ? product.originalPrice : null);
+            const originalVal = hasDiscount
+              ? product.originalSizePrices![selectedSizeIndex]
+              : (product.originalPrice && product.originalPrice > displayPrice
+                  ? product.originalPrice
+                  : (product.compareAtPrice && product.compareAtPrice > displayPrice ? product.compareAtPrice : null));
 
             if (originalVal) {
               return (
                 <>
-                  <p className="text-[10px] font-bold text-[#7a8a9e] uppercase tracking-wider leading-none">
+                  <p className="text-[10px] font-bold text-[#7a8a9e] uppercase tracking-wider leading-none line-through">
                     DE R$ {formatCurrency(originalVal)}
                   </p>
                   <p className="text-[10px] font-black text-[#0fa87f] uppercase tracking-wider mt-0.5 leading-none">POR</p>
@@ -282,6 +368,11 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               </>
             );
           })()}
+          {lowestWholesalePrice !== null && (
+            <p className="text-[9px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full mt-1">
+              Atacado a partir de R$ {formatCurrency(lowestWholesalePrice)}
+            </p>
+          )}
         </div>
 
         <button
@@ -332,7 +423,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 );
               }
             }
-            
+
             const defaultBanner = banners[0] || "";
             return (
               <img
@@ -355,7 +446,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
           <div className="animate-in fade-in duration-500 space-y-8">
             {(() => {
               const cat = categories.find(c => c.id === selectedCategoryId);
-              const titleText = cat ? (cat.name.toLowerCase().includes('difusor') ? 'Escolha seu difusor preferido' : cat.name.toLowerCase().includes('limpador') ? 'Escolha seu aroma preferido' : (cat.name.toLowerCase().includes('acessórios') || cat.name.toLowerCase().includes('acessorios')) ? 'Complemente sua experiência Onbio' : `Escolha os produtos de ${cat.name.toLowerCase()}`) : '';
+              const titleText = cat ? (cat.name.toLowerCase().includes('difusor') ? 'Escolha seu difusor preferido' : cat.name.toLowerCase().includes('limpador') ? 'Escolha seu aroma preferido' : (cat.name.toLowerCase().includes('acessórios') || cat.name.toLowerCase().includes('acessorios')) ? 'Complemente sua experiência' : `Escolha os produtos de ${cat.name.toLowerCase()}`) : '';
               const subtitleText = cat?.name.toLowerCase().includes('difusor') ? 'Fragrâncias exclusivas para harmonizar e perfumar o seu ambiente' : cat?.name.toLowerCase().includes('limpador') ? 'Aromas diferentes mesmo poder de limpeza' : (cat?.name.toLowerCase().includes('acessórios') || cat?.name.toLowerCase().includes('acessorios')) ? 'Aventais, borrifadores e complementos perfeitos para o seu dia a dia' : (cat?.description || 'Soluções de alta qualidade para sua casa');
 
               return (
@@ -378,14 +469,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 const subCategories = cat.subCategories ? [...cat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
                 const catProducts = products
                   .filter(p => p.categoryId === selectedCategoryId && p.is_enabled !== false && !p.isMarketingKit)
-                  .sort((a, b) => {
-                    // Prioridade: Em estoque primeiro
-                    const aOut = a.stock <= 0;
-                    const bOut = b.stock <= 0;
-                    if (aOut !== bOut) return aOut ? 1 : -1;
-                    // Secundário: Preço (menor para maior) ou ordem desejada
-                    return (a.discountPrice || a.price) - (b.discountPrice || b.price);
-                  });
+                  .sort(sortCatalogProducts);
 
                 if (subCategories.length === 0) {
                   return (
@@ -453,7 +537,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
               return (
                 <section className="py-6 sm:py-8 px-4 md:px-8 lg:px-16 border-t border-slate-100 mt-4 sm:mt-6 bg-slate-50/50 rounded-[2rem] sm:rounded-[3rem]">
                   <div className="text-center mb-6 sm:mb-10">
-                    <h2 className="text-lg sm:text-2xl font-bold text-slate-800 tracking-wide">Como usar Onbio</h2>
+                    <h2 className="text-lg sm:text-2xl font-bold text-slate-800 tracking-wide">Como usar</h2>
                     <p className="text-slate-400 font-medium text-xs sm:text-sm mt-1.5">Assista aos vídeos e descubra como um único produto pode transformar toda a sua rotina.</p>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-6">
@@ -516,7 +600,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 <h2 className="text-xl font-black text-slate-900 tracking-tighter uppercase italic">Todos os Produtos</h2>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-4 md:gap-6">
-                {products.filter(p => p.is_enabled !== false && p.id !== 'p_kit_adesao' && !p.isAdhesionKit && !p.isMarketingKit).map(p => <ProductCard key={p.id} product={p} />)}
+                {products.filter(p => p.is_enabled !== false && p.id !== 'p_kit_adesao' && !p.isAdhesionKit && !p.isMarketingKit).sort(sortCatalogProducts).map(p => <ProductCard key={p.id} product={p} />)}
               </div>
             </section>
           ) : null}
@@ -529,7 +613,7 @@ const StoreView: React.FC<StoreViewProps> = ({ products, categories, testimonial
                 </div>
                 <div className="text-center mb-16 relative z-10">
                   <h2 className="text-4xl font-black text-slate-900 tracking-tighter uppercase italic">O que dizem nossos clientes</h2>
-                  <p className="text-slate-500 font-medium mt-2">Experiências reais com produtos Onbio</p>
+                  <p className="text-slate-500 font-medium mt-2">Experiências reais dos nossos clientes</p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
                   {approvedTestimonials.slice(0, 4).map((t) => (

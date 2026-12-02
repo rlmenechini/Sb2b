@@ -24,7 +24,7 @@ const ShippingView: React.FC<ShippingViewProps> = ({ onBack }) => {
           <h1 className="text-4xl font-black text-slate-900 tracking-tighter italic uppercase">Política de Envio e Entregas</h1>
           <div className="h-1 w-20 bg-indigo-500 mx-auto rounded-full"></div>
           <p className="text-slate-500 font-medium leading-relaxed max-w-xl mx-auto">
-            A Onbio realiza envios para todo o Brasil, de acordo com a disponibilidade de atendimento da transportadora ou dos Correios para a região informada no pedido.
+            Realizamos envios para todo o Brasil, de acordo com a disponibilidade de atendimento da transportadora ou dos Correios para a região informada no pedido.
           </p>
         </header>
 
@@ -64,7 +64,7 @@ const ShippingView: React.FC<ShippingViewProps> = ({ onBack }) => {
               'Eventuais atrasos podem ocorrer por fatores externos, como greve, problemas climáticos, restrições logísticas, endereço incorreto ou ausência de recebedor no local.',
               'É de responsabilidade do cliente preencher corretamente os dados de entrega.',
               'Caso o pedido retorne por endereço incorreto, incompleto, destinatário ausente ou recusa injustificada, um novo frete poderá ser cobrado para reenvio.',
-              'Em algumas localidades, os Correios ou transportadoras poderão, por critérios próprios de logística e operação, direcionar a encomenda para retirada na agência/unidade mais próxima do endereço informado no pedido. Essas definições são realizadas exclusivamente pela transportadora responsável e não podem ser alteradas pela Onbio.',
+              'Em algumas localidades, os Correios ou transportadoras poderão, por critérios próprios de logística e operação, direcionar a encomenda para retirada na agência/unidade mais próxima do endereço informado no pedido. Essas definições são realizadas exclusivamente pela transportadora responsável e não podem ser alteradas pela loja.',
             ].map((item, idx) => (
               <li key={idx} className="flex items-start gap-4 bg-slate-50 rounded-[1.25rem] border border-slate-100 p-5">
                 <div className="w-6 h-6 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center shrink-0 text-[10px] font-black mt-0.5">

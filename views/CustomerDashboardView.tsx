@@ -307,7 +307,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   }, [cardData.number, showPaymentSelector, tempPaymentMethod, paymentConfig.mercadopagoPublicKey]);
 
   const releaseLock = () => {
-    (window as any).__onbio_checkout_lock = false;
+    (window as any).__sb2b_checkout_lock = false;
     processingRef.current = false;
     setIsPaying(null);
   };
@@ -373,7 +373,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
   };
 
   const handlePayOrder = async (order: Order, newMethod?: PaymentMethod) => {
-    if (isPaying || processingRef.current || (window as any).__onbio_checkout_lock) {
+    if (isPaying || processingRef.current || (window as any).__sb2b_checkout_lock) {
       console.warn('[MP Dashboard] Blocked - already processing');
       return;
     }
@@ -381,7 +381,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     const finalMethod = newMethod || order.paymentMethod;
     let isPixGenerated = false;
     processingRef.current = true;
-    (window as any).__onbio_checkout_lock = true;
+    (window as any).__sb2b_checkout_lock = true;
     setIsPaying(order.id);
     setErrorMessage(null);
 
@@ -396,7 +396,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         const { processDirectPayment } = await import('../src/services/mercadopago');
 
         // Split name
-        const nameParts = (user.name || 'Cliente Onbio').trim().split(' ');
+        const nameParts = (user.name || 'Cliente').trim().split(' ');
         const firstName = nameParts[0];
         const lastName = nameParts.slice(1).join(' ') || ' ';
 
@@ -416,7 +416,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           (window as any).MP_DEVICE_SESSION_ID || '',
           order.items?.map(item => ({
             id: item.productId,
-            title: products?.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+            title: products?.find(p => p.id === item.productId)?.name || 'Produto',
             quantity: item.quantity,
             unit_price: item.price,
             category_id: 'others'
@@ -455,12 +455,12 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
         const mp = new (window as any).MercadoPago(paymentConfig.mercadopagoPublicKey);
 
         // EXTRA DEFENSIVE: Check sessionStorage lock
-        const sessionLock = sessionStorage.getItem(`onbio_pay_lock_${order.id}`);
+        const sessionLock = sessionStorage.getItem(`sb2b_pay_lock_${order.id}`);
         if (sessionLock && Date.now() - Number(sessionLock) < 30000) { // 30s lock
           console.warn('[MP Dashboard] Session storage lock active for order', order.id);
           throw new Error("Já existe um processamento em curso para este pedido. Aguarde 30 segundos.");
         }
-        sessionStorage.setItem(`onbio_pay_lock_${order.id}`, Date.now().toString());
+        sessionStorage.setItem(`sb2b_pay_lock_${order.id}`, Date.now().toString());
 
         // 1.1 Capture Device ID for fraud prevention
         let deviceId = '';
@@ -546,9 +546,9 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           const paymentMethodId = await getPaymentMethodId(cardNumber.substring(0, 6), mp);
 
           // Split name
-          const nameParts = (cardData.name || 'Comprador Onbio').trim().split(' ');
+          const nameParts = (cardData.name || 'Comprador').trim().split(' ');
           const firstName = nameParts[0];
-          const lastName = nameParts.slice(1).join(' ') || 'Onbio';
+          const lastName = nameParts.slice(1).join(' ') || 'Cliente';
 
           // Small delay to ensure MP Sandbox settles token
           await new Promise(resolve => setTimeout(resolve, 1000));
@@ -572,7 +572,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
             deviceId,
             order.items.map(item => ({
               id: item.productId,
-              title: products.find(p => p.id === item.productId)?.name || 'Produto Onbio',
+              title: products.find(p => p.id === item.productId)?.name || 'Produto',
               quantity: item.quantity,
               unit_price: item.price,
               category_id: 'others',
@@ -640,7 +640,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       console.error("Erro final no processamento:", err);
       const finalMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
       setErrorMessage(finalMsg || "Erro ao processar pagamento.");
-      sessionStorage.removeItem(`onbio_pay_lock_${order.id}`);
+      sessionStorage.removeItem(`sb2b_pay_lock_${order.id}`);
       releaseLock();
     } finally {
       // Se gerou um PIX, não fecha o seletor para que o QR apareça imediatamente
@@ -715,7 +715,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
       await onSubmitTestimonial({
         id: `t_${Date.now()}`,
         name: user.name,
-        role: 'Cliente Onbio',
+        role: 'Cliente',
         content: content,
         rating: rating,
         avatar: '',
@@ -798,7 +798,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
     <div className="max-w-5xl mx-auto space-y-10 pb-20 animate-in fade-in duration-500">
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex-1">
-          <h1 className="text-4xl font-black text-slate-900 tracking-tighter italic uppercase">Meu Portal Onbio</h1>
+          <h1 className="text-4xl font-black text-slate-900 tracking-tighter italic uppercase">Meu Portal</h1>
           <p className="text-slate-500 font-medium">Acompanhe suas compras e dados de entrega.</p>
           {(successMessage || errorMessage) && (
             <div className="mt-4 max-w-md">
@@ -1074,10 +1074,12 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                                     const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!order.paymentMethod || (order.paymentMethod === 'MERCADO_PAGO' && (!order.paymentId || order.total === 0))));
                                     const hasPartBalance = balanceUsed && balanceUsed > 0;
 
-                                    let label = order.paymentMethod === 'PIX' ? 'PIX' :
-                                      (order.paymentMethod === 'MERCADO_PAGO' || order.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
-                                        order.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
-                                          isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
+                                    let label = rawMethod === 'PIX' ? 'PIX' :
+                                      rawMethod === 'CARD_PIX' ? 'Cartão + Pix' :
+                                        rawMethod === 'CARD_CARD' ? '2 Cartões' :
+                                          (rawMethod === 'MERCADO_PAGO' || rawMethod === 'CARD') ? 'Cartão de Crédito' :
+                                            rawMethod === 'BOLETO' ? 'Boleto Bancário' :
+                                              isBalance ? 'Saldo de Comissões' : order.paymentMethod || '---';
 
                                     if (isBalance) {
                                       return (
@@ -1117,9 +1119,25 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                             {order.total > 0 && order.payment_data?.commissionBalanceUsed && order.payment_data.commissionBalanceUsed > 0 && (
                               <div className="flex justify-between items-center text-[#002b5c] font-bold bg-blue-50/80 border border-blue-100 px-3 py-1.5 rounded-xl">
                                 <span className="text-[9px] uppercase flex items-center gap-1.5">
-                                  <CreditCard size={11} /> Pago via {order.paymentMethod === 'PIX' ? 'PIX' : 'Cartão'}
+                                  <CreditCard size={11} /> Pago via {order.paymentMethod === 'PIX' ? 'PIX' : order.paymentMethod === 'CARD_PIX' ? 'Cartão + Pix' : order.paymentMethod === 'CARD_CARD' ? '2 Cartões' : 'Cartão'}
                                 </span>
                                 <span className="text-[10px] tracking-tighter">R$ {formatCurrency(order.total)}</span>
+                              </div>
+                            )}
+                            {Array.isArray(order.payment_data?.splitPayments) && order.payment_data.splitPayments.length > 0 && (
+                              <div className="space-y-1.5 pt-1">
+                                {order.payment_data.splitPayments.map((sp: any, idx: number) => {
+                                  const st = String(sp.status || 'pending').toLowerCase();
+                                  const stLabel = st === 'approved' ? 'Aprovado' : st === 'refunded' ? 'Estornado' : (st === 'rejected' || st === 'cancelled') ? 'Cancelado' : 'Pendente';
+                                  return (
+                                    <div key={idx} className="flex justify-between items-center text-[#002b5c] font-bold bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-[9px]">
+                                      <span className="uppercase">
+                                        Parte {sp.index || idx + 1}: {sp.method === 'PIX' ? 'PIX' : `Cartão${sp.installments > 1 ? ` (${sp.installments}x)` : ''}`} • {stLabel}
+                                      </span>
+                                      <span className="font-black">R$ {formatCurrency(Number(sp.amount || 0))}</span>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
@@ -1340,7 +1358,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                   const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ user, orders: orders.filter(o => o.customerId === user.id) }, null, 2));
                   const downloadAnchorNode = document.createElement('a');
                   downloadAnchorNode.setAttribute("href", dataStr);
-                  downloadAnchorNode.setAttribute("download", `onbio_dados_${user.name.replace(/\s+/g, '_').toLowerCase()}.json`);
+                  downloadAnchorNode.setAttribute("download", `meus_dados_${user.name.replace(/\s+/g, '_').toLowerCase()}.json`);
                   document.body.appendChild(downloadAnchorNode);
                   downloadAnchorNode.click();
                   downloadAnchorNode.remove();
@@ -1389,7 +1407,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                 }}
                 label={
                   <span className="text-slate-600">
-                    Desejo receber novidades, ofertas e promoções exclusivas da Onbio via e-mail.
+                    Desejo receber novidades, ofertas e promoções exclusivas via e-mail.
                   </span>
                 }
               />
@@ -1400,7 +1418,7 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
           </div>
 
           <div className="bg-[#050b1d] p-10 rounded-[2.5rem] text-white space-y-4">
-            <h4 className="text-sm font-black uppercase tracking-widest text-blue-400">Política de Privacidade Onbio</h4>
+            <h4 className="text-sm font-black uppercase tracking-widest text-blue-400">Política de Privacidade</h4>
             <p className="text-xs text-slate-400 leading-relaxed font-medium">
               Sua segurança é nossa prioridade. Para entender melhor como protegemos seu CPF, endereço e transações financeiras, acesse nossa política completa.
             </p>

@@ -9,6 +9,7 @@ const AdminCoupons = lazy(() => import('./admin/AdminCoupons'));
 const AdminCategories = lazy(() => import('./admin/AdminCategories'));
 const AdminTestimonials = lazy(() => import('./admin/AdminTestimonials'));
 const AdminReports = lazy(() => import('./admin/AdminReports'));
+const AdminPaymentQueue = lazy(() => import('./admin/AdminPaymentQueue'));
 import { formatCurrency, maskCPF, maskPhone, maskCEP } from '../src/utils/formatters';
 import { User, Order, OrderStatus, Category, Commission, Product, UserRole, CommissionTier, SiteCustomization, Coupon, UserAddress, Testimonial, AffiliateRequest, WithdrawalRequest, LogisticsConfig, TrackingEvent, PaymentConfig, BlingConfig, BlingOrderQueue, Campaign } from '../types';
 import {
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
 import { supabase } from '../src/lib/supabase';
+import { useTenant } from '../src/contexts/TenantContext';
 import { compressImage } from '../src/utils/imageUtils';
 import { Alert } from '../components/Alert';
 import { contractService } from '../src/services/contractService';
@@ -87,6 +89,7 @@ interface AdminViewProps {
   logisticsConfig: LogisticsConfig;
   onUpdateLogistics: (config: LogisticsConfig) => void;
   onUpdateOrder: (id: string, updates: Partial<Order>) => void;
+  onOrderAffiliateAssigned?: (orderId: string, affiliateId: string, managerId?: string, commissions?: Commission[]) => void;
   paymentConfig: PaymentConfig;
   onUpdatePaymentConfig: (config: PaymentConfig) => void;
   onDeleteUser?: (id: string, skipConfirm?: boolean) => void | Promise<void>;
@@ -194,14 +197,15 @@ const AdminView: React.FC<AdminViewProps> = ({
   onUpdateCategories, rules, onUpdateRules, onUpdateOrderStatus, tiers,
   onUpdateTiers, globalPaymentDays, onUpdateGlobalPaymentDays, customization,
   onUpdateCustomization, affiliateRequests, onApproveAffiliate, onRejectAffiliate,
-  withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder,
+  withdrawalRequests, onApproveWithdrawal, onRejectWithdrawal, logisticsConfig, onUpdateLogistics, onUpdateOrder, onOrderAffiliateAssigned,
   paymentConfig, onUpdatePaymentConfig, onDeleteUser, onLoadUsers,
   blingConfig, onUpdateBlingConfig, blingQueue, onRefreshBlingQueue,
   onReprocessBlingOrder, onForceSyncBling,
   currentUser, onWithdrawalRequest, campaigns, withdrawals = [], onUpdateWithdrawal = () => {}, onUpdateCategory = () => {}, onDeleteCategory = () => {}, onUpdateCoupon = () => {}, onDeleteCoupon = () => {}, onUpdateTestimonial = () => {}, onDeleteTestimonial = () => {},
   onRefreshProducts, totalOrdersCount, isLoadingOrdersPage, onLoadOrdersPage, onLoadAllOrders
 }) => {
-  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns' | 'performance' | 'reports' | 'reports-products' | 'reports-finance'>('orders');
+  const { isModuleEnabled } = useTenant();
+  const [activeTab, setActiveTab] = useState<'orders' | 'payment-queue' | 'products' | 'categories' | 'users' | 'config' | 'payments' | 'coupons' | 'testimonials' | 'affiliations' | 'withdrawals' | 'bling' | 'finance' | 'contracts' | 'home-comercial' | 'analytics' | 'campaigns' | 'performance' | 'reports' | 'reports-products' | 'reports-finance'>('orders');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Filtros de Pedidos
@@ -413,11 +417,11 @@ const AdminView: React.FC<AdminViewProps> = ({
           .replace(/[^a-zA-Z0-9._-]/g, '_');
         const fileName = `${pathPrefix}_${Date.now()}_${sanitized}`;
         const { data, error } = await supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .upload(`home-comercial/${pathPrefix}/${fileName}`, file, { contentType: file.type });
         if (error) throw error;
         const { data: { publicUrl } } = supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .getPublicUrl(data.path);
         onUploadSuccess(publicUrl);
         setSuccessMessage('Mídia carregada com sucesso!');
@@ -711,6 +715,7 @@ const AdminView: React.FC<AdminViewProps> = ({
     (rules.WITHDRAWAL_LIMIT)?.toString().replace('.', ',') || '3000,00'
   );
   const [releaseDaysStr, setReleaseDaysStr] = useState((rules.RELEASE_DAYS || 7).toString());
+  const [additionalShippingDaysStr, setAdditionalShippingDaysStr] = useState((rules.ADDITIONAL_SHIPPING_DAYS ?? 2).toString());
 
   // Sincronizar tempRules se as props mudarem
   React.useEffect(() => {
@@ -728,10 +733,12 @@ const AdminView: React.FC<AdminViewProps> = ({
       (rules.WITHDRAWAL_LIMIT)?.toString().replace('.', ',') || '3000,00'
     );
     setReleaseDaysStr((rules.RELEASE_DAYS || 7).toString());
+    setAdditionalShippingDaysStr((rules.ADDITIONAL_SHIPPING_DAYS ?? 2).toString());
   }, [rules]);
 
   // Estado Sanfona (Accordion) das Configurações Gerais
   const [openConfigSections, setOpenConfigSections] = React.useState<Record<string, boolean>>({
+    branding: true,
     rules: true,
     goals: false,
     whatsappConfig: false,
@@ -740,6 +747,13 @@ const AdminView: React.FC<AdminViewProps> = ({
     superfrete: false,
     mercadopago: false,
   });
+
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoUrlInput, setLogoUrlInput] = useState(customization.logo || '');
+
+  React.useEffect(() => {
+    setLogoUrlInput(customization.logo || '');
+  }, [customization.logo]);
 
   const toggleConfigSection = (section: string) => {
     setOpenConfigSections(prev => ({ ...prev, [section]: !prev[section] }));
@@ -1131,13 +1145,13 @@ const AdminView: React.FC<AdminViewProps> = ({
         const compressedBlob = await compressImage(file, 400, 0.6) as Blob;
         const fileName = `avatar_${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
         const { data, error } = await supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .upload(`testimonials/${fileName}`, compressedBlob, { contentType: 'image/webp' });
 
         if (error) throw error;
 
         const { data: { publicUrl } } = supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .getPublicUrl(data.path);
 
         setTestimonialForm(prev => ({ ...prev, avatar: publicUrl }));
@@ -1287,9 +1301,11 @@ const AdminView: React.FC<AdminViewProps> = ({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, field: 'logo' | 'banner' | 'footer_image') => {
     const file = e.target.files?.[0];
     if (file) {
+      if (field === 'logo') setUploadingLogo(true);
       try {
-        // Logo: mantém compressão leve para arquivos menores. Banner e rodapé: sem compressão para qualidade máxima.
-        const uploadData = field === 'logo'
+        // Logo: preserva transparência/SVG quando aplicável; demais formatos com compressão leve.
+        const isSvgOrPng = file.type === 'image/svg+xml' || file.type === 'image/png';
+        const uploadData = field === 'logo' && !isSvgOrPng
           ? await compressImage(file, 600, 0.85) as Blob
           : file;
 
@@ -1303,16 +1319,17 @@ const AdminView: React.FC<AdminViewProps> = ({
         const fileName = `${field}_${Date.now()}_${cleanName}`;
 
         const { data, error } = await supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .upload(`${pathPrefix}/${fileName}`, uploadData, { contentType: file.type || 'image/webp' });
 
         if (error) throw error;
 
         const { data: { publicUrl } } = supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .getPublicUrl(data.path);
 
         if (field === 'logo') {
+          setLogoUrlInput(publicUrl);
           onUpdateCustomization({ ...customization, logo: publicUrl });
         } else if (field === 'footer_image') {
           onUpdateCustomization({ ...customization, footerImageUrl: publicUrl });
@@ -1331,6 +1348,9 @@ const AdminView: React.FC<AdminViewProps> = ({
         console.error('Error uploading file:', err);
         setErrorMessage('Erro ao carregar arquivo.');
         setTimeout(() => setErrorMessage(null), 5000);
+      } finally {
+        if (field === 'logo') setUploadingLogo(false);
+        e.target.value = '';
       }
     }
   };
@@ -1410,28 +1430,31 @@ const AdminView: React.FC<AdminViewProps> = ({
           <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1 ml-2">GESTÃO E OPERAÇÕES</p>
           <nav className="space-y-1">
             <SidebarItem id="orders" label="Pedidos" badge={orders.filter(o => o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)).length} icon={<ShoppingBag size={18} />} />
-            <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />
+            <SidebarItem id="payment-queue" label="Fila de Pagamentos" icon={<Activity size={18} />} />
+            {isModuleEnabled('affiliates') && <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />}
             <SidebarItem id="users" label="Usuários" icon={<Users size={18} />} />
-            <SidebarItem id="performance" label="Gestão de Performance" icon={<Target size={18} />} />
+            {isModuleEnabled('affiliates') && <SidebarItem id="performance" label="Gestão de Performance" icon={<Target size={18} />} />}
             <SidebarItem id="products" label="Produtos" icon={<Package size={18} />} />
             <SidebarItem id="categories" label="Categorias" icon={<LayoutList size={18} />} />
           </nav>
         </div>
 
-        <div>
-          <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1 ml-2">FINANCEIRO</p>
-          <nav className="space-y-1">
-            <SidebarItem id="withdrawals" label="Saques Parceiros" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
-            <SidebarItem id="finance" label="Saque Plataforma" icon={<Banknote size={18} />} />
-            <SidebarItem id="payments" label="Comissões" icon={<DollarSign size={18} />} />
-          </nav>
-        </div>
+        {isModuleEnabled('affiliates') && (
+          <div>
+            <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1 ml-2">FINANCEIRO</p>
+            <nav className="space-y-1">
+              <SidebarItem id="withdrawals" label="Saques Parceiros" badge={withdrawalRequests.filter(r => r.status === 'PENDING').length} icon={<Wallet size={18} />} />
+              <SidebarItem id="finance" label="Saque Plataforma" icon={<Banknote size={18} />} />
+              <SidebarItem id="payments" label="Comissões" icon={<DollarSign size={18} />} />
+            </nav>
+          </div>
+        )}
 
         <div>
           <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1 ml-2">MARKETING E VENDAS</p>
           <nav className="space-y-1">
             <SidebarItem id="analytics" label="Desempenho" icon={<Activity size={18} />} />
-            <SidebarItem id="campaigns" label="Campanhas" icon={<Megaphone size={18} />} />
+            {isModuleEnabled('campaigns') && <SidebarItem id="campaigns" label="Campanhas" icon={<Megaphone size={18} />} />}
             <SidebarItem id="coupons" label="Cupons" icon={<Ticket size={18} />} />
             <SidebarItem id="testimonials" label="Depoimentos" icon={<Star size={18} />} />
           </nav>
@@ -1451,8 +1474,8 @@ const AdminView: React.FC<AdminViewProps> = ({
           <nav className="space-y-1">
             <SidebarItem id="config" label="Configurações Gerais" icon={<Settings size={18} />} />
             <SidebarItem id="home-comercial" label="Home Comercial V2" icon={<Layers size={18} />} />
-            <SidebarItem id="bling" label="Integração Bling" badge={blingQueue.filter(q => q.status === 'error').length} icon={<Database size={18} />} />
-            <SidebarItem id="contracts" label="Contratos" icon={<ShieldCheck size={18} />} />
+            {isModuleEnabled('bling') && <SidebarItem id="bling" label="Integração Bling" badge={blingQueue.filter(q => q.status === 'error').length} icon={<Database size={18} />} />}
+            {isModuleEnabled('contracts') && <SidebarItem id="contracts" label="Contratos" icon={<ShieldCheck size={18} />} />}
           </nav>
         </div>
       </aside>
@@ -1640,6 +1663,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 commissions={commissions}
                 onUpdateOrder={onUpdateOrder}
                 onUpdateOrderStatus={onUpdateOrderStatus}
+                onOrderAffiliateAssigned={onOrderAffiliateAssigned}
                 onLoadUsers={onLoadUsers}
                 totalOrdersCount={totalOrdersCount}
                 isLoadingOrdersPage={isLoadingOrdersPage}
@@ -1647,6 +1671,23 @@ const AdminView: React.FC<AdminViewProps> = ({
                 onLoadAllOrders={onLoadAllOrders}
                 setErrorMessage={setErrorMessage}
                 setSuccessMessage={setSuccessMessage}
+              />
+            </Suspense>
+          )}
+
+          {activeTab === 'payment-queue' && (
+            <Suspense fallback={<div className="flex justify-center p-8"><RefreshCw className="animate-spin text-[#002b5c]" size={32} /></div>}>
+              <AdminPaymentQueue
+                onShowAlert={(type, msg) => {
+                  if (type === 'success') {
+                    setSuccessMessage(msg);
+                    setTimeout(() => setSuccessMessage(null), 5000);
+                  } else {
+                    setErrorMessage(msg);
+                    setTimeout(() => setErrorMessage(null), 5000);
+                  }
+                }}
+                onRefreshOrders={() => onLoadOrdersPage?.(1)}
               />
             </Suspense>
           )}
@@ -2434,6 +2475,104 @@ const AdminView: React.FC<AdminViewProps> = ({
           {
             activeTab === 'config' && (
               <div className="space-y-4">
+                {/* Identidade Visual & Logotipo da Empresa */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                  <div
+                    onClick={() => toggleConfigSection('branding')}
+                    className="flex items-center justify-between cursor-pointer select-none group"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 bg-emerald-50 text-emerald-700 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform">
+                        <ImageIcon size={18} />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-black text-[#002b5c] italic tracking-tight">Logotipo da Empresa</h3>
+                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">Configure o logotipo exibido no cabeçalho, rodapé e carregamento.</p>
+                      </div>
+                    </div>
+                    <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#002b5c] group-hover:bg-slate-100 transition-all">
+                      {openConfigSections.branding ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    </div>
+                  </div>
+
+                  {openConfigSections.branding && (
+                    <div className="space-y-4 pt-3 border-t border-slate-100">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Pré-visualização Atual</label>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="h-24 rounded-xl border border-slate-200 bg-white flex flex-col items-center justify-center p-3">
+                              {customization.logo && !customization.logo.includes('placeholder') ? (
+                                <img src={customization.logo} alt="Logotipo em fundo claro" className="max-h-14 max-w-full object-contain" />
+                              ) : (
+                                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Sem logotipo</span>
+                              )}
+                              <span className="text-[8px] font-bold uppercase text-slate-400 mt-1.5">Cabeçalho (Claro)</span>
+                            </div>
+                            <div className="h-24 rounded-xl border border-slate-800 bg-slate-900 flex flex-col items-center justify-center p-3">
+                              {customization.logo && !customization.logo.includes('placeholder') ? (
+                                <img src={customization.logo} alt="Logotipo em fundo escuro" className="max-h-14 max-w-full object-contain" />
+                              ) : (
+                                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Sem logotipo</span>
+                              )}
+                              <span className="text-[8px] font-bold uppercase text-slate-500 mt-1.5">Rodapé (Escuro)</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${uploadingLogo ? 'bg-slate-200 text-slate-500 cursor-wait' : 'bg-[#002b5c] text-white hover:bg-[#001f42] shadow-sm'}`}>
+                              <Upload size={14} />
+                              {uploadingLogo ? 'Enviando...' : 'Enviar Logotipo'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                                className="hidden"
+                                disabled={uploadingLogo}
+                                onChange={(e) => handleFileChange(e, 'logo')}
+                              />
+                            </label>
+
+                            {customization.logo && !customization.logo.includes('placeholder') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLogoUrlInput('');
+                                  onUpdateCustomization({ ...customization, logo: '' });
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 transition-all"
+                              >
+                                <Trash2 size={14} /> Remover
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-400 font-medium">
+                            Recomendado: PNG ou SVG com fundo transparente (salvo no bucket <code className="font-mono text-slate-600">SB2B-images</code>).
+                          </p>
+
+                          <div className="flex gap-2">
+                            <input
+                              type="url"
+                              placeholder="Ou cole a URL direta do logotipo (https://...)"
+                              value={logoUrlInput}
+                              onChange={(e) => setLogoUrlInput(e.target.value)}
+                              className="flex-1 bg-slate-50 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 border border-slate-200 focus:bg-white focus:border-[#002b5c] outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => onUpdateCustomization({ ...customization, logo: logoUrlInput.trim() })}
+                              className="px-3.5 py-2 rounded-lg text-xs font-black uppercase tracking-wider bg-slate-800 text-white hover:bg-slate-900 transition-all flex items-center gap-1.5"
+                            >
+                              <Save size={13} /> Salvar
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
                   <div 
                     onClick={() => toggleConfigSection('rules')}
@@ -2615,6 +2754,24 @@ const AdminView: React.FC<AdminViewProps> = ({
                         className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
                       />
                       <p className="text-[9px] text-slate-400 font-bold ml-1">Carência para saque (Dias)</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Dias Adicional de Frete</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={additionalShippingDaysStr}
+                        onChange={e => {
+                          setAdditionalShippingDaysStr(e.target.value);
+                          const parsed = parseInt(e.target.value);
+                          if (!isNaN(parsed) && parsed >= 0) {
+                            setTempRules({ ...tempRules, ADDITIONAL_SHIPPING_DAYS: parsed });
+                          }
+                        }}
+                        className="w-full bg-slate-50 px-3 py-2.5 rounded-lg font-bold text-slate-700 focus:bg-white outline-none border border-slate-200 focus:border-[#002b5c] transition-all text-sm"
+                      />
+                      <p className="text-[9px] text-slate-400 font-bold ml-1">Somado ao prazo da entrega</p>
                     </div>
                   </div>
 
@@ -3906,7 +4063,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                           }`}
                       >
                         {tab === 'banners' && '1. Hero & Banners'}
-                        {tab === 'sobre' && '2. O que é Onbio'}
+                        {tab === 'sobre' && '2. Sobre a Empresa'}
                         {tab === 'linhas' && '3. Linhas de Produtos'}
                         {tab === 'videos' && '4. Vídeo Publicitário'}
                         {tab === 'ambientes' && '5. Ambientes de Uso'}
@@ -4110,10 +4267,10 @@ const AdminView: React.FC<AdminViewProps> = ({
                       </div>
                     )}
 
-                    {/* SUB-TAB: SOBRE / O QUE É ONBIO */}
+                    {/* SUB-TAB: SOBRE / APRESENTAÇÃO */}
                     {activeHomeSubTab === 'sobre' && (
                       <div className="space-y-6">
-                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Apresentação: O que é Onbio</h4>
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Apresentação: Sobre a Empresa</h4>
 
                         <div className="space-y-2">
                           <label className="text-[9px] font-black uppercase text-slate-400 tracking-wider">Link de Destino (Ao clicar na imagem)</label>
@@ -4197,10 +4354,10 @@ const AdminView: React.FC<AdminViewProps> = ({
 
                         <div className="pt-6 border-t border-slate-100 flex justify-end">
                           <button
-                            onClick={() => handleSaveHomeSection('O que é Onbio')}
+                            onClick={() => handleSaveHomeSection('Sobre a Empresa')}
                             className="px-6 py-3 bg-[#002b5c] hover:bg-[#001f42] text-white rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md flex items-center gap-2"
                           >
-                            <Save size={14} /> Salvar Seção: O que é Onbio
+                            <Save size={14} /> Salvar Seção: Sobre a Empresa
                           </button>
                         </div>
                       </div>
@@ -4217,7 +4374,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                               newLines.push({
                                 id: String(Date.now()),
                                 name: 'Nova Linha',
-                                description: 'Breve descrição sobre o que esta linha de produtos Onbio representa.',
+                                description: 'Breve descrição sobre o que esta linha de produtos representa.',
                                 imageUrl: '',
                                 buttonLink: '#produtos',
                                 order: newLines.length + 1
@@ -4650,7 +4807,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {/* SUB-TAB: BENEFÍCIOS */}
                     {activeHomeSubTab === 'beneficios' && (
                       <div className="space-y-6">
-                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Benefícios "Por que Onbio?"</h4>
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">Benefícios da Plataforma</h4>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {homeConfig?.benefits?.items.map((benefit: any, index: number) => (

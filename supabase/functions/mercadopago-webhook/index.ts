@@ -74,10 +74,11 @@ serve(async (req) => {
             Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
         )
 
-        // Parse search parameters for IPN query parameter fallbacks
+        // Parse search parameters for IPN query parameter fallbacks & multi-tenant routing
         const url = new URL(req.url);
         const urlTopic = url.searchParams.get('type') || url.searchParams.get('topic');
         const urlResourceId = url.searchParams.get('data.id') || url.searchParams.get('id');
+        const urlTenantId = url.searchParams.get('tenant_id');
 
         let body: any = {};
         const rawBody = await req.text();
@@ -104,14 +105,17 @@ serve(async (req) => {
             });
         }
 
-        // 1. Get payment configuration for Access Token and Webhook Secret
-        const { data: config, error: configError } = await supabaseClient
+        // 1. Get payment configuration for Access Token and Webhook Secret (multi-tenant aware)
+        let configQuery = supabaseClient
             .from('payment_config')
-            .select('mercadopago_access_token, mercadopago_webhook_secret')
-            .single()
+            .select('tenant_id, mercadopago_access_token, mercadopago_webhook_secret');
+        if (urlTenantId) {
+            configQuery = configQuery.eq('tenant_id', urlTenantId);
+        }
+        const { data: config, error: configError } = await configQuery.limit(1).maybeSingle();
 
         if (configError || !config?.mercadopago_access_token) {
-            console.error('[ERROR] Payment configuration missing');
+            console.error('[ERROR] Payment configuration missing', { urlTenantId, configError });
             return new Response(JSON.stringify({ error: 'Config missing' }), {
                 headers: { ...corsHeaders, 'Content-Type': 'application/json' },
                 status: 500
@@ -213,7 +217,7 @@ serve(async (req) => {
                 for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
                     const { data: fetchedOrder, error: fetchOrderError } = await supabaseClient
                         .from('orders')
-                        .select('status, commission_calculated, payment_data')
+                        .select('status, commission_calculated, payment_data, tenant_id')
                         .eq('id', orderId)
                         .maybeSingle();
 
@@ -285,6 +289,44 @@ serve(async (req) => {
                         }
                         nextPaymentStatus = 'approved';
                     } else if (anyRejected && currentStatus === 'PENDING') {
+                        // AUTO-REFUND: Se uma das partes falhou/expirou (ex.: PIX do Cartão + Pix expirou),
+                        // estornar automaticamente qualquer outra parte já aprovada no Mercado Pago.
+                        for (let i = 0; i < splitPayments.length; i++) {
+                            const sp = splitPayments[i];
+                            if (sp.status === 'approved' && sp.payment_id && !sp.refunded) {
+                                try {
+                                    const refundRes = await fetch(`https://api.mercadopago.com/v1/payments/${sp.payment_id}/refunds`, {
+                                        method: 'POST',
+                                        headers: {
+                                            'Authorization': `Bearer ${config.mercadopago_access_token}`,
+                                            'Content-Type': 'application/json'
+                                        }
+                                    });
+                                    if (refundRes.ok) {
+                                        splitPayments[i] = {
+                                            ...sp,
+                                            status: 'refunded',
+                                            refunded: true,
+                                            refunded_at: new Date().toISOString()
+                                        };
+                                        console.log(`[MP SPLIT WEBHOOK] Auto-refunded approved part #${sp.index} (${sp.payment_id}) for order ${orderId}`);
+                                    } else {
+                                        const errTxt = await refundRes.text();
+                                        console.error(`[MP SPLIT WEBHOOK] Auto-refund failed for ${sp.payment_id} (${refundRes.status}): ${errTxt}`);
+                                        splitPayments[i] = {
+                                            ...sp,
+                                            refund_error: `HTTP ${refundRes.status}`
+                                        };
+                                    }
+                                } catch (refErr: any) {
+                                    console.error(`[MP SPLIT WEBHOOK] Auto-refund exception for ${sp.payment_id}:`, refErr?.message);
+                                }
+                            }
+                        }
+                        updatedPaymentData = {
+                            ...(currentOrder.payment_data || {}),
+                            splitPayments
+                        };
                         nextStatus = 'CANCELLED';
                         nextPaymentStatus = 'rejected';
                     } else {
@@ -334,14 +376,15 @@ serve(async (req) => {
 
                 console.log(`[LOG] Order ${orderId} successfully updated to status ${nextStatus} (MP payment: ${status}) in database.`);
 
-                // 2.0. Se aprovado e o status mudou para APPROVED, enfileirar no Bling (pedidos que NÃO são kit)
-                if (status === 'approved' && nextStatus === 'APPROVED' && !orderId.startsWith('ord_kit_req_')) {
+                // 2.0. Se aprovado e o status mudou de PENDING para APPROVED, enfileirar no Bling (pedidos que NÃO são kit)
+                if (status === 'approved' && currentStatus === 'PENDING' && nextStatus === 'APPROVED' && !orderId.startsWith('ord_kit_req_')) {
                     const { error: blingQueueErr } = await supabaseClient
                         .from('bling_order_queue')
                         .insert({
                             order_id: orderId,
                             status: 'pending',
                             attempts: 0,
+                            ...(currentOrder.tenant_id ? { tenant_id: currentOrder.tenant_id } : {})
                         })
                         .select()
                         .maybeSingle();
@@ -353,8 +396,8 @@ serve(async (req) => {
                     }
                 }
 
-                // 2.1. Notificar se o pagamento foi aprovado ou recusado
-                if (status === 'approved' || status === 'rejected' || status === 'cancelled') {
+                // 2.1. Notificar apenas quando o pedido efetivamente for aprovado por completo ou recusado/cancelado
+                if ((nextStatus === 'APPROVED' && status === 'approved') || status === 'rejected' || status === 'cancelled') {
                     try {
                         const { data: orderWithItems, error: orderError } = await supabaseClient
                             .from('orders')
@@ -393,8 +436,19 @@ serve(async (req) => {
                                         };
                                     });
 
-                                    const recipients = ['contato@onbio.eco.br'];
+                                    const recipients: string[] = [];
                                     if (customerEmail) recipients.push(customerEmail);
+                                    if (currentOrder.tenant_id) {
+                                        const { data: tenantSettings } = await supabaseClient
+                                            .from('app_settings')
+                                            .select('contact_email')
+                                            .eq('tenant_id', currentOrder.tenant_id)
+                                            .limit(1)
+                                            .maybeSingle();
+                                        if (tenantSettings?.contact_email && !recipients.includes(tenantSettings.contact_email)) {
+                                            recipients.push(tenantSettings.contact_email);
+                                        }
+                                    }
 
                                     console.log(`[LOG] Sending approved order notifications to: ${recipients.join(', ')}`);
 

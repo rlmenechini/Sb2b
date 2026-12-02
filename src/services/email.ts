@@ -98,7 +98,7 @@ export const sendOrderNotification = async (order: Order, customer: User, produc
 };
 
 export const sendAdminOrderNotification = async (order: Order, customer: User, products: Product[]) => {
-  return sendOrderNotification(order, customer, products, ['contato@onbio.eco.br']);
+  return sendOrderNotification(order, customer, products, []);
 };
 
 export const sendCommissionNotification = async (user: User, commission: any, orderId: string) => {

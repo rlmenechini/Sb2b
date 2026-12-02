@@ -40,6 +40,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
     salesGoal: '',
     revenueGoal: '',
     discountPercentage: '',
+    targetDiscounts: {} as Record<string, string>,
     targetType: 'PRODUCT' as 'CATEGORY' | 'SUBCATEGORY' | 'PRODUCT' | 'ALL',
     targetIds: [] as string[],
     campaignType: 'DEFAULT' as 'DEFAULT' | 'VALUE_TIERS' | 'BOGO',
@@ -205,6 +206,13 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
         salesGoal: campaign.salesGoal?.toString() || '',
         revenueGoal: campaign.revenueGoal?.toString() || '',
         discountPercentage: campaign.discountPercentage !== undefined ? (campaign.discountPercentage * 100).toString() : '',
+        targetDiscounts: campaign.targetDiscounts
+          ? Object.fromEntries(
+              Object.entries(campaign.targetDiscounts)
+                .filter(([, v]) => v !== undefined && v !== null)
+                .map(([k, v]) => [k, (Number(v) * 100).toString()])
+            )
+          : {},
         targetType: campaign.targetType || 'PRODUCT',
         targetIds: initialTargetIds,
         campaignType: campaign.campaignType || 'DEFAULT',
@@ -218,7 +226,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       setProductSearch('');
       setFormData({
         name: '', objective: '', startDate: '', startTime: '00:00', endDate: '', endTime: '23:59', status: 'DRAFT', productIds: [], couponId: '', prizeDescription: '', prizes: [], salesGoal: '', revenueGoal: '',
-        discountPercentage: '', targetType: 'PRODUCT', targetIds: [], campaignType: 'DEFAULT', valueTiers: [], buyQuantity: '1', getQuantity: '1'
+        discountPercentage: '', targetDiscounts: {}, targetType: 'PRODUCT', targetIds: [], campaignType: 'DEFAULT', valueTiers: [], buyQuantity: '1', getQuantity: '1'
       });
     }
     setIsModalOpen(true);
@@ -259,6 +267,11 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
       salesGoal: formData.salesGoal ? Number(formData.salesGoal) : undefined,
       revenueGoal: formData.revenueGoal ? Number(formData.revenueGoal) : undefined,
       discountPercentage: formData.discountPercentage ? parseFloat(formData.discountPercentage) / 100 : undefined,
+      targetDiscounts: Object.fromEntries(
+        Object.entries(formData.targetDiscounts || {})
+          .filter(([k, v]) => formData.targetIds.includes(k) && v !== '' && !isNaN(parseFloat(v)) && parseFloat(v) > 0)
+          .map(([k, v]) => [k, parseFloat(v) / 100])
+      ),
       targetType: formData.targetType,
       targetIds: formData.targetIds,
       campaignType: formData.campaignType,
@@ -673,7 +686,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                         value={formData.targetType} 
                         onChange={e=>{
                           const type = e.target.value as any;
-                          setFormData({...formData, targetType: type, targetIds: []});
+                          setFormData({...formData, targetType: type, targetIds: [], targetDiscounts: {}});
                         }} 
                         className="w-full border border-slate-200 rounded-xl p-3 font-medium text-sm focus:ring-2 focus:ring-indigo-500"
                       >
@@ -721,7 +734,7 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                             {formData.targetIds.length > 0 && (
                               <button
                                 type="button"
-                                onClick={() => setFormData({ ...formData, targetIds: [] })}
+                                onClick={() => setFormData({ ...formData, targetIds: [], targetDiscounts: {} })}
                                 className="text-red-500 hover:text-red-700 text-[10px] font-bold hover:underline"
                               >
                                 Limpar seleção
@@ -804,6 +817,26 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                                     </div>
                                   </div>
 
+                                  {!hasVariations && isWholeProductSelected && formData.campaignType === 'DEFAULT' && (
+                                    <div className="flex items-center gap-1 mr-1" onClick={e => e.stopPropagation()}>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        max="100"
+                                        placeholder={formData.discountPercentage || '0'}
+                                        value={formData.targetDiscounts[p.id] ?? ''}
+                                        onChange={e => setFormData({
+                                          ...formData,
+                                          targetDiscounts: { ...formData.targetDiscounts, [p.id]: e.target.value }
+                                        })}
+                                        className="w-16 bg-white border border-indigo-200 rounded-lg px-2 py-1 text-xs font-bold text-indigo-700 text-right outline-none focus:border-indigo-500"
+                                        title="Desconto % específico para este produto (opcional)"
+                                      />
+                                      <span className="text-[10px] font-bold text-slate-400">%</span>
+                                    </div>
+                                  )}
+
                                   {hasVariations && (
                                     <button
                                       type="button"
@@ -866,8 +899,27 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                                           </div>
 
                                           <div className="flex items-center gap-3 text-[10px] text-slate-500 font-medium">
-                                            {varSku && <span className="text-slate-400">SKU: {varSku}</span>}
+                                            {varSku && <span className="text-slate-400 hidden sm:inline">SKU: {varSku}</span>}
                                             {varPrice !== undefined && <span className="font-bold text-slate-700">R$ {Number(varPrice).toFixed(2)}</span>}
+                                            {isVarChecked && formData.campaignType === 'DEFAULT' && (
+                                              <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                                                <input
+                                                  type="number"
+                                                  step="0.01"
+                                                  min="0"
+                                                  max="100"
+                                                  placeholder={formData.discountPercentage || '0'}
+                                                  value={formData.targetDiscounts[varId] ?? ''}
+                                                  onChange={e => setFormData({
+                                                    ...formData,
+                                                    targetDiscounts: { ...formData.targetDiscounts, [varId]: e.target.value }
+                                                  })}
+                                                  className="w-16 bg-white border border-indigo-200 rounded-lg px-2 py-1 text-xs font-bold text-indigo-700 text-right outline-none focus:border-indigo-500"
+                                                  title="Desconto % específico para esta variação/embalagem"
+                                                />
+                                                <span className="text-[10px] font-bold text-slate-400">%</span>
+                                              </div>
+                                            )}
                                           </div>
                                         </label>
                                       );
@@ -877,35 +929,83 @@ export const AdminCampaigns: React.FC<AdminCampaignsProps> = ({ products, coupon
                               </div>
                             );
                           })}
-                        {formData.targetType === 'CATEGORY' && categories.filter(c => c.is_enabled !== false).map(c => (
-                          <label key={c.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
-                            <input 
-                              type="checkbox" 
-                              checked={formData.targetIds.includes(c.id)}
-                              onChange={(e) => {
-                                if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, c.id]});
-                                else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== c.id)});
-                              }}
-                              className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
-                            />
-                            <span className="text-sm font-medium text-slate-700">{c.name}</span>
-                          </label>
-                        ))}
-                        {formData.targetType === 'SUBCATEGORY' && categories.filter(c => c.is_enabled !== false).map(c => 
-                          (c.subCategories || []).filter((sc: any) => sc.is_enabled !== false).map((sc) => (
-                            <label key={sc.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
-                              <input 
-                                type="checkbox" 
-                                checked={formData.targetIds.includes(sc.id)}
-                                onChange={(e) => {
-                                  if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, sc.id]});
-                                  else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== sc.id)});
-                                }}
-                                className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
-                              />
-                              <span className="text-sm font-medium text-slate-700">{c.name} &rarr; {sc.name}</span>
+                        {formData.targetType === 'CATEGORY' && categories.filter(c => c.is_enabled !== false).map(c => {
+                          const isCatChecked = formData.targetIds.includes(c.id);
+                          return (
+                            <label key={c.id} className="flex items-center justify-between gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
+                              <div className="flex items-center gap-3">
+                                <input 
+                                  type="checkbox" 
+                                  checked={isCatChecked}
+                                  onChange={(e) => {
+                                    if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, c.id]});
+                                    else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== c.id)});
+                                  }}
+                                  className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                                />
+                                <span className="text-sm font-medium text-slate-700">{c.name}</span>
+                              </div>
+                              {isCatChecked && formData.campaignType === 'DEFAULT' && (
+                                <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    max="100"
+                                    placeholder={formData.discountPercentage || '0'}
+                                    value={formData.targetDiscounts[c.id] ?? ''}
+                                    onChange={e => setFormData({
+                                      ...formData,
+                                      targetDiscounts: { ...formData.targetDiscounts, [c.id]: e.target.value }
+                                    })}
+                                    className="w-16 bg-white border border-indigo-200 rounded-lg px-2 py-1 text-xs font-bold text-indigo-700 text-right outline-none focus:border-indigo-500"
+                                    title="Desconto % específico para esta categoria"
+                                  />
+                                  <span className="text-[10px] font-bold text-slate-400">%</span>
+                                </div>
+                              )}
                             </label>
-                          ))
+                          );
+                        })}
+                        {formData.targetType === 'SUBCATEGORY' && categories.filter(c => c.is_enabled !== false).map(c => 
+                          (c.subCategories || []).filter((sc: any) => sc.is_enabled !== false).map((sc) => {
+                            const isSubChecked = formData.targetIds.includes(sc.id);
+                            return (
+                              <label key={sc.id} className="flex items-center justify-between gap-3 p-2 hover:bg-slate-50 rounded-lg cursor-pointer">
+                                <div className="flex items-center gap-3">
+                                  <input 
+                                    type="checkbox" 
+                                    checked={isSubChecked}
+                                    onChange={(e) => {
+                                      if (e.target.checked) setFormData({...formData, targetIds: [...formData.targetIds, sc.id]});
+                                      else setFormData({...formData, targetIds: formData.targetIds.filter(id => id !== sc.id)});
+                                    }}
+                                    className="rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                                  />
+                                  <span className="text-sm font-medium text-slate-700">{c.name} &rarr; {sc.name}</span>
+                                </div>
+                                {isSubChecked && formData.campaignType === 'DEFAULT' && (
+                                  <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      max="100"
+                                      placeholder={formData.discountPercentage || '0'}
+                                      value={formData.targetDiscounts[sc.id] ?? ''}
+                                      onChange={e => setFormData({
+                                        ...formData,
+                                        targetDiscounts: { ...formData.targetDiscounts, [sc.id]: e.target.value }
+                                      })}
+                                      className="w-16 bg-white border border-indigo-200 rounded-lg px-2 py-1 text-xs font-bold text-indigo-700 text-right outline-none focus:border-indigo-500"
+                                      title="Desconto % específico para esta subcategoria"
+                                    />
+                                    <span className="text-[10px] font-bold text-slate-400">%</span>
+                                  </div>
+                                )}
+                              </label>
+                            );
+                          })
                         )}
                       </div>
                     </div>

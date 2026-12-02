@@ -57,13 +57,13 @@ const AdminTestimonials: React.FC<AdminTestimonialsProps> = ({
         const compressedBlob = await compressImage(file, 400, 0.6) as Blob;
         const fileName = `avatar_${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
         const { data, error } = await supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .upload(`testimonials/${fileName}`, compressedBlob, { contentType: 'image/webp' });
 
         if (error) throw error;
 
         const { data: { publicUrl } } = supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .getPublicUrl(data.path);
 
         setTestimonialForm(prev => ({ ...prev, avatar: publicUrl }));

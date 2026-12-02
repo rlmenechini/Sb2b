@@ -6,10 +6,10 @@ import { SiteEventType, FunnelMetrics, Campaign, CampaignStatus } from '../../ty
 // ==========================================
 
 function getOrCreateSessionId(): string {
-  let sessionId = localStorage.getItem('onbio_session_id');
+  let sessionId = localStorage.getItem('sb2b_session_id');
   if (!sessionId) {
     sessionId = 'sess_' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-    localStorage.setItem('onbio_session_id', sessionId);
+    localStorage.setItem('sb2b_session_id', sessionId);
   }
   return sessionId;
 }
@@ -160,13 +160,14 @@ export async function getCampaigns(): Promise<Campaign[]> {
     createdAt: c.created_at,
     updatedAt: c.updated_at,
     discountPercentage: c.discount_percentage !== null ? parseFloat(c.discount_percentage) : undefined,
+    targetDiscounts: c.target_discounts || undefined,
     targetType: c.target_type || undefined,
     targetIds: c.target_ids || []
   }));
 }
 
 export async function createCampaign(campaign: Omit<Campaign, 'id' | 'createdAt' | 'updatedAt' | 'salesAchieved' | 'revenueAchieved'>): Promise<void> {
-  const { error } = await supabase.from('campaigns').insert({
+  const payload: any = {
     name: campaign.name,
     objective: campaign.objective,
     start_date: campaign.startDate,
@@ -183,9 +184,17 @@ export async function createCampaign(campaign: Omit<Campaign, 'id' | 'createdAt'
     sales_goal: campaign.salesGoal || null,
     revenue_goal: campaign.revenueGoal || null,
     discount_percentage: campaign.discountPercentage !== undefined ? campaign.discountPercentage : null,
+    target_discounts: campaign.targetDiscounts || {},
     target_type: campaign.targetType || null,
     target_ids: campaign.targetIds || []
-  });
+  };
+
+  let { error } = await supabase.from('campaigns').insert(payload);
+  if (error && error.message?.includes('target_discounts')) {
+    delete payload.target_discounts;
+    const retry = await supabase.from('campaigns').insert(payload);
+    error = retry.error;
+  }
 
   if (error) throw error;
 }
@@ -212,14 +221,21 @@ export async function updateCampaign(id: string, campaign: Partial<Campaign>): P
   if (campaign.salesAchieved !== undefined) updateData.sales_achieved = campaign.salesAchieved;
   if (campaign.revenueAchieved !== undefined) updateData.revenue_achieved = campaign.revenueAchieved;
   if (campaign.discountPercentage !== undefined) updateData.discount_percentage = campaign.discountPercentage;
+  if (campaign.targetDiscounts !== undefined) updateData.target_discounts = campaign.targetDiscounts;
   if (campaign.targetType !== undefined) updateData.target_type = campaign.targetType;
   if (campaign.targetIds !== undefined) updateData.target_ids = campaign.targetIds;
   if (campaign.revenueAchieved !== undefined) updateData.revenue_achieved = campaign.revenueAchieved;
 
-  const { error } = await supabase
+  let { error } = await supabase
     .from('campaigns')
     .update(updateData)
     .eq('id', id);
+
+  if (error && error.message?.includes('target_discounts')) {
+    delete updateData.target_discounts;
+    const retry = await supabase.from('campaigns').update(updateData).eq('id', id);
+    error = retry.error;
+  }
 
   if (error) throw error;
 }

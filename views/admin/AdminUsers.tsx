@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { supabase } from '../../src/lib/supabase';
 import { formatPersonName } from '../../src/utils/formatName';
 import { User, UserRole, Order, Commission, WithdrawalRequest, getRoleDisplayName } from '../../types';
-import { Search, Edit2, Trash2, ArrowLeft, ArrowRight, UserPlus, Filter, X, Save, ShieldCheck, Mail, Phone, MapPin, Building2, User as UserIcon, Link2, PlusCircle, CheckCircle, Clock, ChevronDown, Check, Users, Star, Crown, Award, AlertCircle, Landmark, EyeOff, Eye, Layers, Edit, Package, AlertTriangle, Wallet, Banknote } from 'lucide-react';
+import { Search, Edit2, Trash2, ArrowLeft, ArrowRight, UserPlus, Filter, X, Save, ShieldCheck, Mail, Phone, MapPin, Building2, User as UserIcon, Link2, PlusCircle, CheckCircle, Clock, ChevronDown, Check, Users, Star, Crown, Award, AlertCircle, Landmark, EyeOff, Eye, Layers, Edit, Package, AlertTriangle, Wallet, Banknote, KeyRound, Copy } from 'lucide-react';
 import { formatCurrency, formatCPF, formatPhone, formatZipCode, maskCPF, maskCEP, maskPhone } from '../../src/utils/formatters';
 
 interface AdminUsersProps {
@@ -22,6 +22,58 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
   users = [], orders = [], commissions = [], withdrawalRequests = [], onAddUser, onUpdateUser, onDeleteUser, onLoadUsers, setErrorMessage, setSuccessMessage
 }) => {
     const [editingUser, setEditingUser] = useState<User | null>(null);
+    const [resettingUser, setResettingUser] = useState<User | null>(null);
+    const [newResetPassword, setNewResetPassword] = useState('');
+    const [showResetPwd, setShowResetPwd] = useState(true);
+    const [requireResetNextLogin, setRequireResetNextLogin] = useState(true);
+    const [isResettingPwd, setIsResettingPwd] = useState(false);
+    const [resetResult, setResetResult] = useState<{ email: string; password: string; requireReset: boolean } | null>(null);
+
+    const generateTempPassword = () => {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+      let out = 'Sb2b@';
+      for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out + '!';
+    };
+
+    const handleOpenResetPassword = (u: User) => {
+      setResettingUser(u);
+      setNewResetPassword(generateTempPassword());
+      setShowResetPwd(true);
+      setRequireResetNextLogin(true);
+      setResetResult(null);
+    };
+
+    const handleConfirmUserPasswordReset = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!resettingUser) return;
+      if (newResetPassword.length < 8) {
+        setErrorMessage('A nova senha deve ter no mínimo 8 caracteres.');
+        return;
+      }
+      setIsResettingPwd(true);
+      setErrorMessage(null);
+      try {
+        const { data, error } = await supabase.rpc('admin_reset_user_password', {
+          p_target_user_id: resettingUser.id,
+          p_new_password: newResetPassword,
+          p_require_reset: requireResetNextLogin,
+        });
+        if (error) throw error;
+
+        setResetResult({
+          email: data?.email || resettingUser.email,
+          password: newResetPassword,
+          requireReset: requireResetNextLogin,
+        });
+        setSuccessMessage(`Senha de ${resettingUser.name} redefinida com sucesso!`);
+        if (onLoadUsers) onLoadUsers();
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Erro ao resetar senha do usuário.');
+      } finally {
+        setIsResettingPwd(false);
+      }
+    };
 
   React.useEffect(() => {
     if (onLoadUsers && (!users || users.length <= 1)) {
@@ -179,7 +231,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
         ...userData as User,
         id: `u_${Date.now()}`,
         joinedAt: new Date().toISOString(),
-        password: userData.password || 'Onbio123',
+        password: userData.password || 'Mudar@123',
         mustResetPassword: true
       };
 
@@ -874,6 +926,13 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                       </button>
                                     )}
                                     <button
+                                      onClick={() => handleOpenResetPassword(u)}
+                                      className="p-2 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all"
+                                      title="Resetar Senha do Usuário"
+                                    >
+                                      <KeyRound size={16} />
+                                    </button>
+                                    <button
                                       onClick={() => { setEditingUser(u); setUserForm(u); setEditTeamTransferManagerId(''); setUserFormTab('ident'); setShowCPF(false); setShowUserForm(true); }}
                                       className="p-2 text-slate-400 hover:text-[#002b5c] hover:bg-white rounded-lg transition-all"
                                       title="Editar Usuário"
@@ -1059,6 +1118,134 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
               )}
             </button>
           </div>
+        </div>
+      </div>
+    )}
+    {/* Modal de Reset de Senha do Usuário */}
+    {resettingUser && (
+      <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200">
+          <div className="bg-[#0f172a] text-white px-6 py-4 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <KeyRound size={18} className="text-amber-400" />
+              <div>
+                <h3 className="text-sm font-black tracking-tight">Resetar Senha do Usuário</h3>
+                <p className="text-[11px] text-slate-400">{resettingUser.name} • {resettingUser.email}</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setResettingUser(null)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {resetResult ? (
+            <div className="p-6 space-y-4">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2">
+                <div className="flex items-center gap-2 text-emerald-800 text-xs font-black uppercase">
+                  <CheckCircle size={15} /> Senha redefinida com sucesso!
+                </div>
+                <p className="text-xs text-slate-700">
+                  Login: <strong>{resetResult.email}</strong>
+                </p>
+                <p className="text-xs text-slate-700">
+                  Nova senha: <code className="bg-white border border-emerald-200 px-2 py-0.5 rounded font-mono font-bold text-slate-900">{resetResult.password}</code>
+                </p>
+                {resetResult.requireReset && (
+                  <p className="text-[11px] font-semibold text-amber-700">
+                    O usuário precisará definir uma nova senha pessoal no próximo acesso.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(`Login: ${resetResult.email}\nNova senha: ${resetResult.password}`);
+                    setSuccessMessage('Credenciais copiadas!');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black uppercase bg-emerald-600 hover:bg-emerald-500 text-white"
+                >
+                  <Copy size={14} /> Copiar Acesso
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResettingUser(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleConfirmUserPasswordReset} className="p-6 space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-black uppercase text-slate-500">Nova Senha *</label>
+                  <button
+                    type="button"
+                    onClick={() => setNewResetPassword(generateTempPassword())}
+                    className="text-[11px] font-bold text-[#002b5c] hover:underline"
+                  >
+                    Gerar senha forte
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    required
+                    minLength={8}
+                    type={showResetPwd ? 'text' : 'password'}
+                    value={newResetPassword}
+                    onChange={(e) => setNewResetPassword(e.target.value)}
+                    placeholder="Mínimo 8 caracteres"
+                    className="w-full px-3 py-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono font-semibold focus:bg-white focus:border-[#002b5c] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPwd(v => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    {showResetPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requireResetNextLogin}
+                  onChange={(e) => setRequireResetNextLogin(e.target.checked)}
+                  className="mt-0.5 accent-amber-600"
+                />
+                <div>
+                  <div className="text-xs font-black text-amber-900">Exigir troca de senha no próximo login</div>
+                  <div className="text-[10px] text-amber-800/80">
+                    Ao entrar, o sistema solicitará que o usuário escolha uma nova senha pessoal.
+                  </div>
+                </div>
+              </label>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setResettingUser(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isResettingPwd}
+                  className="px-5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-amber-600 hover:bg-amber-500 text-white shadow-sm disabled:opacity-50"
+                >
+                  {isResettingPwd ? 'Redefinindo...' : 'Redefinir Senha'}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </div>
     )}

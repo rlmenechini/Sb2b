@@ -15,6 +15,7 @@ import { ConsentCheckbox } from '../components/LGPDConsent';
 import { Alert } from '../components/Alert';
 import { PixTimer } from '../src/components/PixTimer';
 import { supabase } from '../src/lib/supabase';
+import { validateCartItemsStock } from '../src/utils/stock';
 
 
 interface ShippingOption {
@@ -48,10 +49,11 @@ interface CheckoutViewProps {
   isSandbox?: boolean;
   commissions?: Commission[];
   withdrawalRequests?: WithdrawalRequest[];
+  additionalShippingDays?: number;
 }
 
 const CheckoutView: React.FC<CheckoutViewProps> = ({
-  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess, products, isSandbox, commissions, withdrawalRequests
+  cart, coupons, currentUser, onRemove, onUpdateQty, onToggleSelect, onToggleSelectAll, activeAffiliate, onPlaceOrder, onRequireLogin, onBack, originAddress, superFreteToken, paymentConfig, onCheckoutSuccess, products, isSandbox, commissions, withdrawalRequests, additionalShippingDays = 2
 }) => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(PaymentMethod.MERCADO_PAGO);
   const [couponInput, setCouponInput] = useState('');
@@ -62,6 +64,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   /* Removed debug use effect */
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingStage, setProcessingStage] = useState<string>('');
   const [paymentSuccess, setPaymentSuccess] = useState(false);
 
   const [useCommissionBalance, setUseCommissionBalance] = useState(false);
@@ -230,16 +233,16 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return () => clearInterval(interval);
   }, [pixData]);
 
-  // AUTO-RELEASE LOCK SAFETY: If processing stuck for > 30s, release it
+  // AUTO-RELEASE LOCK SAFETY: If processing stuck for > 55s (above 45s queue poll), release it
   useEffect(() => {
     let timer: NodeJS.Timeout;
     if (isProcessing) {
       timer = setTimeout(() => {
         if (isProcessing) {
-          console.warn('[Checkout] Auto-releasing stuck lock after 30s');
+          console.warn('[Checkout] Auto-releasing stuck lock after 55s');
           releaseLock();
         }
-      }, 30000);
+      }, 55000);
     }
     return () => clearTimeout(timer);
   }, [isProcessing]);
@@ -402,7 +405,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     return Math.min(safeNum(appliedCoupon.value), sub);
   }, [appliedCoupon, eligibleSubtotal]);
 
+  // Regra de Negócio: descontos e benefícios de campanha só são aplicados com código de afiliado ativo
+  const hasAffiliateCodeForCampaign = useMemo(() => {
+    const PARTNER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA'];
+    return Boolean(
+      (activeAffiliate && !activeAffiliate.deletedAt) ||
+      (PARTNER_ROLES.includes(currentUser?.role || '') && !currentUser?.deletedAt && Boolean(currentUser?.affiliateCode))
+    );
+  }, [activeAffiliate, currentUser]);
+
   const { bogoDiscountAmount, appliedBogoCampaignId } = useMemo(() => {
+    if (!hasAffiliateCodeForCampaign) {
+      return { bogoDiscountAmount: 0, appliedBogoCampaignId: undefined };
+    }
     let discount = 0;
     let bestCampaignId: string | undefined = undefined;
     let maxSingleDiscount = 0;
@@ -463,7 +478,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       }
     });
     return { bogoDiscountAmount: discount, appliedBogoCampaignId: bestCampaignId };
-  }, [bogoCampaigns, selectedItems]);
+  }, [bogoCampaigns, selectedItems, hasAffiliateCodeForCampaign]);
 
   const orderGrossTotal = useMemo(() => {
     const sub = safeNum(subtotal);
@@ -473,7 +488,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   }, [subtotal, selectedShipping, discountAmount, bogoDiscountAmount]);
 
   const { currentTier } = useMemo(() => {
-    if (!valueCampaign || !valueCampaign.value_tiers || valueCampaign.value_tiers.length === 0) {
+    if (!hasAffiliateCodeForCampaign || !valueCampaign || !valueCampaign.value_tiers || valueCampaign.value_tiers.length === 0) {
       return { currentTier: null };
     }
     const sortedTiers = [...valueCampaign.value_tiers].sort((a: any, b: any) => a.minValue - b.minValue);
@@ -516,7 +531,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       else break;
     }
     return { currentTier: reached };
-  }, [valueCampaign, selectedItems]);
+  }, [valueCampaign, selectedItems, hasAffiliateCodeForCampaign]);
 
   const usedBalance = useMemo(() => {
     if (!useCommissionBalance || availableBalance <= 0) return 0;
@@ -546,9 +561,14 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   }, [isSplitPayment, total, splitAmount1]);
 
   useEffect(() => {
-    if (isSplitPayment && total > 0) {
+    if (isSplitPayment && total > 0 && total < 10) {
+      setPaymentMethod(PaymentMethod.MERCADO_PAGO);
+      setTwoCardStep(1);
+      return;
+    }
+    if (isSplitPayment && total >= 10) {
       const parsed = parseFloat(splitAmount1Str.replace(/\./g, '').replace(',', '.'));
-      if (!splitAmount1Str || isNaN(parsed) || parsed <= 0 || parsed >= total) {
+      if (!splitAmount1Str || isNaN(parsed) || parsed < 5 || (total - parsed) < 5) {
         setSplitAmount1Str((total / 2).toFixed(2).replace('.', ','));
       }
     }
@@ -602,6 +622,53 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   );
   const prevCartShippingSignatureRef = useRef<string | null>(null);
 
+  const allItemsDigitalOrNoShipping = useMemo(() => {
+    return selectedItems.length > 0 && selectedItems.every(
+      item => item.requiresShipping === false || item.productType === 'DIGITAL' || item.productType === 'SERVICE'
+    );
+  }, [selectedItems]);
+
+  const allItemsFreeShipping = useMemo(() => {
+    return selectedItems.length > 0 && selectedItems.every(item => item.freeShipping === true);
+  }, [selectedItems]);
+
+  const maxProductHandlingDays = useMemo(() => {
+    return selectedItems.reduce((max, item) => Math.max(max, Math.max(0, Number(item.handlingDays || 0))), 0);
+  }, [selectedItems]);
+
+  const effectiveShippingDays = Math.max(0, Number(additionalShippingDays ?? 2)) + maxProductHandlingDays;
+
+  useEffect(() => {
+    if (pixData) return;
+    if (allItemsDigitalOrNoShipping) {
+      const digitalOpt: ShippingOption = {
+        id: 'digital_delivery',
+        company: 'Entrega Digital',
+        name: 'Sem Frete (Digital / Serviço)',
+        price: 0,
+        days: 0,
+        type: 'ECONOMICO',
+        serviceId: 0
+      };
+      setShippingOptions([digitalOpt]);
+      setSelectedShipping(digitalOpt);
+      setShippingError(null);
+    } else if (allItemsFreeShipping && !appliedCoupon?.isFreeShipping) {
+      const freeOpt: ShippingOption = {
+        id: 'product_free_shipping',
+        company: 'Frete Grátis',
+        name: 'Frete Grátis Promocional',
+        price: 0,
+        days: effectiveShippingDays + 5,
+        type: 'ECONOMICO',
+        serviceId: 0
+      };
+      setShippingOptions([freeOpt]);
+      setSelectedShipping(freeOpt);
+      setShippingError(null);
+    }
+  }, [allItemsDigitalOrNoShipping, allItemsFreeShipping, appliedCoupon?.isFreeShipping, effectiveShippingDays, pixData]);
+
   useEffect(() => {
     // Só reseta frete se não houver um PIX gerado (para não sumir a tela após sucesso)
     if (selectedItems.length === 0 && !pixData) {
@@ -618,13 +685,13 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
     if (prevCartShippingSignatureRef.current !== cartShippingSignature) {
       prevCartShippingSignatureRef.current = cartShippingSignature;
-      if (!pixData && !appliedCoupon?.isFreeShipping && (shippingOptions.length > 0 || selectedShipping !== null)) {
+      if (!pixData && !appliedCoupon?.isFreeShipping && !allItemsDigitalOrNoShipping && !allItemsFreeShipping && (shippingOptions.length > 0 || selectedShipping !== null)) {
         setSelectedShipping(null);
         setShippingOptions([]);
         setShippingError('Quantidade alterada. Calcule o frete novamente.');
       }
     }
-  }, [cartShippingSignature, pixData, appliedCoupon?.isFreeShipping, shippingOptions.length, selectedShipping]);
+  }, [cartShippingSignature, pixData, appliedCoupon?.isFreeShipping, allItemsDigitalOrNoShipping, allItemsFreeShipping, shippingOptions.length, selectedShipping]);
 
   // Fetch available installments from Mercado Pago
   useEffect(() => {
@@ -879,7 +946,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     if (coupon.isFreeShipping) {
       const freeOpts = [{
         id: 'free_shipping',
-        company: 'Onbio',
+        company: 'SB2B',
         name: 'Frete Grátis / Retirada',
         price: 0,
         days: 0,
@@ -912,15 +979,31 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     setShippingOptions([]);
     setSelectedShipping(null);
 
-    if (appliedCoupon?.isFreeShipping) {
-      const freeOpts = [{
-        id: 'free_shipping',
-        company: 'Onbio',
-        name: 'Frete Grátis / Retirada',
+    if (allItemsDigitalOrNoShipping) {
+      const digitalOpt: ShippingOption = {
+        id: 'digital_delivery',
+        company: 'Entrega Digital',
+        name: 'Sem Frete (Digital / Serviço)',
         price: 0,
         days: 0,
         type: 'ECONOMICO',
-        serviceName: 'Isento',
+        serviceId: 0
+      };
+      setShippingOptions([digitalOpt]);
+      setSelectedShipping(digitalOpt);
+      setIsSearching(false);
+      setShippingError(null);
+      return;
+    }
+
+    if (appliedCoupon?.isFreeShipping || allItemsFreeShipping) {
+      const freeOpts: ShippingOption[] = [{
+        id: allItemsFreeShipping ? 'product_free_shipping' : 'free_shipping',
+        company: allItemsFreeShipping ? 'Frete Grátis' : 'SB2B',
+        name: allItemsFreeShipping ? 'Frete Grátis Promocional' : 'Frete Grátis / Retirada',
+        price: 0,
+        days: allItemsFreeShipping ? effectiveShippingDays + 5 : 0,
+        type: 'ECONOMICO',
         serviceId: 0
       }];
       setShippingOptions(freeOpts);
@@ -994,7 +1077,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             });
 
             const originZip = logData.origin_zip_code || ORIGIN_ZIP;
-            const quotes2 = await calculateFreight(itemsForFreight2, originZip, cleanZip, freshedToken, isSandbox, realSubtotal);
+            const quotes2 = await calculateFreight(itemsForFreight2, originZip, cleanZip, freshedToken, isSandbox, realSubtotal, effectiveShippingDays);
 
             if (quotes2 && quotes2.length > 0) {
               const options2: ShippingOption[] = quotes2.map((q: any) => {
@@ -1055,12 +1138,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           {
             id: 'sf_pac', company: 'SuperFrete (Correios)', name: 'PAC (Simulado)',
             price: (baseFee * distanceMultiplier) + weightCost,
-            days: (destinationRegion === originRegion ? 4 : 8) + 2, type: 'ECONOMICO'
+            days: (destinationRegion === originRegion ? 4 : 8) + effectiveShippingDays, type: 'ECONOMICO'
           },
           {
             id: 'sf_sedex', company: 'SuperFrete (Correios)', name: 'SEDEX (Simulado)',
             price: (baseFee * 2 * distanceMultiplier) + (weightCost * 1.2),
-            days: (destinationRegion === originRegion ? 1 : 3) + 2, type: 'EXPRESSO'
+            days: (destinationRegion === originRegion ? 1 : 3) + effectiveShippingDays, type: 'EXPRESSO'
           }
         ] as ShippingOption[])
           .filter(opt => opt.price > 0)
@@ -1108,7 +1191,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
       console.log("[DEBUG] itemsForFreight mapped:", JSON.stringify(itemsForFreight, null, 2));
 
-      const quotes = await calculateFreight(itemsForFreight, ORIGIN_ZIP, cleanZip, superFreteToken, isSandbox, realSubtotal);
+      const quotes = await calculateFreight(itemsForFreight, ORIGIN_ZIP, cleanZip, superFreteToken, isSandbox, realSubtotal, effectiveShippingDays);
 
       if (!quotes || quotes.length === 0) {
         throw new Error('Nenhuma opção de frete disponível.');
@@ -1233,14 +1316,18 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           errs.push("O Cartão 2 não pode ter o mesmo número do Cartão 1. Informe outro cartão.");
         }
         if (isSplitPayment) {
-          if (splitAmount1 < 1 || splitAmount2 < 1 || Math.abs((splitAmount1 + splitAmount2) - total) > 0.05) {
-            errs.push("Informe valores válidos (mínimo R$ 1,00 em cada forma) cuja soma seja igual ao total.");
+          if (total < 10) {
+            errs.push("O pagamento dividido exige valor mínimo total de R$ 10,00 (R$ 5,00 em cada forma).");
+          } else if (splitAmount1 < 5 || splitAmount2 < 5 || Math.abs((splitAmount1 + splitAmount2) - total) > 0.05) {
+            errs.push("Informe valores válidos (mínimo R$ 5,00 em cada forma) cuja soma seja igual ao total.");
           }
         }
       }
     }
+    const stockErrs = validateCartItemsStock(selectedItems, products);
+    errs.push(...stockErrs);
     return errs;
-  }, [selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, card2Data, selectedCard2Id, twoCardStep, isSameTwoCards, savedCards, cpf, lgpdAccepted, payerEmail, total, useCommissionBalance, isFullyCoveredByBalance, isSplitPayment, splitAmount1, splitAmount2]);
+  }, [selectedItems, products, selectedShipping, isCustomAddress, address, paymentMethod, cardData, selectedCardId, card2Data, selectedCard2Id, twoCardStep, isSameTwoCards, savedCards, cpf, lgpdAccepted, payerEmail, total, useCommissionBalance, isFullyCoveredByBalance, isSplitPayment, splitAmount1, splitAmount2]);
 
   const getFriendlyErrorMessage = (statusDetail: string): string => {
     const messages: Record<string, string> = {
@@ -1264,14 +1351,15 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
   };
 
   const releaseLock = () => {
-    (window as any).__onbio_checkout_lock = false;
+    (window as any).__sb2b_checkout_lock = false;
     processingRef.current = false;
     setIsProcessing(false);
+    setProcessingStage('');
   };
 
   const handleCheckout = async () => {
     // 1. Check all locks immediately
-    if (isProcessing || processingRef.current || (window as any).__onbio_checkout_lock) {
+    if (isProcessing || processingRef.current || (window as any).__sb2b_checkout_lock) {
       console.warn('[Checkout] Blocked - already processing (Lock active)');
       return;
     }
@@ -1290,10 +1378,35 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
       return;
     }
 
+    // Fresh stock check against Supabase before locking/charging
+    try {
+      const productIds = Array.from(new Set(selectedItems.map(i => i.id)));
+      const { data: freshProducts } = await supabase
+        .from('products')
+        .select('id, name, variation_stock')
+        .in('id', productIds);
+      if (freshProducts && freshProducts.length > 0) {
+        const liveCatalog = freshProducts.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          variationStock: p.variation_stock || {}
+        }));
+        const liveStockErrors = validateCartItemsStock(selectedItems, liveCatalog);
+        if (liveStockErrors.length > 0) {
+          setErrorMessage(liveStockErrors[0]);
+          setShowValidationAlert(true);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+      }
+    } catch (stockCheckErr) {
+      console.warn('[Checkout] Falha ao consultar estoque atualizado:', stockCheckErr);
+    }
+
     // 3. ACTIVATE ALL LOCKS synchronously
     setIsProcessing(true);
     processingRef.current = true;
-    (window as any).__onbio_checkout_lock = true;
+    (window as any).__sb2b_checkout_lock = true;
 
     // Maintain a stable orderId to prevent duplicates across multiple payment attempts for the same checkout session
     let orderId = currentOrderId;
@@ -1303,12 +1416,12 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
 
     // EXTRA DEFENSIVE: Check sessionStorage lock
-    const sessionLock = sessionStorage.getItem(`onbio_pay_lock_global`);
+    const sessionLock = sessionStorage.getItem(`sb2b_pay_lock_global`);
     if (sessionLock && Date.now() - Number(sessionLock) < 30000) { // 30s lock
       console.warn('[Checkout] Session storage lock active');
       throw new Error("Já existe um processamento em curso. Aguarde alguns segundos.");
     }
-    sessionStorage.setItem(`onbio_pay_lock_global`, Date.now().toString());
+    sessionStorage.setItem(`sb2b_pay_lock_global`, Date.now().toString());
 
     const orderData: Order = {
       id: orderId,
@@ -1346,14 +1459,14 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
         await onPlaceOrder(fullBalanceOrder, { silent: true });
         setPaymentSuccess(true);
         setSuccessMessage('✓ Pedido pago com seu saldo! Redirecionando...');
-        sessionStorage.removeItem('onbio_pay_lock_global');
+        sessionStorage.removeItem('sb2b_pay_lock_global');
         releaseLock();
         setTimeout(() => { if (onCheckoutSuccess) onCheckoutSuccess(true, 'orders'); }, 3000);
       } catch (err: any) {
         console.error('[Balance] Full-balance payment failed:', err);
         const msg = err?.message || err?.details || err?.hint || 'Erro ao finalizar pedido com saldo. Tente novamente.';
         setErrorMessage(msg);
-        sessionStorage.removeItem('onbio_pay_lock_global');
+        sessionStorage.removeItem('sb2b_pay_lock_global');
         releaseLock();
       }
       return;
@@ -1508,7 +1621,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
             })),
             address,
-            cleanPhone
+            cleanPhone,
+            setProcessingStage
           );
 
           console.log('[MP] Payment result:', paymentResult);
@@ -1588,7 +1702,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           setErrorMessage(`❌ ${msg}. Redirecionando para acompanhamento...`);
           setShowValidationAlert(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
-          sessionStorage.removeItem(`onbio_pay_lock_global`);
+          sessionStorage.removeItem(`sb2b_pay_lock_global`);
 
           // Redirect on major error too if order was already created
           if (onCheckoutSuccess) {
@@ -1677,7 +1791,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             card2Auth = await tokenizeCard(card2Data, selectedCard2Id, 'Cartão 2');
           }
 
-          const nameParts = (cardData.name || currentUser?.name || 'Cliente Onbio').trim().split(' ');
+          const nameParts = (cardData.name || currentUser?.name || 'Cliente').trim().split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || ' ';
           const attemptId = `att_${Date.now()}_${Math.random().toString(36).substring(7)}`;
@@ -1730,7 +1844,8 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             deviceId,
             items: mpItems,
             address,
-            phone: cleanPhone
+            phone: cleanPhone,
+            onProgress: setProcessingStage
           });
 
           if (shouldSaveCard && currentUser && selectedCardId === 'new') {
@@ -1757,6 +1872,19 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             } catch (_e) { }
           }
 
+          if (splitRes?.queuedInBackground) {
+            releaseLock();
+            sessionStorage.removeItem('sb2b_pay_lock_global');
+            setSuccessMessage('✓ Pedido recebido na fila segura! Acompanhe a confirmação em Meus Pedidos.');
+            if (onCheckoutSuccess) {
+              setTimeout(() => {
+                onCheckoutSuccess(true, 'orders');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }, 1800);
+            }
+            return;
+          }
+
           if (splitMode === PaymentMethod.CARD_PIX) {
             const txData = splitRes.payment2?.point_of_interaction?.transaction_data;
             if (txData?.qr_code && txData?.qr_code_base64) {
@@ -1776,7 +1904,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
 
           // CARD_CARD
           releaseLock();
-          sessionStorage.removeItem('onbio_pay_lock_global');
+          sessionStorage.removeItem('sb2b_pay_lock_global');
           if (splitRes.bothApproved) {
             setPaymentSuccess(true);
             setSuccessMessage('✓ Pagamento nos 2 cartões aprovado! Redirecionando para seus pedidos...');
@@ -1794,7 +1922,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           setErrorMessage(`❌ ${err.message || 'Erro ao processar pagamento dividido.'}`);
           setShowValidationAlert(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
-          sessionStorage.removeItem('onbio_pay_lock_global');
+          sessionStorage.removeItem('sb2b_pay_lock_global');
           releaseLock();
         }
       });
@@ -1809,7 +1937,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           // await onPlaceOrder(orderData, { silent: true });
 
           // Split name
-          const nameParts = (currentUser?.name || 'Cliente Onbio').trim().split(' ');
+          const nameParts = (currentUser?.name || 'Cliente').trim().split(' ');
           const firstName = nameParts[0];
           const lastName = nameParts.slice(1).join(' ') || ' ';
 
@@ -1822,7 +1950,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
             'pix',
             payerEmail || currentUser?.email || '',
             total,
-            `Pedido Onbio #${orderData.id}`,
+            `Pedido #${orderData.id}`,
             1,
             cpf.replace(/\D/g, '').length > 11 ? 'CNPJ' : 'CPF',
             cpf,
@@ -1840,10 +1968,23 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
               description: `${item.selectedVariation || ''} ${item.selectedSize || ''}`.trim() || item.name
             })),
             address,
-            (currentUser?.phone || '').replace(/\D/g, '')
+            (currentUser?.phone || '').replace(/\D/g, ''),
+            setProcessingStage
           );
 
           console.log('[MP PIX] Result:', paymentResult);
+
+          if (paymentResult?.queuedInBackground) {
+            releaseLock();
+            setSuccessMessage('✓ Pedido recebido na fila! Seu QR Code Pix aparecerá em instantes em Meus Pedidos.');
+            if (onCheckoutSuccess) {
+              setTimeout(() => {
+                onCheckoutSuccess(true, 'orders');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }, 1800);
+            }
+            return;
+          }
 
           if (paymentResult?.point_of_interaction?.transaction_data) {
             const { qr_code, qr_code_base64 } = paymentResult.point_of_interaction.transaction_data;
@@ -1885,7 +2026,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
           setErrorMessage((err.message || 'Erro ao gerar Pix.') + ' Redirecionando para seus pedidos...');
           setShowValidationAlert(true);
           window.scrollTo({ top: 0, behavior: 'smooth' });
-          sessionStorage.removeItem(`onbio_pay_lock_global`);
+          sessionStorage.removeItem(`sb2b_pay_lock_global`);
 
           if (onCheckoutSuccess) {
             setTimeout(() => {
@@ -2314,40 +2455,52 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                       )}
                       <div className="grid grid-cols-2 gap-3">
                         {[
-                          { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito' },
-                          { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato' },
-                          // Desabilitado temporariamente:
-                          // { type: PaymentMethod.CARD_PIX, icon: <CreditCard size={18} />, label: 'Cartão + Pix', sub: 'Dividido' },
-                          // { type: PaymentMethod.CARD_CARD, icon: <CreditCard size={18} />, label: '2 Cartões', sub: 'Dividido' },
-                        ].map((m) => (
+                          { type: PaymentMethod.MERCADO_PAGO, icon: <CreditCard size={18} />, label: 'Cartão', sub: 'Crédito', requiresMinSplit: false },
+                          { type: PaymentMethod.PIX, icon: <Zap size={18} />, label: 'Pix', sub: 'Imediato', requiresMinSplit: false },
+                          { type: PaymentMethod.CARD_PIX, icon: <CreditCard size={18} />, label: 'Cartão + Pix', sub: total < 10 ? 'Mín. R$ 10,00' : 'Dividido', requiresMinSplit: true },
+                          { type: PaymentMethod.CARD_CARD, icon: <CreditCard size={18} />, label: '2 Cartões', sub: total < 10 ? 'Mín. R$ 10,00' : 'Dividido', requiresMinSplit: true },
+                        ].map((m) => {
+                          const isDisabled = Boolean(m.requiresMinSplit && total < 10);
+                          return (
                           <button
                             key={m.type}
+                            type="button"
+                            disabled={isDisabled}
                             onClick={() => {
+                              if (isDisabled) return;
                               setPaymentMethod(m.type as any);
                               setTwoCardStep(1);
                               if (showValidationAlert) setShowValidationAlert(false);
                             }}
-                            className={`flex items-center gap-2.5 p-3 rounded-xl border-2 transition-all text-left ${paymentMethod === m.type ? 'border-[#002b5c] bg-blue-50/30' : 'border-slate-100 bg-white hover:border-slate-200'}`}
+                            title={isDisabled ? 'Pedido mínimo de R$ 10,00 para dividir o pagamento (R$ 5,00 por forma).' : undefined}
+                            className={`flex items-center gap-2.5 p-3 rounded-xl border-2 transition-all text-left ${
+                              isDisabled
+                                ? 'border-slate-100 bg-slate-50 opacity-50 cursor-not-allowed'
+                                : paymentMethod === m.type
+                                  ? 'border-[#002b5c] bg-blue-50/30'
+                                  : 'border-slate-100 bg-white hover:border-slate-200'
+                            }`}
                           >
-                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
+                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${paymentMethod === m.type && !isDisabled ? 'bg-[#002b5c] text-white shadow-md' : 'bg-slate-50 text-slate-400'}`}>{m.icon}</div>
                             <div className="min-w-0">
                               <p className="font-black text-[10px] text-slate-900 uppercase tracking-tight leading-none truncate">{m.label}</p>
                               <p className="text-[8px] font-bold text-slate-400 mt-1 leading-none truncate">{m.sub}</p>
                             </div>
                           </button>
-                        ))}
+                          );
+                        })}
                       </div>
 
                       {isSplitPayment && !pixData && (
                         <div className="bg-blue-50/40 border border-blue-100 rounded-xl p-4 space-y-3">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <p className="text-[10px] font-black uppercase text-[#002b5c] tracking-widest">
                               Divisão do Pagamento (Total: R$ {formatCurrency(total)})
                             </p>
                             <button
                               type="button"
                               onClick={() => setSplitAmount1Str((total / 2).toFixed(2).replace('.', ','))}
-                              className="text-[9px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-2.5 py-1 rounded-lg"
+                              className="text-[9px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-800 bg-white border border-blue-200 px-2.5 py-1 rounded-lg shrink-0"
                             >
                               Dividir 50% / 50%
                             </button>
@@ -2355,7 +2508,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1">
                               <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
-                                Valor no Cartão 1 (R$)
+                                Valor no Cartão 1 (mín. R$ 5,00)
                               </label>
                               <input
                                 type="text"
@@ -2363,18 +2516,35 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                                 value={splitAmount1Str}
                                 onChange={e => setSplitAmount1Str(e.target.value.replace(/[^0-9.,]/g, ''))}
                                 placeholder="0,00"
-                                className="w-full bg-white border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-[#002b5c] outline-none focus:border-[#002b5c]"
+                                className={`w-full bg-white border px-3.5 py-2 rounded-xl font-black text-sm outline-none ${
+                                  splitAmount1 < 5 || splitAmount2 < 5
+                                    ? 'border-red-400 text-red-600 focus:border-red-500'
+                                    : 'border-slate-200 text-[#002b5c] focus:border-[#002b5c]'
+                                }`}
                               />
                             </div>
                             <div className="space-y-1">
                               <label className="text-[9px] font-black uppercase text-slate-500 tracking-widest ml-1">
-                                {paymentMethod === PaymentMethod.CARD_PIX ? 'Valor no Pix (R$)' : 'Valor no Cartão 2 (R$)'}
+                                {paymentMethod === PaymentMethod.CARD_PIX ? 'Valor no Pix (mín. R$ 5,00)' : 'Valor no Cartão 2 (mín. R$ 5,00)'}
                               </label>
-                              <div className="w-full bg-slate-100 border border-slate-200 px-3.5 py-2 rounded-xl font-black text-sm text-slate-700 tabular-nums">
+                              <div className={`w-full border px-3.5 py-2 rounded-xl font-black text-sm tabular-nums ${
+                                splitAmount2 < 5 ? 'bg-red-50 border-red-300 text-red-600' : 'bg-slate-100 border-slate-200 text-slate-700'
+                              }`}>
                                 R$ {formatCurrency(splitAmount2)}
                               </div>
                             </div>
                           </div>
+                          {(splitAmount1 < 5 || splitAmount2 < 5) && (
+                            <p className="text-[11px] font-bold text-red-600 flex items-center gap-1.5">
+                              <AlertCircle size={13} className="shrink-0" />
+                              Cada forma de pagamento deve ter no mínimo R$ 5,00.
+                            </p>
+                          )}
+                          {paymentMethod === PaymentMethod.CARD_PIX && (
+                            <p className="text-[10px] font-semibold text-slate-500 leading-relaxed">
+                              O Cartão 1 é autorizado primeiro e o QR Code do Pix é gerado em seguida. Caso o Pix não seja pago em até 60 minutos, o valor do Cartão 1 é estornado automaticamente.
+                            </p>
+                          )}
                         </div>
                       )}
                     </>
@@ -2400,7 +2570,7 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                     </div>
                   )}
 
-                  {isCardPayment && total > 0 && (paymentMethod !== PaymentMethod.CARD_CARD || twoCardStep === 1) && (
+                  {isCardPayment && total > 0 && !(paymentMethod === PaymentMethod.CARD_PIX && pixData) && (paymentMethod !== PaymentMethod.CARD_CARD || twoCardStep === 1) && (
                     <div className="bg-slate-50/50 border border-slate-100 p-5 rounded-xl space-y-4 animate-in zoom-in-95">
                       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                         <div className="flex items-center gap-2">
@@ -2559,6 +2729,11 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              if (splitAmount1 < 5 || splitAmount2 < 5) {
+                                setErrorMessage('Cada cartão deve ter no mínimo R$ 5,00.');
+                                setShowValidationAlert(true);
+                                return;
+                              }
                               const isCard1Ready =
                                 selectedCardId !== 'new' ||
                                 (cardData.number.replace(/\s/g, '').length >= 13 &&
@@ -2753,7 +2928,9 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                             <Copy size={16} /> COPIAR CÓDIGO PIX
                           </button>
                           <p className="text-xs text-slate-500 text-center">O pedido será confirmado automaticamente após a identificação do pagamento.</p>
-                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">Este código expira em 60 minutos</p>
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center mt-2">
+                            Este código expira em 60 minutos{splitCardApprovedAmount !== null ? ' • Caso expire, o Cartão 1 é estornado automaticamente' : ''}
+                          </p>
                         </div>
                       ) : (
                         <div className="flex flex-col items-center justify-center gap-4 py-6">
@@ -2843,6 +3020,21 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                   <span className="text-sm">- R$ {formatCurrency(usedBalance)}</span>
                 </div>
               )}
+              {isSplitPayment && total >= 10 && (
+                <div className="pt-2 border-t border-white/10 space-y-1.5 text-[10px]">
+                  <p className="text-blue-300 font-black uppercase tracking-widest">
+                    {paymentMethod === PaymentMethod.CARD_PIX ? 'Divisão: Cartão + Pix' : 'Divisão: 2 Cartões'}
+                  </p>
+                  <div className="flex justify-between items-center text-slate-300">
+                    <span>Cartão 1 ({installments}x)</span>
+                    <span className="font-bold text-white">R$ {formatCurrency(splitAmount1)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-slate-300">
+                    <span>{paymentMethod === PaymentMethod.CARD_PIX ? 'Pix (à vista)' : `Cartão 2 (${installments2}x)`}</span>
+                    <span className="font-bold text-white">R$ {formatCurrency(splitAmount2)}</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-3 pt-6 border-t border-white/10">
@@ -2897,14 +3089,14 @@ const CheckoutView: React.FC<CheckoutViewProps> = ({
                 disabled={isProcessing || cart.length === 0 || !selectedShipping}
                 onClick={handleCheckout}
                 className={`w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-lg ${isProcessing
-                    ? 'bg-slate-600 text-slate-300 cursor-not-allowed opacity-80'
-                    : validationErrors.length > 0
-                      ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
-                      : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
+                  ? 'bg-slate-600 text-slate-300 cursor-not-allowed opacity-80'
+                  : validationErrors.length > 0
+                    ? 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                    : 'bg-[#002b5c] hover:bg-blue-600 text-white shadow-blue-900/40 active:scale-95'
                   }`}
               >
                 {isProcessing ? (
-                  <><Loader2 size={14} className="animate-spin" /> Processando...</>
+                  <><Loader2 size={14} className="animate-spin" /> {processingStage || 'Processando...'}</>
                 ) : (
                   <>Fechar Pedido <ArrowRight size={14} /></>
                 )}

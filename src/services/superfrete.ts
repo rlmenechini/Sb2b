@@ -92,7 +92,8 @@ export const calculateFreight = async (
     destinationZip: string,
     token: string,
     isSandbox?: boolean,
-    totalValue?: number
+    totalValue?: number,
+    additionalDays?: number
 ): Promise<ShippingQuoteResponse[]> => {
     try {
 
@@ -115,8 +116,10 @@ export const calculateFreight = async (
 
         const rawList: ShippingQuoteResponse[] = Array.isArray(data) ? data : (data ? [data] : []);
 
-        // Acrescenta +2 dias úteis para tempo hábil de separação da mercadoria (aplicado a todas as opções)
-        const HANDLING_DAYS = 2;
+        // Acrescenta dias adicionais configurados em Configurações Gerais (padrão 2 dias úteis)
+        const HANDLING_DAYS = additionalDays !== undefined && !isNaN(Number(additionalDays))
+            ? Math.max(0, Math.floor(Number(additionalDays)))
+            : 2;
         return rawList.map(quote => ({
             ...quote,
             delivery_time: (quote.delivery_time || 0) + HANDLING_DAYS,

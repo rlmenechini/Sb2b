@@ -90,7 +90,7 @@ const ContactView: React.FC<ContactViewProps> = ({ onBack }) => {
                             </div>
                             <div>
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">E-mail</p>
-                                <p className="text-lg font-black text-slate-900">contato@onbio.eco.br</p>
+                                <p className="text-lg font-black text-slate-900">Atendimento via formulário</p>
                             </div>
                         </div>
 

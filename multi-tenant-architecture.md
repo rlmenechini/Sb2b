@@ -1,0 +1,29 @@
+# Arquitetura Multi-Tenant + Gestão de Clientes (Fase 1)
+
+## Goal
+Transformar o sistema SB2B em um SaaS Multi-Tenant com isolamento estrito por `tenant_id` (PostgreSQL + RLS), resolução híbrida de tenant (domínio próprio, subdomínio e `?tenant=slug`), cobrança baseada em percentual sobre vendas realizadas e um painel exclusivo de **Gestão de Clientes (`SUPER_ADMIN`)**.
+
+## Decisões Arquiteturais
+- **Resolução de Tenant (1A):** Híbrida — 1) Domínio customizado (`custom_domain`), 2) Subdomínio (`<slug>.dominio-base`), 3) Query param (`?tenant=<slug>`), 4) Fallback para o tenant ativo padrão.
+- **Isolamento no Banco (2A):** Banco compartilhado com `tenant_id UUID NOT NULL REFERENCES public.tenants(id)` em todas as 31 tabelas + índices compostos + políticas RLS estritas isolando cada empresa.
+- **Modelo Comercial (3):** Percentual sobre vendas realizadas (`platform_fee_percent`), controle de status (`ACTIVE`, `TRIAL`, `SUSPENDED`, `CANCELLED`), vigência/vencimento e flags de módulos (`enabled_modules`: `affiliates`, `bling`, `whatsapp`, `mercadopago`, `superfrete`, `campaigns`, `contracts`).
+- **Provisionamento Atômico:** RPC `SECURITY DEFINER` (`super_admin_create_tenant_with_admin`) cria `tenants` + `site_customization` + `app_settings` + 1º usuário `ADMIN` (`auth.users` + `auth.identities` + `public.users`) em uma transação, sem expor `service_role` e sem deslogar o `SUPER_ADMIN`.
+- **Escopo de Fases (4A):** Fase 1 entrega Banco + RLS + Contexto de Tenant + Painel Super Admin + Isolamento do Frontend. Fase 2 adaptará as 16 Edge Functions/Webhooks para credenciais por `tenant_id`.
+
+## Tasks
+- [x] **Task 1 — Schema Multi-Tenant & `SUPER_ADMIN`:** Criar enum `tenant_status`, adicionar `SUPER_ADMIN` ao `user_role`, criar `public.tenants` (dados cadastrais, slug, domínio, logo, `platform_fee_percent`, `enabled_modules`, status, datas), adicionar `tenant_id` + FKs + índices às 31 tabelas e ajustar constraints `UNIQUE` por `(tenant_id, ...)` (`coupons`, `contracts`, `invitation_links`, `users`, configs). Promover `rmenechini@gmail.com` para `SUPER_ADMIN` e criar tenant inicial padrão. → *Verify:* Todas as 31 tabelas com `tenant_id NOT NULL` e índices verificados no Postgres.
+- [x] **Task 2 — Helpers SQL, Triggers, Views & RLS Multi-Tenant:** Criar helpers `current_tenant_id()`, `is_super_admin()`, `resolve_tenant_public(p_host, p_slug)`; atualizar `handle_new_auth_user()`, funções críticas (`get_all_users_for_admin`, `get_all_withdrawals`, `get_payment_config_safely`, `get_logistics_config_safely`, `update_logistics_config`, etc.) e views; aplicar policies RLS isolando leitura/escrita por `tenant_id` (com bypass controlado para `SUPER_ADMIN` e leitura pública por tenant na vitrine). → *Verify:* Teste automatizado provando que Admin do Tenant A recebe `0` registros do Tenant B.
+- [x] **Task 3 — RPCs de Provisionamento e Métricas do Super Admin:** Criar `super_admin_create_tenant_with_admin(...)`, `super_admin_update_tenant(...)` e `get_tenants_overview(p_start, p_end)` (retornando usuários, produtos, pedidos aprovados, GMV de vendas realizadas e receita calculada `GMV * platform_fee_percent / 100`). → *Verify:* Chamada real via API cria novo tenant + Admin e faz login com o Admin recém-criado (`200 OK`).
+- [x] **Task 4 — Tenant Context & Resolução Híbrida no Frontend:** Criar `src/types/tenant.ts` e `src/contexts/TenantContext.tsx` (resolve domínio/subdomínio/`?tenant=slug`, armazena tenant ativo, bloqueia tela para tenants `SUSPENDED`/`CANCELLED`, expõe helper de módulos ativos e troca rápida de tenant para `SUPER_ADMIN`). → *Verify:* Abrir `/?tenant=slug-a` e `/?tenant=slug-b` carrega logo/tema/dados independentes.
+- [x] **Task 5 — Página de Gestão de Clientes (`views/SuperAdminTenantsView.tsx`):** Construir painel executivo exclusivo do `SUPER_ADMIN` (sem tons roxos — paleta Slate Escuro `#0f172a`, Petróleo `#002b5c`, Esmeralda `#059669` e Âmbar `#d97706`) com KPIs globais (Total Clientes, Ativos, GMV Total, Receita Plataforma %), tabela/cards filtráveis, modal de criação com provisionamento do 1º Admin, edição de dados/logo/percentual/módulos/status, suspensão rápida e botão "Acessar Loja/Painel do Cliente". → *Verify:* Fluxo completo no browser: criar cliente, editar % sobre vendas, suspender/reativar e acessar loja do cliente.
+- [x] **Task 6 — Isolamento das Queries e Módulos no Frontend:** Atualizar `App.tsx`, `Navbar.tsx`, `AdminView.tsx` e subviews (`AdminProducts`, `AdminCategories`, `AdminOrders`, `AdminUsers`, `AdminTestimonials`, `CheckoutView`, `DashboardView`) para filtrar e gravar sempre com `tenant_id` ativo, respeitar `enabled_modules` no menu Admin e adicionar atalho "Gestão de Clientes" na Navbar para `SUPER_ADMIN`. → *Verify:* Produtos, categorias, pedidos e customização criados no Tenant A não aparecem no Tenant B.
+- [x] **Task 7 — Verificação Final de Segurança, Isolamento e Build:** Rodar suite de testes automatizados (isolamento RLS entre 2 tenants, criação atômica de tenant+admin, login do novo admin, cálculo de % sobre vendas) + `npm run build` limpo. → *Verify:* Todos os testes passando 100% e build sem erros.
+
+## Done When
+- [x] Banco 100% multi-tenant com RLS validado (zero vazamento entre tenants).
+- [x] `rmenechini@gmail.com` (`SUPER_ADMIN`) acessa a página **Gestão de Clientes**, cria/edita/suspende empresas, configura `% sobre vendas` e módulos, e provisiona automaticamente o Admin de cada cliente.
+- [x] Cada cliente acessa sua própria loja/admin (via domínio, subdomínio ou `?tenant=slug`) com logotipo, produtos, pedidos e configurações isolados.
+- [x] Build de produção (`npm run build`) passa sem erros.
+
+## Notes (Fase 2 — Próxima Etapa)
+- Adaptar as 16 Edge Functions (`supabase/functions/*`) para carregar `payment_config`, `logistics_config`, `bling_config` e `whatsapp_config` filtrando por `tenant_id` (e passar `tenant_id` nos webhooks do MercadoPago/SuperFrete/Bling).

@@ -2,7 +2,8 @@ export enum UserRole {
   CUSTOMER = 'CUSTOMER',
   AFFILIATE = 'AFFILIATE',
   MANAGER = 'MANAGER',
-  ADMIN = 'ADMIN'
+  ADMIN = 'ADMIN',
+  SUPER_ADMIN = 'SUPER_ADMIN'
 }
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -10,7 +11,51 @@ export const ROLE_LABELS: Record<string, string> = {
   [UserRole.AFFILIATE]: 'Afiliado',
   [UserRole.MANAGER]: 'Gestor',
   [UserRole.ADMIN]: 'Administrador',
+  [UserRole.SUPER_ADMIN]: 'Super Admin',
 };
+
+export type TenantStatus = 'ACTIVE' | 'TRIAL' | 'SUSPENDED' | 'CANCELLED';
+
+export interface TenantModules {
+  affiliates: boolean;
+  bling: boolean;
+  whatsapp: boolean;
+  mercadopago: boolean;
+  superfrete: boolean;
+  campaigns: boolean;
+  contracts: boolean;
+}
+
+export interface Tenant {
+  id: string;
+  name: string;
+  legal_name?: string | null;
+  cnpj?: string | null;
+  slug: string;
+  custom_domain?: string | null;
+  logo_url?: string | null;
+  owner_name?: string | null;
+  owner_email?: string | null;
+  owner_phone?: string | null;
+  status: TenantStatus;
+  platform_fee_percent?: number;
+  billing_cycle_day?: number;
+  next_due_date?: string | null;
+  notes?: string | null;
+  enabled_modules: TenantModules;
+  is_default: boolean;
+  created_at?: string;
+}
+
+export interface TenantOverview extends Tenant {
+  platform_fee_percent: number;
+  users_count: number;
+  products_count: number;
+  orders_count: number;
+  paid_orders_count: number;
+  gmv_total: number;
+  platform_fee_due: number;
+}
 
 export const getRoleDisplayName = (role?: UserRole | string | null): string => {
   if (!role) return 'Cliente';
@@ -110,8 +155,57 @@ export interface Category {
   is_enabled?: boolean;
 }
 
+export type ProductType = 'SIMPLE' | 'VARIABLE' | 'KIT' | 'DIGITAL' | 'SERVICE';
+
+export interface ProductAttribute {
+  key: string;
+  value: string;
+}
+
+export interface WholesaleTier {
+  minQty: number;
+  price: number;
+}
+
+export interface KitItem {
+  productId: string;
+  quantity: number;
+}
+
 export interface Product {
   id: string;
+  productType?: ProductType;
+  brand?: string;
+  gtinEan?: string;
+  shortDescription?: string;
+  tags?: string[];
+  variationLabels?: string[];
+  attributes?: ProductAttribute[];
+  customBadge?: string;
+  compareAtPrice?: number;
+  costPrice?: number;
+  commissionable?: boolean;
+  customCommissionPercent?: number;
+  cest?: string;
+  originCode?: number;
+  unitOfMeasure?: string;
+  minOrderQty?: number;
+  maxOrderQty?: number;
+  wholesaleTiers?: WholesaleTier[];
+  trackStock?: boolean;
+  allowBackorder?: boolean;
+  minStockAlert?: number;
+  handlingDays?: number;
+  requiresShipping?: boolean;
+  freeShipping?: boolean;
+  digitalFileUrl?: string;
+  kitItems?: KitItem[];
+  videoUrl?: string;
+  slug?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  isFeatured?: boolean;
+  displayOrder?: number;
   sku?: string;
   ncm?: string;
   cfop?: string;
@@ -146,6 +240,7 @@ export interface Product {
   };
   usageInstructions?: string;
   importantInfo?: string;
+  includedItems?: string;
   variationImages?: {
     [key: string]: string;
   };
@@ -182,6 +277,7 @@ export interface User {
   name: string;
   email: string;
   auth_id?: string;
+  tenantId?: string;
   password?: string;
   mustResetPassword?: boolean;
   role: UserRole;
@@ -425,6 +521,7 @@ export interface Campaign {
   createdAt: string;
   updatedAt: string;
   discountPercentage?: number;
+  targetDiscounts?: Record<string, number>;
   targetType?: 'CATEGORY' | 'SUBCATEGORY' | 'PRODUCT' | 'ALL';
   targetIds?: string[];
 }

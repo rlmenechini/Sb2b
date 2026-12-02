@@ -3,7 +3,8 @@ import { Product, User, Testimonial } from '../types';
 import {
   Plus, Minus, ShoppingBag, ArrowLeft, ShieldCheck,
   Star, ChevronDown, ChevronUp, CreditCard,
-  MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send, Sparkles
+  MessageSquare, ChevronRight, ChevronLeft, User as UserIcon, Send, Sparkles,
+  Truck, Clock, Package, Tag, PlayCircle, Layers, Download
 } from 'lucide-react';
 import { Alert } from '../components/Alert';
 import { getVariationStock, isVariationSoldOut } from '../src/utils/stock';
@@ -23,7 +24,9 @@ interface ProductDetailViewProps {
 const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   product, categoryName, onAddToCart, onBack, currentUser, testimonials, onAddTestimonial, initialSize
 }) => {
-  const [quantity, setQuantity] = useState(1);
+  const minQty = Math.max(1, Number(product.minOrderQty || 1));
+  const maxQty = product.maxOrderQty && product.maxOrderQty > 0 ? Number(product.maxOrderQty) : undefined;
+  const [quantity, setQuantity] = useState(minQty);
   const [selectedSize, setSelectedSize] = useState(() => {
     if (initialSize && product.sizes?.includes(initialSize)) {
       return initialSize;
@@ -45,19 +48,42 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     }
 
     if (activeSize && product.sizes && product.variationImages) {
-      const idx = product.sizes.indexOf(activeSize);
-      if (idx !== -1 && product.variationImages[idx]) {
-        initialImg = product.variationImages[idx];
+      if (product.variationImages[activeSize]) {
+        initialImg = product.variationImages[activeSize];
+      } else {
+        const idx = product.sizes.indexOf(activeSize);
+        if (idx !== -1 && (product.variationImages as any)[idx]) {
+          initialImg = (product.variationImages as any)[idx];
+        }
       }
     }
     return initialImg;
   });
   const [openSection, setOpenSection] = useState<'eval' | null>(null);
   const [sizeError, setSizeError] = useState(false);
-  const [openInfoSections, setOpenInfoSections] = useState<Record<string, boolean>>({});
+  const [openInfoSections, setOpenInfoSections] = useState<Record<string, boolean>>({ specs: true });
 
   const isAromaCategory = categoryName?.toLowerCase() === 'kits premium dia das mães' || 
                           categoryName?.toLowerCase() === 'kits essenciais dia das mães';
+  const variationAxisLabel = product.variationLabels?.[0]?.trim() || (isAromaCategory ? 'Aroma' : 'Tamanho / Opção');
+
+  const sortedWholesaleTiers = React.useMemo(() => {
+    return (product.wholesaleTiers || [])
+      .filter(t => t.minQty > 0 && t.price > 0)
+      .sort((a, b) => a.minQty - b.minQty);
+  }, [product.wholesaleTiers]);
+
+  const getVideoEmbedUrl = (url?: string): { type: 'iframe' | 'video'; src: string } | null => {
+    if (!url || !url.trim()) return null;
+    const trimmed = url.trim();
+    const ytMatch = trimmed.match(/^.*(youtu\.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=|shorts\/)([^#&?]{11}).*/);
+    if (ytMatch?.[2]) return { type: 'iframe', src: `https://www.youtube.com/embed/${ytMatch[2]}` };
+    const vimeoMatch = trimmed.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (vimeoMatch?.[1]) return { type: 'iframe', src: `https://player.vimeo.com/video/${vimeoMatch[1]}` };
+    if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(trimmed)) return { type: 'video', src: trimmed };
+    return null;
+  };
+  const videoEmbed = React.useMemo(() => getVideoEmbedUrl(product.videoUrl), [product.videoUrl]);
 
   // Review form state
   const [rating, setRating] = useState(5);
@@ -72,8 +98,10 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
-  const { currentPrice, originalPriceForSize } = React.useMemo(() => {
+  const { currentPrice, originalPriceForSize, activeWholesaleTier } = React.useMemo(() => {
     const basePrice = product.originalPrice || product.price;
+    let resolvedCurrent = product.discountPrice || product.price;
+    let resolvedOriginal: number | undefined = product.discountPrice ? basePrice : undefined;
 
     if (product.sizes && product.sizePrices && selectedSize) {
       const idx = product.sizes.indexOf(selectedSize);
@@ -93,25 +121,39 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           originalPrice = product.originalSizePrices[idx];
         }
 
-        return {
-          currentPrice: sizePrice,
-          originalPriceForSize: originalPrice
-        };
+        resolvedCurrent = sizePrice;
+        resolvedOriginal = originalPrice;
       }
     }
 
+    // Faixa de atacado B2B ativa pela quantidade selecionada
+    const matchingTier = [...sortedWholesaleTiers]
+      .reverse()
+      .find(t => quantity >= t.minQty && t.price < resolvedCurrent);
+
+    if (matchingTier) {
+      resolvedOriginal = resolvedOriginal || resolvedCurrent;
+      resolvedCurrent = matchingTier.price;
+    } else if (!resolvedOriginal && product.compareAtPrice && product.compareAtPrice > resolvedCurrent) {
+      resolvedOriginal = product.compareAtPrice;
+    }
+
     return {
-      currentPrice: product.discountPrice || product.price,
-      originalPriceForSize: product.discountPrice ? basePrice : undefined
+      currentPrice: resolvedCurrent,
+      originalPriceForSize: resolvedOriginal,
+      activeWholesaleTier: matchingTier || null
     };
-  }, [product, selectedSize]);
+  }, [product, selectedSize, quantity, sortedWholesaleTiers]);
 
   const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseInt(e.target.value);
+    const maxStock = selectedSize ? getVariationStock(product, selectedSize) : undefined;
+    const upperBound = [maxStock, maxQty].filter((v): v is number => v !== undefined && v > 0).reduce((a, b) => Math.min(a, b), Infinity);
     if (!isNaN(val)) {
-      setQuantity(Math.max(1, val));
+      const clamped = Number.isFinite(upperBound) ? Math.min(upperBound, val) : val;
+      setQuantity(Math.max(minQty, clamped));
     } else {
-      setQuantity(1);
+      setQuantity(minQty);
     }
   };
 
@@ -218,22 +260,68 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         </div>
 
         {/* COLUNA 3: Informações */}
-        <div className="lg:col-span-6 flex flex-col space-y-7">
+        <div className="lg:col-span-6 flex flex-col space-y-6">
           <div className="space-y-2.5">
-            <div className="flex items-center gap-2">
-              <span className="text-[9px] font-black uppercase tracking-widest text-[#8F47EB] bg-purple-50 px-2 py-0.5 rounded-lg">{categoryName || 'Linha Onbio'}</span>
-              <span className="text-[9px] font-black uppercase text-amber-600 bg-amber-50 px-2 py-0.5 rounded-lg flex items-center gap-1">
-                <Star size={8} fill="currentColor" /> Best Seller
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[9px] font-black uppercase tracking-widest text-[#002b5c] bg-slate-100 px-2.5 py-1 rounded-lg">{categoryName || 'Catálogo'}</span>
+              {product.customBadge && (
+                <span className="text-[9px] font-black uppercase tracking-wider text-white bg-[#002b5c] px-2.5 py-1 rounded-lg">
+                  {product.customBadge}
+                </span>
+              )}
+              {product.isFeatured && (
+                <span className="text-[9px] font-black uppercase text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                  <Star size={9} fill="currentColor" /> Destaque
+                </span>
+              )}
+              {product.freeShipping && (
+                <span className="text-[9px] font-black uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                  <Truck size={10} /> Frete Grátis
+                </span>
+              )}
+              {product.productType === 'DIGITAL' && (
+                <span className="text-[9px] font-black uppercase text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                  <Download size={10} /> Entrega Digital
+                </span>
+              )}
+              {product.productType === 'KIT' && (
+                <span className="text-[9px] font-black uppercase text-slate-700 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                  <Package size={10} /> Kit / Combo
+                </span>
+              )}
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight italic">{product.name}</h1>
 
-            <div className="flex items-center gap-3 text-xs font-bold text-slate-450 uppercase tracking-wider">
-              <span className="text-[#002b5c] font-black">ONBIO®</span>
+            {product.shortDescription && (
+              <p className="text-sm font-medium text-slate-600 leading-relaxed">
+                {product.shortDescription}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-500 uppercase tracking-wider">
+              <span className="text-[#002b5c] font-black">{product.brand || 'OFICIAL'}</span>
               <span className="w-1.5 h-1.5 bg-slate-200 rounded-full"></span>
               <span>SKU: {product.sku || product.id.toUpperCase()}</span>
+              {product.gtinEan && (
+                <>
+                  <span className="w-1.5 h-1.5 bg-slate-200 rounded-full"></span>
+                  <span>EAN: {product.gtinEan}</span>
+                </>
+              )}
+              {product.unitOfMeasure && product.unitOfMeasure !== 'UN' && (
+                <>
+                  <span className="w-1.5 h-1.5 bg-slate-200 rounded-full"></span>
+                  <span>UN: {product.unitOfMeasure}</span>
+                </>
+              )}
             </div>
+
+            {product.handlingDays && product.handlingDays > 0 ? (
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-lg">
+                <Clock size={12} /> Prazo adicional de preparo: +{product.handlingDays} {product.handlingDays === 1 ? 'dia útil' : 'dias úteis'}
+              </div>
+            ) : null}
 
             <div className="flex items-center gap-4 pt-1">
               <div className="flex gap-0.5">
@@ -260,26 +348,27 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
           </div>
 
+          {product.sizes && product.sizes.length > 0 && (
           <div
             id="size-selector" className={`border-t pt-5 space-y-3 transition-all duration-300 ${
               sizeError ? 'border-red-400 bg-red-50/10 p-3 rounded-xl' : 'border-slate-100'
             } ${sizeError ? 'animate-shake' : ''}`}
           >
             <p className={`text-xs font-black uppercase tracking-widest flex items-center gap-1.5 ${
-              sizeError ? 'text-red-500' : 'text-slate-450'
+              sizeError ? 'text-red-500' : 'text-slate-500'
             }`}>
               <Plus size={12} className={sizeError ? 'text-red-500' : 'text-blue-600'} />
               {sizeError 
-                ? (isAromaCategory ? 'Selecione um aroma para continuar' : 'Selecione um tamanho para continuar') 
-                : (isAromaCategory ? 'Escolha o Aroma' : 'Escolha o tamanho')}
+                ? `Selecione ${variationAxisLabel} para continuar` 
+                : `Escolha: ${variationAxisLabel}`}
             </p>
             <div className="flex flex-wrap gap-2">
-              {product.sizes?.map((size, idx) => {
+              {product.sizes.map((size, idx) => {
                 const imgOffset = product.images.length > (product.sizes?.length ?? 0)
                   ? product.images.length - (product.sizes?.length ?? 0)
                   : 0;
                 const targetImg = product.images[idx + imgOffset] || product.images[idx];
-                const isSoldOut = isVariationSoldOut(product, size);
+                const isSoldOut = product.trackStock === false || product.allowBackorder ? false : isVariationSoldOut(product, size);
                 return (
                   <button
                     key={size}
@@ -288,7 +377,7 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       if (isSoldOut) return;
                       setSelectedSize(size); 
                       setSizeError(false);
-                      setQuantity(1); 
+                      setQuantity(minQty); 
                       
                       const varImage = product.variationImages?.[size];
                       if (varImage) {
@@ -313,16 +402,22 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               })}
             </div>
           </div>
+          )}
 
-          <div className="space-y-2 bg-white p-4.5 rounded-xl border border-slate-100">
+          <div className="space-y-3 bg-white p-4.5 rounded-xl border border-slate-100">
             {originalPriceForSize && Math.round(originalPriceForSize * 100) !== Math.round(currentPrice * 100) ? (
               <div className="space-y-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-black text-slate-400 uppercase tracking-widest">De:</span>
                   <p className="text-xs font-bold text-slate-450 line-through leading-none">R$ {formatCurrency(originalPriceForSize)}</p>
                   <span className="bg-red-50 text-red-600 px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-widest">
                     -{Math.round((1 - currentPrice / originalPriceForSize) * 100)}% OFF
                   </span>
+                  {activeWholesaleTier && (
+                    <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider">
+                      Atacado ({activeWholesaleTier.minQty}+ un.)
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-col">
                   <span className="text-xs font-black text-emerald-600 uppercase tracking-widest">Por apenas:</span>
@@ -335,35 +430,74 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 <p className="text-3xl sm:text-4xl font-black text-[#002b5c] tracking-tighter">R$ {formatCurrency(currentPrice)}</p>
               </div>
             )}
+
+            {/* Tabela de Preços Atacado Progressivo (B2B) */}
+            {sortedWholesaleTiers.length > 0 && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 flex items-center gap-1.5">
+                  <Layers size={12} /> Desconto Progressivo no Atacado (clique para selecionar)
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {sortedWholesaleTiers.map((tier, i) => {
+                    const isActive = activeWholesaleTier?.minQty === tier.minQty;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setQuantity(Math.max(minQty, tier.minQty))}
+                        className={`text-left px-3 py-2 rounded-xl border transition-all ${
+                          isActive
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                            : 'bg-emerald-50/50 text-slate-800 border-emerald-200 hover:bg-emerald-50'
+                        }`}
+                      >
+                        <div className={`text-[10px] font-black uppercase tracking-wider ${isActive ? 'text-emerald-100' : 'text-emerald-700'}`}>
+                          A partir de {tier.minQty} un.
+                        </div>
+                        <div className="text-sm font-black mt-0.5">
+                          R$ {formatCurrency(tier.price)}<span className="text-[10px] font-bold opacity-80">/un</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {(() => {
-            const isSelectedSoldOut = selectedSize ? isVariationSoldOut(product, selectedSize) : false;
-            const isOverallSoldOut = product.stock <= 0 || isSelectedSoldOut;
-            const currentVarStock = selectedSize ? getVariationStock(product, selectedSize) : undefined;
+            const isSelectedSoldOut = product.trackStock === false || product.allowBackorder
+              ? false
+              : (selectedSize ? isVariationSoldOut(product, selectedSize) : product.stock <= 0);
+            const isOverallSoldOut = isSelectedSoldOut;
+            const currentVarStock = product.trackStock === false || product.allowBackorder
+              ? undefined
+              : (selectedSize ? getVariationStock(product, selectedSize) : undefined);
 
             const isSingleUnit = isSingleUnitProduct(product);
+            const upperLimit = [currentVarStock, maxQty].filter((v): v is number => v !== undefined && v > 0).reduce((a, b) => Math.min(a, b), Infinity);
             return (
-              <div className="flex flex-wrap gap-4 pt-3 items-center">
+              <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap gap-4 items-center">
                 <div className={`flex items-center border rounded-xl overflow-hidden bg-white h-12 shadow-sm ${isOverallSoldOut || isSingleUnit ? 'opacity-70 border-slate-100' : 'border-slate-200 focus-within:border-slate-450'}`}>
                   <button 
-                    disabled={isOverallSoldOut || isSingleUnit}
-                    onClick={() => setQuantity(prev => Math.max(1, prev - 1))} 
+                    disabled={isOverallSoldOut || isSingleUnit || quantity <= minQty}
+                    onClick={() => setQuantity(prev => Math.max(minQty, prev - 1))} 
                     className="w-10 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-r border-slate-100 transition-colors disabled:cursor-not-allowed"
                   >
                     <Minus size={14} />
                   </button>
                   <input
                     type="number"
-                    min="1"
-                    max={isSingleUnit ? 1 : (currentVarStock !== undefined ? currentVarStock : undefined)}
+                    min={minQty}
+                    max={isSingleUnit ? 1 : (Number.isFinite(upperLimit) ? upperLimit : undefined)}
                     disabled={isOverallSoldOut || isSingleUnit}
                     value={isSingleUnit ? 1 : quantity}
                     onChange={handleQuantityChange}
                     className="w-12 text-center font-black text-slate-950 outline-none h-full bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:cursor-not-allowed text-base"
                   />
                   <button 
-                    disabled={isOverallSoldOut || isSingleUnit || (currentVarStock !== undefined && quantity >= currentVarStock)}
+                    disabled={isOverallSoldOut || isSingleUnit || (Number.isFinite(upperLimit) && quantity >= upperLimit)}
                     onClick={() => setQuantity(prev => prev + 1)} 
                     title={isSingleUnit ? 'Limite de 1 unidade por pedido' : undefined}
                     className="w-10 h-full hover:bg-slate-50 text-slate-400 flex items-center justify-center border-l border-slate-100 transition-colors disabled:cursor-not-allowed"
@@ -396,6 +530,14 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <ShoppingBag size={14} />
                   {isOverallSoldOut ? (isSelectedSoldOut ? 'Variação Esgotada' : 'Produto Esgotado') : 'Adicionar ao Carrinho'}
                 </button>
+              </div>
+              {(minQty > 1 || maxQty) && !isSingleUnit && (
+                <p className="text-[11px] font-bold text-slate-500">
+                  {minQty > 1 ? `Pedido mínimo: ${minQty} un.` : ''}
+                  {minQty > 1 && maxQty ? ' • ' : ''}
+                  {maxQty ? `Limite máximo: ${maxQty} un. por pedido` : ''}
+                </p>
+              )}
               </div>
             );
           })()}
@@ -481,6 +623,108 @@ const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     </p>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* 5. Ficha Técnica Dinâmica (Multi-Nicho) */}
+            {product.attributes && product.attributes.length > 0 && (
+              <div className="border-b border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setOpenInfoSections(prev => ({ ...prev, specs: !prev.specs }))}
+                  className="w-full flex items-center justify-between py-3 text-left text-xs font-black text-slate-800 tracking-wider hover:text-[#002b5c] transition-colors"
+                >
+                  <span>Ficha Técnica</span>
+                  {openInfoSections.specs ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
+                </button>
+                {openInfoSections.specs && (
+                  <div className="pb-4 animate-in slide-in-from-top-1 duration-200">
+                    <div className="rounded-xl border border-slate-100 overflow-hidden">
+                      <table className="w-full text-xs">
+                        <tbody>
+                          {product.attributes.map((attr, idx) => (
+                            <tr key={idx} className={idx % 2 === 0 ? 'bg-slate-50/70' : 'bg-white'}>
+                              <td className="px-3.5 py-2.5 font-black text-slate-700 w-2/5 border-r border-slate-100">
+                                {attr.key}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-medium text-slate-600">
+                                {attr.value}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 6. Composição do Kit / Combo */}
+            {product.kitItems && product.kitItems.length > 0 && (
+              <div className="border-b border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setOpenInfoSections(prev => ({ ...prev, kit: !prev.kit }))}
+                  className="w-full flex items-center justify-between py-3 text-left text-xs font-black text-slate-800 tracking-wider hover:text-[#002b5c] transition-colors"
+                >
+                  <span>Composição do Kit ({product.kitItems.length} {product.kitItems.length === 1 ? 'item' : 'itens'})</span>
+                  {openInfoSections.kit ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
+                </button>
+                {openInfoSections.kit && (
+                  <div className="pb-4 space-y-1.5 animate-in slide-in-from-top-1 duration-200">
+                    {product.kitItems.map((ki, idx) => (
+                      <div key={idx} className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded-lg text-xs">
+                        <span className="font-bold text-slate-800">{ki.name || ki.productId}</span>
+                        <span className="font-black text-[#002b5c] bg-white px-2 py-0.5 rounded border border-slate-200">{ki.qty}x</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 7. Vídeo Demonstrativo */}
+            {videoEmbed && (
+              <div className="border-b border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setOpenInfoSections(prev => ({ ...prev, video: !prev.video }))}
+                  className="w-full flex items-center justify-between py-3 text-left text-xs font-black text-slate-800 tracking-wider hover:text-[#002b5c] transition-colors"
+                >
+                  <span className="flex items-center gap-1.5"><PlayCircle size={14} className="text-[#002b5c]" /> Vídeo do Produto</span>
+                  {openInfoSections.video ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
+                </button>
+                {openInfoSections.video && (
+                  <div className="pb-4 animate-in slide-in-from-top-1 duration-200">
+                    <div className="aspect-video w-full rounded-xl overflow-hidden bg-slate-900 border border-slate-200">
+                      {videoEmbed.type === 'iframe' ? (
+                        <iframe
+                          src={videoEmbed.src}
+                          title={`Vídeo - ${product.name}`}
+                          frameBorder="0"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="w-full h-full"
+                        />
+                      ) : (
+                        <video src={videoEmbed.src} controls className="w-full h-full object-contain" />
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tags de Busca */}
+            {product.tags && product.tags.length > 0 && (
+              <div className="pt-4 pb-2 flex flex-wrap items-center gap-1.5">
+                <Tag size={12} className="text-slate-400 mr-1" />
+                {product.tags.map((t, i) => (
+                  <span key={i} className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full">
+                    #{t}
+                  </span>
+                ))}
               </div>
             )}
           </div>

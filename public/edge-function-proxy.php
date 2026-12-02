@@ -1,23 +1,17 @@
 <?php
 /**
- * Edge Function Proxy for Onbio
+ * Edge Function Proxy for SB2B
  * Forwards Edge Function calls to Supabase bypassing the main proxy
  * Function name is read from the JSON body (_fn field)
  */
 
-// CORS — Only allow known origins (CRIT-01 fix)
-$allowedOrigins = [
-    'https://onbio.eco.br',
-    'https://www.onbio.eco.br',
-    'http://onbio.eco.br',
-    'http://www.onbio.eco.br',
-    'http://localhost:5173',
-    'http://localhost:3000',
-    'http://localhost',
-];
+// CORS — Aberto temporariamente para cadastro posterior de domínio.
+// Quando definir o domínio final, preencha $allowedOrigins abaixo para restringir o CORS:
+// Ex: $allowedOrigins = ['https://seudominio.com.br', 'https://www.seudominio.com.br', 'http://localhost:5173'];
+$allowedOrigins = [];
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
 if (!empty($origin)) {
-    if (in_array($origin, $allowedOrigins)) {
+    if (empty($allowedOrigins) || in_array($origin, $allowedOrigins)) {
         header("Access-Control-Allow-Origin: $origin");
         header("Vary: Origin");
         header("Access-Control-Allow-Credentials: true");
@@ -36,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-$SUPABASE_URL = 'https://kvidtdqphevzxbpbkadq.supabase.co';
+$SUPABASE_URL = 'https://ppnjfawmeayynawqodkv.supabase.co';
 
 // Read request body
 $rawBody = file_get_contents('php://input');

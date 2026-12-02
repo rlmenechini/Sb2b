@@ -32,7 +32,7 @@ const SecurityView: React.FC<SecurityViewProps> = ({ onBack }) => {
             <h2 className="text-xl font-black italic tracking-tight">1. Escopo</h2>
           </div>
           <p className="text-slate-600 font-medium leading-relaxed">
-            A Onbio Dimpack Indústria e Comércio de Produtos Ecoeficientes Ltda (“Controladora”) valoriza a proteção dos dados pessoais e está comprometida em garantir a privacidade e a segurança das informações de todos os usuários, clientes e visitantes de suas plataformas.
+            A empresa (“Controladora”) valoriza a proteção dos dados pessoais e está comprometida em garantir a privacidade e a segurança das informações de todos os usuários, clientes e visitantes de suas plataformas.
           </p>
           <p className="text-slate-600 font-medium leading-relaxed">
             Nossa atuação é pautada pela transparência, ética e responsabilidade. Por isso, disponibilizamos esta Política de Privacidade (“Política”), que tem como objetivo explicar de forma clara como os dados pessoais são coletados, utilizados, armazenados e tratados em nossas operações.
@@ -57,7 +57,7 @@ const SecurityView: React.FC<SecurityViewProps> = ({ onBack }) => {
             <div className="space-y-2 pt-2">
               <p className="text-xs font-black text-slate-400 uppercase">Finalidades:</p>
               <ul className="list-disc list-inside text-sm text-slate-600 font-medium space-y-1 ml-2">
-                <li>Viabilizar o acesso aos produtos e serviços oferecidos pela Onbio Dimpack;</li>
+                <li>Viabilizar o acesso aos produtos e serviços oferecidos pela plataforma;</li>
                 <li>Processar pedidos, entregas e faturamentos;</li>
                 <li>Gerenciar cobranças e obrigações contratuais;</li>
                 <li>Manter contato com o usuário;</li>
@@ -91,7 +91,7 @@ const SecurityView: React.FC<SecurityViewProps> = ({ onBack }) => {
             <h2 className="text-xl font-black italic tracking-tight">3. Compartilhamento e tratamento de dados pessoais</h2>
           </div>
           <p className="text-slate-600 font-medium leading-relaxed">
-            A Onbio Dimpack adota práticas rigorosas de segurança e confidencialidade. O acesso aos dados pessoais é restrito apenas a parceiros e prestadores de serviços devidamente autorizados, sempre na medida necessária para o cumprimento de suas finalidades.
+            Adotamos práticas rigorosas de segurança e confidencialidade. O acesso aos dados pessoais é restrito apenas a parceiros e prestadores de serviços devidamente autorizados, sempre na medida necessária para o cumprimento de suas finalidades.
           </p>
           <div className="grid grid-cols-1 gap-6 pt-4">
             <div className="flex gap-4">
@@ -109,7 +109,7 @@ const SecurityView: React.FC<SecurityViewProps> = ({ onBack }) => {
               </div>
               <div>
                 <h4 className="font-black text-slate-900 text-sm uppercase tracking-widest mb-1">Parceiros comerciais</h4>
-                <p className="text-sm text-slate-500 font-medium">Afiliados, representantes, distribuidores, influenciadores e demais colaboradores envolvidos na execução das atividades e operações da Onbio Dimpack.</p>
+                <p className="text-sm text-slate-500 font-medium">Afiliados, representantes, distribuidores, influenciadores e demais colaboradores envolvidos na execução das atividades e operações da empresa.</p>
               </div>
             </div>
             <div className="flex gap-4">

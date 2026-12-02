@@ -1,4 +1,4 @@
-import { supabase, supabaseDirect } from '../lib/supabase';
+import { supabase, supabaseDirect, getActiveTenantHeader } from '../lib/supabase';
 import { Order, CartItem, PaymentResponse } from '../../types';
 
 export interface MercadoPagoPreferenceResponse {
@@ -57,8 +57,95 @@ export async function createMercadoPagoPreference(order: Order, items: CartItem[
     return data as MercadoPagoPreferenceResponse;
 }
 
+export interface PaymentJobPollResult {
+    id: string;
+    orderId: string;
+    status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+    retryCount: number;
+    maxRetries: number;
+    result: any;
+    errorLog?: string | null;
+}
+
 /**
- * Process direct payment via Mercado Pago API (Card or PIX)
+ * Polls public.get_payment_job_status until the async worker finishes (or timeout).
+ * If the queue is under extreme load and exceeds timeoutMs, returns a safe
+ * { queuedInBackground: true } object so the customer is never prompted to pay twice.
+ */
+export async function waitForPaymentJob(
+    jobId: string,
+    onProgress?: (label: string) => void,
+    timeoutMs: number = 45000
+): Promise<any> {
+    const start = Date.now();
+    const intervalMs = 1500;
+
+    onProgress?.('Pedido na fila segura...');
+
+    while (Date.now() - start < timeoutMs) {
+        await new Promise((r) => setTimeout(r, intervalMs));
+
+        const { data, error } = await supabase.rpc('get_payment_job_status', { p_job_id: jobId });
+        if (error) {
+            console.warn('[MP Queue Poll] Transient poll warning:', error.message);
+            continue;
+        }
+        const job = data as PaymentJobPollResult | null;
+        if (!job) continue;
+
+        if (job.status === 'PENDING') {
+            onProgress?.(job.retryCount > 0
+                ? `Reprocessando pagamento (tentativa ${job.retryCount + 1})...`
+                : 'Aguardando na fila de pagamento...');
+        } else if (job.status === 'PROCESSING') {
+            onProgress?.('Autorizando no Mercado Pago...');
+        } else if (job.status === 'COMPLETED') {
+            return job.result || { status: 'in_process', jobId };
+        } else if (job.status === 'FAILED') {
+            const msg = job.result?.error || job.errorLog || 'Pagamento recusado ou falhou no processamento.';
+            throw new Error(msg);
+        }
+    }
+
+    return {
+        queuedInBackground: true,
+        jobId,
+        status: 'in_process',
+        status_detail: 'queued_background'
+    };
+}
+
+/**
+ * Triggers the payment-worker manually (used by Admin Queue Monitor)
+ */
+export async function triggerPaymentWorker(batchSize: number = 10, jobId?: string): Promise<any> {
+    const tenantHeader = getActiveTenantHeader();
+    const { data, error } = await supabaseDirect.functions.invoke('payment-worker', {
+        body: jobId ? { mode: 'SINGLE', jobId } : { mode: 'BATCH', batchSize },
+        ...(tenantHeader ? { headers: { 'x-tenant-id': tenantHeader } } : {})
+    });
+    if (error) throw new Error(error.message || 'Erro ao acionar worker da fila');
+    return data;
+}
+
+/**
+ * Triggers the Mercado Pago reconciler (used by Admin Queue Monitor)
+ */
+export async function triggerPaymentReconciler(orderId?: string): Promise<any> {
+    const tenantHeader = getActiveTenantHeader();
+    const { data, error } = await supabaseDirect.functions.invoke('reconcile-payments', {
+        body: {
+            ...(orderId ? { orderId } : { limit: 50 }),
+            ...(tenantHeader ? { tenantId: tenantHeader } : {})
+        },
+        ...(tenantHeader ? { headers: { 'x-tenant-id': tenantHeader } } : {})
+    });
+    if (error) throw new Error(error.message || 'Erro ao reconciliar pagamentos');
+    return data;
+}
+
+/**
+ * Process direct payment via Mercado Pago API (Card or PIX) — Async Queue-First
  */
 export async function processDirectPayment(
     token: string | null,
@@ -76,7 +163,8 @@ export async function processDirectPayment(
     deviceId?: string,
     items?: any[],
     address?: any,
-    phone?: string
+    phone?: string,
+    onProgress?: (label: string) => void
 ): Promise<any> {
     const numericAmount = Number(amount);
     const numericInstallments = Number(installments);
@@ -84,8 +172,11 @@ export async function processDirectPayment(
     if (isNaN(numericAmount)) throw new Error("Valor inválido");
 
     const cleanPhone = phone ? phone.replace(/\D/g, '') : '';
+    const tenantHeader = getActiveTenantHeader();
 
     const payload = {
+        async: true,
+        tenantId: tenantHeader || undefined,
         token,
         payment_method_id: paymentMethodId,
         transaction_amount: numericAmount,
@@ -118,44 +209,35 @@ export async function processDirectPayment(
         items
     };
 
-    if (paymentMethodId === 'pix') {
-        console.log('[MP Service] Processando PIX de forma síncrona:', JSON.stringify(payload, null, 2));
-        const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
-            body: payload
-        });
+    onProgress?.('Enviando pagamento para fila segura...');
 
-        if (error) throw new Error(`Erro ao processar PIX: ${error.message}`);
-        if (data?.error) throw new Error(data.error);
-
-        return data as PaymentResponse;
-    }
-
-    console.log('[MP Service] Calling process-payment directly for card.');
-
-    const { data: cardData, error: cardError } = await supabaseDirect.functions.invoke('process-payment', {
-        body: payload
+    const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
+        body: payload,
+        ...(tenantHeader ? { headers: { 'x-tenant-id': tenantHeader } } : {})
     });
 
-    if (cardError) {
-        console.error('Error invoking process-payment for card:', cardError);
+    if (error) {
+        console.error('Error invoking process-payment:', error);
         let errorData: any = null;
         try {
-            if ((cardError as any).context?.json) {
-                errorData = await (cardError as any).context.json();
-            } else if ((cardError as any).message && (cardError as any).message.includes('{')) {
-                const jsonMatch = (cardError as any).message.match(/\{.*\}/);
+            if ((error as any).context?.json) {
+                errorData = await (error as any).context.json();
+            } else if ((error as any).message && (error as any).message.includes('{')) {
+                const jsonMatch = (error as any).message.match(/\{.*\}/);
                 if (jsonMatch) errorData = JSON.parse(jsonMatch[0]);
             }
-        } catch (parseErr) {
-            console.error('[MP Debug] Could not parse card error body:', parseErr);
-        }
+        } catch (_parseErr) { }
         const detailMsg = errorData?.error || errorData?.message || errorData?.cause?.[0]?.description;
         throw new Error(detailMsg || `Erro ao iniciar processamento de pagamento. Verifique sua conexão.`);
     }
 
-    if (cardData?.error) throw new Error(cardData.error);
+    if (data?.error) throw new Error(data.error);
 
-    return cardData as PaymentResponse;
+    if (data?.queued && data?.jobId) {
+        return await waitForPaymentJob(data.jobId, onProgress);
+    }
+
+    return data as PaymentResponse;
 }
 
 export interface SplitPaymentPartInput {
@@ -182,9 +264,12 @@ export async function processSplitPayment(params: {
     items?: any[];
     address?: any;
     phone?: string;
+    onProgress?: (label: string) => void;
 }): Promise<any> {
     const cleanPhone = params.phone ? params.phone.replace(/\D/g, '') : '';
+    const tenantHeader = getActiveTenantHeader();
     const payload = {
+        async: true,
         action: 'process-split-payment',
         splitMode: params.splitMode,
         payment1: {
@@ -220,13 +305,17 @@ export async function processSplitPayment(params: {
             } : undefined
         },
         orderId: params.orderId,
+        tenantId: tenantHeader || undefined,
         attemptId: params.attemptId,
         deviceId: params.deviceId,
         items: params.items
     };
 
+    params.onProgress?.('Enviando pagamento dividido para fila...');
+
     const { data, error } = await supabaseDirect.functions.invoke('process-payment', {
-        body: payload
+        body: payload,
+        ...(tenantHeader ? { headers: { 'x-tenant-id': tenantHeader } } : {})
     });
 
     if (error) {
@@ -244,5 +333,10 @@ export async function processSplitPayment(params: {
     }
 
     if (data?.error) throw new Error(data.error);
+
+    if (data?.queued && data?.jobId) {
+        return await waitForPaymentJob(data.jobId, params.onProgress);
+    }
+
     return data;
 }

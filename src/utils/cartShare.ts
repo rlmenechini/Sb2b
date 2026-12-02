@@ -95,7 +95,7 @@ export function generateWhatsAppCartMessage(cart: CartItem[], shareUrl: string):
   }, 0);
 
   return encodeURIComponent(
-    `🌿 *Olá! Preparei um carrinho especial da Onbio para você:*\n\n` +
+    `🛒 *Olá! Preparei um carrinho especial para você:*\n\n` +
     `${itemsText}\n\n` +
     `💰 *Total:* R$ ${total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}\n\n` +
     `👉 *Clique no link abaixo para conferir os produtos e finalizar seu pedido:*\n` +

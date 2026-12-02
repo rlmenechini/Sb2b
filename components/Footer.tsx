@@ -4,9 +4,10 @@ import { Instagram, ShieldCheck, Truck, CreditCard, RefreshCcw, Lock, AlertTrian
 interface FooterProps {
   onViewChange: (view: any) => void;
   logo?: string;
+  brandName?: string;
 }
 
-const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
+const Footer: React.FC<FooterProps> = ({ onViewChange, logo, brandName }) => {
   const currentYear = new Date().getFullYear();
 
   return (
@@ -19,35 +20,25 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
               href="/"
               onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); onViewChange('home-comercial'); }}
               className="flex items-center mb-2"
-              aria-label="Página Inicial Onbio"
+              aria-label="Página Inicial"
             >
-              {logo && !logo.includes('placeholder') && !logo.includes('logotipo_onbio') && !logo.toLowerCase().endsWith('.jpg') ? (
-                <img src={logo} alt="Onbio Logo" className="h-10 brightness-0 invert opacity-80" />
+              {logo && !logo.includes('placeholder') ? (
+                <img src={logo} alt={brandName || 'Logotipo'} className="h-10 w-auto max-w-[180px] object-contain opacity-95 hover:opacity-100 transition-opacity" />
               ) : (
-                <img src="/onbio-logo-white.png" alt="Onbio Logo" className="h-10 opacity-90 hover:opacity-100 transition-opacity" />
+                <span className="text-2xl font-black text-white italic tracking-tighter leading-none">{brandName || 'SB2B'}</span>
               )}
             </a>
             <p className="text-sm text-slate-400 font-medium leading-relaxed">
-              Transformando ambientes através de soluções ecológicas concentradas, alto rendimento e respeito à natureza.
+              Plataforma oficial de vendas, catálogo comercial e programa de parceiros.
             </p>
             <div className="flex items-center gap-3">
               <a
-                href="https://www.instagram.com/onbio.eco"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="/?view=contact"
+                onClick={(e) => { e.preventDefault(); onViewChange('contact'); }}
                 className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center hover:bg-[#1E0B36] hover:text-white transition-all group"
-                aria-label="Instagram Oficial Onbio"
+                aria-label="Fale Conosco"
               >
-                <Instagram size={20} className="group-hover:scale-110 transition-transform text-pink-400" />
-              </a>
-              <a
-                href="https://wa.me/5511956804080"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center hover:bg-[#1E0B36] hover:text-white transition-all group"
-                aria-label="WhatsApp Oficial Onbio"
-              >
-                <MessageCircle size={20} className="group-hover:scale-110 transition-transform text-emerald-400" />
+                <Mail size={20} className="group-hover:scale-110 transition-transform text-emerald-400" />
               </a>
             </div>
           </div>
@@ -62,7 +53,7 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
                   onClick={(e) => { e.preventDefault(); onViewChange('about'); }}
                   className="hover:text-white transition-colors flex items-center gap-2"
                 >
-                  Conheça a Onbio
+                  Sobre Nós
                 </a>
               </li>
               <li>
@@ -82,12 +73,6 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
                 >
                   Seja um Afiliado / Consultor
                 </a>
-              </li>
-              <li className="flex items-center gap-2 text-slate-400 text-xs mt-3">
-                <Mail size={14} className="text-emerald-400" /> contato@onbio.eco.br
-              </li>
-              <li className="flex items-center gap-2 text-slate-400 text-xs">
-                <Phone size={14} className="text-emerald-400" /> (11) 95680-4080
               </li>
             </ul>
           </div>
@@ -153,18 +138,17 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
           </div>
         </div>
 
-        {/* Dados Legais da Empresa (Decreto 7.962/2013 e E-E-A-T do Google) */}
+        {/* Dados Legais e Segurança */}
         <div className="pt-6 pb-4 border-t border-white/10 text-xs text-slate-400 flex flex-col md:flex-row justify-between items-start md:items-center gap-2">
           <div>
             <p className="font-semibold text-slate-200">
-              Onbio Dimpack Industria e Comercio de Produtos Ecoeficientes LTDA
+              Plataforma Comercial SB2B
             </p>
             <p className="text-[11px] text-slate-400">
-              CNPJ: 10.747.518/0001-47 • Guarulhos / SP • WhatsApp / Atendimento: (11) 95680-4080
+              Ambiente protegido e certificado para compras online.
             </p>
           </div>
           <div className="flex items-center gap-4 text-[11px] text-slate-400">
-            <span className="flex items-center gap-1.5"><ShieldCheck size={14} className="text-emerald-400" /> Registro Anvisa</span>
             <span className="flex items-center gap-1.5"><Lock size={14} className="text-emerald-400" /> SSL 256-bit</span>
           </div>
         </div>
@@ -183,7 +167,7 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo }) => {
           </div>
           <div className="text-center md:text-right flex flex-col md:flex-row items-center md:justify-end gap-3 md:gap-5">
             <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-              © {currentYear} Onbio. Todos os direitos reservados.
+              © {currentYear} Todos os direitos reservados.
             </p>
             <div className="hidden md:block w-px h-6 bg-white/10"></div>
             <div className="flex items-center gap-3 opacity-90 hover:opacity-100 transition-opacity">

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { User, UserRole } from '../types';
 import { Mail, Lock, User as UserIcon, ArrowRight, Fingerprint, MapPin, Building2, Landmark, Wallet, Map as MapIcon, AlertCircle, Phone, Calendar, UserCheck, ShieldAlert, CheckCircle, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
+import { useTenant } from '../src/contexts/TenantContext';
 import { ConsentCheckbox } from '../components/LGPDConsent';
 
 import { Alert } from '../components/Alert';
@@ -18,6 +19,7 @@ interface LoginViewProps {
 }
 
 const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart, onResetComplete, onLogin, onRegister, onLookupUser }) => {
+  const { tenantId } = useTenant();
   const [isRegistering, setIsRegistering] = useState(false);
   const [isResetting, setIsResetting] = useState(forceReset);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
@@ -409,6 +411,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
         password,
         options: {
           data: {
+            tenant_id: tenantId || undefined,
             name,
             cpf: cleanCpf,
             gender,
@@ -906,7 +909,7 @@ const LoginView: React.FC<LoginViewProps> = ({ forceReset = false, onResetStart,
                 required
                 label={
                   <span className="text-slate-600">
-                    Li e concordo com os <button type="button" className="text-blue-600 hover:underline">Termos de Uso</button> e a <button type="button" className="text-blue-600 hover:underline">Política de Privacidade</button> da Onbio.
+                    Li e concordo com os <button type="button" className="text-blue-600 hover:underline">Termos de Uso</button> e a <button type="button" className="text-blue-600 hover:underline">Política de Privacidade</button>.
                   </span>
                 }
               />

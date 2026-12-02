@@ -7,7 +7,7 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
 // O proxy resolve dinamicamente a origem atual para evitar problemas de CORS com www/sem-www
 const isProd = import.meta.env.PROD;
 const isVercel = typeof window !== 'undefined' && window.location.hostname.includes('vercel.app');
-const proxyUrl = typeof window !== 'undefined' ? `${window.location.origin}/supabase-proxy.php` : 'https://onbio.eco.br/supabase-proxy.php';
+const proxyUrl = typeof window !== 'undefined' ? `${window.location.origin}/supabase-proxy.php` : rawUrl;
 const supabaseUrl = (isProd && !isVercel) ? proxyUrl : rawUrl;
 
 if (!supabaseUrl || !supabaseAnonKey) {
@@ -15,6 +15,23 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 
 console.log('[Supabase] Init:', isProd ? 'Production (Proxy)' : 'Development', { url: supabaseUrl });
+
+let activeTenantId: string | null = null;
+
+export const setActiveTenantHeader = (tenantId: string | null) => {
+    activeTenantId = tenantId;
+};
+
+export const getActiveTenantHeader = (): string | null => activeTenantId;
+
+const withTenantHeader = (options?: RequestInit): RequestInit | undefined => {
+    if (!activeTenantId) return options;
+    const headers = new Headers(options?.headers || {});
+    if (!headers.has('x-tenant-id')) {
+        headers.set('x-tenant-id', activeTenantId);
+    }
+    return { ...options, headers };
+};
 
 const customFetch = async (url: RequestInfo | URL, options?: RequestInit) => {
     let fetchUrl = url.toString();
@@ -25,7 +42,8 @@ const customFetch = async (url: RequestInfo | URL, options?: RequestInit) => {
         fetchUrl = fetchUrl.replace(proxyUrl, rawUrl);
     }
     
-    return fetch(fetchUrl, options);
+    const finalOptions = fetchUrl.includes('/storage/v1/') ? options : withTenantHeader(options);
+    return fetch(fetchUrl, finalOptions);
 };
 
 

@@ -35,8 +35,8 @@ const formatReportProductName = (rawName: string): string => {
     return 'Kit de adesão';
   }
 
-  name = name.replace(/^limpador\s+multiuso\s+concentrado\s+onbio\s*[-–:|]?\s*/i, '').trim();
-  name = name.replace(/^difusor\s+de\s+ambiente\s*(?:onbio\s*)?[-–:|]?\s*/i, '').trim();
+  name = name.replace(/^limpador\s+multiuso\s+concentrado\s*[-–:|]?\s*/i, '').trim();
+  name = name.replace(/^difusor\s+de\s+ambiente\s*[-–:|]?\s*/i, '').trim();
 
   return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
 };

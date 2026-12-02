@@ -318,8 +318,21 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="text-xs text-slate-600 space-y-1">
-                        <p className="font-bold flex items-center gap-1"><Landmark size={12} className="text-slate-400" /> {req.bankName}</p>
-                        <p>PIX: <span className="font-mono bg-slate-100 px-1 rounded">{req.pixKey}</span></p>
+                        <p className="font-bold flex items-center gap-1">
+                          <Landmark size={12} className="text-slate-400" />
+                          {req.bankName || user?.bankAccount?.bankName || '---'}
+                        </p>
+                        {(user?.bankAccount?.agency || user?.bankAccount?.account) && (
+                          <p className="text-[11px] font-semibold text-slate-600">
+                            Ag: <span className="font-mono bg-slate-100 px-1 rounded">{user?.bankAccount?.agency || '---'}</span>{' '}
+                            | Conta: <span className="font-mono bg-slate-100 px-1 rounded">{user?.bankAccount?.account || '---'}</span>
+                          </p>
+                        )}
+                        {(req.pixKey && !req.pixKey.startsWith('Ag: ')) || user?.bankAccount?.pixKey ? (
+                          <p>
+                            PIX: <span className="font-mono bg-slate-100 px-1 rounded">{(req.pixKey && !req.pixKey.startsWith('Ag: ')) ? req.pixKey : user?.bankAccount?.pixKey}</span>
+                          </p>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-4 py-2.5">

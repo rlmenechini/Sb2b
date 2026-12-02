@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { supabase } from '../../src/lib/supabase';
-import { Product, Category, SubCategory } from '../../types';
-import { PlusCircle, Search, Edit2, Trash2, ArrowRight, X, AlertCircle, Save, Info, RefreshCw, Filter, Image as ImageIcon, Upload, ChevronDown, Package, ClipboardList, Ruler, Layers, Scale, Edit, ArrowLeft } from 'lucide-react';
+import { Product, Category, SubCategory, ProductType, ProductAttribute, WholesaleTier, KitItem } from '../../types';
+import { PlusCircle, Search, Edit2, Trash2, ArrowRight, X, AlertCircle, Save, Info, RefreshCw, Filter, Image as ImageIcon, Upload, ChevronDown, Package, ClipboardList, Ruler, Layers, Scale, Edit, ArrowLeft, Tag, Globe, FileText, Truck, Star, Plus, PlayCircle } from 'lucide-react';
 import { compressImage } from '../../src/utils/imageUtils';
 
 interface AdminProductsProps {
@@ -17,24 +17,105 @@ interface AdminProductsProps {
   onRefreshProducts?: () => void;
 }
 
+const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
+  SIMPLE: 'Simples (Físico)',
+  VARIABLE: 'Com Variações',
+  KIT: 'Kit / Combo',
+  DIGITAL: 'Digital / Download',
+  SERVICE: 'Serviço',
+};
+
+const ORIGIN_OPTIONS = [
+  { code: 0, label: '0 — Nacional' },
+  { code: 1, label: '1 — Estrangeira (Importação direta)' },
+  { code: 2, label: '2 — Estrangeira (Adquirida no mercado interno)' },
+  { code: 3, label: '3 — Nacional (Conteúdo importação > 40%)' },
+  { code: 5, label: '5 — Nacional (Conteúdo importação <= 40%)' },
+  { code: 8, label: '8 — Nacional (Conteúdo importação > 70%)' },
+];
+
+const UNIT_OPTIONS = ['UN', 'CX', 'KG', 'G', 'L', 'ML', 'M', 'PCT', 'PAR', 'KIT'];
+
+const slugifyProduct = (val: string) =>
+  val
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+const createEmptyProductForm = () => ({
+  productType: 'SIMPLE' as ProductType,
+  name: '',
+  brand: '',
+  sku: '',
+  gtinEan: '',
+  ncm: '',
+  cest: '',
+  originCode: '0',
+  unitOfMeasure: 'UN',
+  cfop: '',
+  cstCsosn: '',
+  shortDescription: '',
+  description: '',
+  usageInstructions: '',
+  importantInfo: '',
+  includedItems: '',
+  price: '',
+  compareAtPrice: '',
+  costPrice: '',
+  commissionable: true,
+  customCommissionPercent: '',
+  categoryId: '',
+  subCategoryId: '',
+  images: [] as string[],
+  videoUrl: '',
+  stock: '',
+  trackStock: true,
+  allowBackorder: false,
+  minStockAlert: '5',
+  handlingDays: '0',
+  requiresShipping: true,
+  freeShipping: false,
+  digitalFileUrl: '',
+  minOrderQty: '1',
+  maxOrderQty: '',
+  wholesaleTiers: [] as { minQty: string; price: string }[],
+  kitItems: [] as { productId: string; quantity: string }[],
+  variationLabelsStr: '',
+  attributes: [] as ProductAttribute[],
+  tagsStr: '',
+  customBadge: '',
+  slug: '',
+  seoTitle: '',
+  seoDescription: '',
+  isFeatured: false,
+  displayOrder: '0',
+  sizes: [] as string[],
+  sizePrices: [] as string[],
+  weight: '',
+  width: '',
+  height: '',
+  length: '',
+  variationDimensions: {} as { [key: string]: { weight: number; height: number; width: number; length: number } },
+  variationSkus: {} as { [key: string]: string },
+  variationImages: {} as { [key: string]: string },
+  variationStock: {} as { [key: string]: string },
+  fragranceIcon: '',
+  is_enabled: true,
+  showFragrance: false,
+  isMarketingKit: false,
+  isOneTimePurchase: false,
+  isAdhesionKit: false,
+});
+
 const AdminProducts: React.FC<AdminProductsProps> = ({
   products, categories, onAddProduct, onUpdateProduct, onDeleteProduct, onUpdateCategories, setErrorMessage, setSuccessMessage, onLoadUsers, onRefreshProducts
 }) => {
-    const [showAddProduct, setShowAddProduct] = useState(false);
+  const [showAddProduct, setShowAddProduct] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [productFormTab, setProductFormTab] = useState<'info' | 'tech' | 'sizes'>('info');
-  const [productForm, setProductForm] = useState({
-    name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [] as string[], stock: '',
-    sizes: [] as string[], sizePrices: [] as string[],
-    weight: '', width: '', height: '', length: '',
-    variationDimensions: {} as { [key: string]: { weight: number, height: number, width: number, length: number } },
-    variationSkus: {} as { [key: string]: string },
-    variationImages: {} as { [key: string]: string },
-    variationStock: {} as { [key: string]: string },
-    fragranceIcon: '',
-    is_enabled: true,
-    showFragrance: true, isMarketingKit: false, isOneTimePurchase: false, isAdhesionKit: false
-  });
+  const [productFormTab, setProductFormTab] = useState<'info' | 'sizes' | 'tech' | 'fiscal' | 'seo'>('info');
+  const [productForm, setProductForm] = useState(createEmptyProductForm);
   const [productStatusFilter, setProductStatusFilter] = useState('ALL');
   const [productCategoryFilter, setProductCategoryFilter] = useState('ALL');
   const [productsPage, setProductsPage] = useState(1);
@@ -121,10 +202,10 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
       const ext = file.name.split('.').pop();
       const path = `products/var_${Date.now()}.${ext}`;
       const { error } = await supabase.storage
-        .from('onbio-images')
+        .from('SB2B-images')
         .upload(path, compressed, { contentType: file.type, upsert: true });
       if (error) throw error;
-      const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
+      const { data: urlData } = supabase.storage.from('SB2B-images').getPublicUrl(path);
       setProductForm(prev => ({ ...prev, variationImages: { ...prev.variationImages, [size]: urlData.publicUrl } }));
     } catch (err) {
       alert('Erro ao fazer upload da imagem da variação.');
@@ -146,7 +227,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
         // 2. Upload to Storage
         const fileName = `${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
         const { data, error } = await supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .upload(`products/${fileName}`, compressedBlob, {
             contentType: 'image/webp'
           });
@@ -155,7 +236,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
 
         // 3. Get Public URL
         const { data: { publicUrl } } = supabase.storage
-          .from('onbio-images')
+          .from('SB2B-images')
           .getPublicUrl(data.path);
 
         setProductForm(prev => ({
@@ -179,8 +260,63 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
   
     const handleProductSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedPrice = parseFloat(productForm.price) || 0;
+    const parsedCompareAt = productForm.compareAtPrice ? parseFloat(productForm.compareAtPrice) : undefined;
+    const parsedCost = productForm.costPrice ? parseFloat(productForm.costPrice) : undefined;
+    const parsedCustomComm = productForm.customCommissionPercent !== '' ? parseFloat(productForm.customCommissionPercent) : undefined;
+    const parsedTags = productForm.tagsStr
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+    const parsedVariationLabels = productForm.variationLabelsStr
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+    const parsedAttributes: ProductAttribute[] = productForm.attributes
+      .map(a => ({ key: a.key.trim(), value: a.value.trim() }))
+      .filter(a => a.key && a.value);
+    const parsedWholesale: WholesaleTier[] = productForm.wholesaleTiers
+      .map(t => ({ minQty: parseInt(t.minQty, 10) || 0, price: parseFloat(t.price) || 0 }))
+      .filter(t => t.minQty >= 2 && t.price > 0)
+      .sort((a, b) => a.minQty - b.minQty);
+    const parsedKitItems: KitItem[] = productForm.kitItems
+      .map(k => ({ productId: k.productId, quantity: parseInt(k.quantity, 10) || 1 }))
+      .filter(k => Boolean(k.productId) && k.quantity >= 1);
+
     const data: Product = {
       id: editingProduct ? editingProduct.id : `p_${Date.now()}`,
+      productType: productForm.productType,
+      brand: productForm.brand.trim() || undefined,
+      gtinEan: productForm.gtinEan.trim() || undefined,
+      shortDescription: productForm.shortDescription.trim() || undefined,
+      tags: parsedTags,
+      variationLabels: parsedVariationLabels,
+      attributes: parsedAttributes,
+      customBadge: productForm.customBadge.trim() || undefined,
+      compareAtPrice: parsedCompareAt && parsedCompareAt > 0 ? parsedCompareAt : undefined,
+      costPrice: parsedCost !== undefined && !isNaN(parsedCost) ? parsedCost : undefined,
+      commissionable: productForm.commissionable && !productForm.isAdhesionKit && !productForm.isMarketingKit,
+      customCommissionPercent: parsedCustomComm !== undefined && !isNaN(parsedCustomComm) ? parsedCustomComm : undefined,
+      cest: productForm.cest.trim() || undefined,
+      originCode: parseInt(productForm.originCode, 10) || 0,
+      unitOfMeasure: productForm.unitOfMeasure || 'UN',
+      minOrderQty: Math.max(1, parseInt(productForm.minOrderQty, 10) || 1),
+      maxOrderQty: productForm.maxOrderQty ? parseInt(productForm.maxOrderQty, 10) : undefined,
+      wholesaleTiers: parsedWholesale,
+      trackStock: productForm.trackStock,
+      allowBackorder: productForm.allowBackorder,
+      minStockAlert: Math.max(0, parseInt(productForm.minStockAlert, 10) || 0),
+      handlingDays: Math.max(0, parseInt(productForm.handlingDays, 10) || 0),
+      requiresShipping: productForm.productType === 'DIGITAL' || productForm.productType === 'SERVICE' ? false : productForm.requiresShipping,
+      freeShipping: productForm.freeShipping,
+      digitalFileUrl: productForm.digitalFileUrl.trim() || undefined,
+      kitItems: parsedKitItems,
+      videoUrl: productForm.videoUrl.trim() || undefined,
+      slug: productForm.slug.trim() ? slugifyProduct(productForm.slug) : undefined,
+      seoTitle: productForm.seoTitle.trim() || undefined,
+      seoDescription: productForm.seoDescription.trim() || undefined,
+      isFeatured: productForm.isFeatured,
+      displayOrder: parseInt(productForm.displayOrder, 10) || 0,
       sku: productForm.sku,
       ncm: productForm.ncm,
       cfop: productForm.cfop,
@@ -190,11 +326,11 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
       usageInstructions: productForm.usageInstructions,
       importantInfo: productForm.importantInfo,
       includedItems: productForm.includedItems,
-      price: parseFloat(productForm.price) || 0,
+      price: parsedPrice,
       categoryId: productForm.categoryId,
       subCategoryId: productForm.subCategoryId || undefined,
       images: productForm.images.length > 0 ? productForm.images : ['https://placehold.co/400'],
-      stock: parseInt(productForm.stock) || 0,
+      stock: parseInt(productForm.stock, 10) || 0,
       sizes: productForm.sizes.length > 0 ? productForm.sizes : undefined,
       sizePrices: productForm.sizePrices.length > 0 ? productForm.sizePrices.map(p => parseFloat(p) || 0) : undefined,
       weight: parseFloat(productForm.weight) || undefined,
@@ -211,7 +347,10 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
       ),
       fragranceIcon: productForm.fragranceIcon,
       is_enabled: productForm.is_enabled,
-      showFragrance: productForm.showFragrance, isMarketingKit: productForm.isMarketingKit, isOneTimePurchase: productForm.isOneTimePurchase, isAdhesionKit: productForm.isAdhesionKit
+      showFragrance: productForm.showFragrance,
+      isMarketingKit: productForm.isMarketingKit,
+      isOneTimePurchase: productForm.isOneTimePurchase,
+      isAdhesionKit: productForm.isAdhesionKit
     };
     if (editingProduct) onUpdateProduct(data);
     else onAddProduct(data);
@@ -241,13 +380,13 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
 
             const fileName = `migrated_${p.id}_${idx}_${Date.now()}.jpg`;
             const { data, error } = await supabase.storage
-              .from('onbio-images')
+              .from('SB2B-images')
               .upload(`products/${fileName}`, blob, { contentType: 'image/jpeg' });
 
             if (error) throw error;
 
             const { data: { publicUrl } } = supabase.storage
-              .from('onbio-images')
+              .from('SB2B-images')
               .getPublicUrl(data.path);
 
             return publicUrl;
@@ -279,10 +418,10 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
           const res = await fetch(config.logo);
           const blob = await res.blob();
           const { data, error } = await supabase.storage
-            .from('onbio-images')
+            .from('SB2B-images')
             .upload(`branding/migrated_logo_${Date.now()}.jpg`, blob, { contentType: 'image/jpeg' });
           if (!error) {
-            const { data: { publicUrl } } = supabase.storage.from('onbio-images').getPublicUrl(data.path);
+            const { data: { publicUrl } } = supabase.storage.from('SB2B-images').getPublicUrl(data.path);
             updates.logo = publicUrl;
             needsUpdate = true;
           }
@@ -296,10 +435,10 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
               const res = await fetch(b);
               const blob = await res.blob();
               const { data, error } = await supabase.storage
-                .from('onbio-images')
+                .from('SB2B-images')
                 .upload(`banners/migrated_banner_${idx}_${Date.now()}.jpg`, blob, { contentType: 'image/jpeg' });
               if (!error) {
-                const { data: { publicUrl } } = supabase.storage.from('onbio-images').getPublicUrl(data.path);
+                const { data: { publicUrl } } = supabase.storage.from('SB2B-images').getPublicUrl(data.path);
                 return publicUrl;
               }
             }
@@ -358,7 +497,7 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                     </button>
                   )}
                   <button
-                    onClick={() => { setEditingProduct(null); setProductForm({ name: '', sku: '', ncm: '', cfop: '', cstCsosn: '', description: '', usageInstructions: '', importantInfo: '', includedItems: '', price: '', categoryId: '', subCategoryId: '', images: [], stock: '', sizes: [], sizePrices: [], weight: '', width: '', height: '', length: '', variationDimensions: {}, variationSkus: {}, variationImages: {}, variationStock: {}, fragranceIcon: '', is_enabled: true, showFragrance: true, isMarketingKit: false, isOneTimePurchase: false, isAdhesionKit: false }); setProductFormTab('info'); setShowAddProduct(true); }}
+                    onClick={() => { setEditingProduct(null); setProductForm(createEmptyProductForm()); setProductFormTab('info'); setShowAddProduct(true); }}
                     className="bg-[#002b5c] text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest flex items-center gap-2 hover:brightness-110 transition-all shadow-md active:scale-95"
                   >
                     <PlusCircle size={16} /> Novo Produto
@@ -434,19 +573,21 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                         </button>
                       </div>
                     </div>
-                    <div className="px-6 py-3 bg-white border-b border-slate-100 flex gap-4 overflow-x-auto scrollbar-hide">
+                    <div className="px-6 py-3 bg-white border-b border-slate-100 flex gap-2 overflow-x-auto scrollbar-hide">
                       {[
-                        { id: 'info', label: 'Informações', icon: <ClipboardList size={14} /> },
-                        { id: 'tech', label: 'Técnicas & Fiscais', icon: <Ruler size={14} /> },
-                        { id: 'sizes', label: 'Variações', icon: <Layers size={14} /> }
+                        { id: 'info', label: '1. Básico', icon: <ClipboardList size={14} /> },
+                        { id: 'sizes', label: '2. Variações & Ficha', icon: <Layers size={14} /> },
+                        { id: 'tech', label: '3. Logística & B2B', icon: <Truck size={14} /> },
+                        { id: 'fiscal', label: '4. Fiscal & Comissão', icon: <FileText size={14} /> },
+                        { id: 'seo', label: '5. Vitrine & SEO', icon: <Globe size={14} /> }
                       ].map(tab => (
                         <button
                           key={tab.id}
                           type="button"
                           onClick={() => setProductFormTab(tab.id as any)}
-                          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${
+                          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${
                             productFormTab === tab.id
-                              ? 'bg-[#ebf3fe] text-[#002b5c] shadow-sm shadow-blue-500/5'
+                              ? 'bg-[#ebf3fe] text-[#002b5c] shadow-sm border border-blue-200/60'
                               : 'text-slate-400 hover:text-[#002b5c] hover:bg-slate-50'
                           }`}
                         >
@@ -455,136 +596,561 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                         </button>
                       ))}
                     </div>
-                    <div className="flex-1 overflow-y-auto bg-slate-50/70 p-4 md:p-5 space-y-3">
-                      {productFormTab === 'info' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label><input required placeholder="Ex: Onbio Bio Tech" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:border-[#002b5c] focus:bg-white transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label><input placeholder="SKU" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none uppercase focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço Base *</label><input required type="number" step="0.01" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label><div className="relative"><select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs appearance-none cursor-pointer outline-none focus:bg-white focus:border-[#002b5c] transition-all"><option value="">Selecione...</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} /></div></div>{(() => { const selectedCat = categories.find(c => c.id === productForm.categoryId); const subCats = selectedCat?.subCategories ? [...selectedCat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : []; if (!subCats || subCats.length === 0) return null; return (<div className="space-y-1.5 md:col-span-2"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha *</label><div className="flex gap-2 flex-wrap">{subCats.map(sc => (<button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-4 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-[#002b5c] text-white border-[#002b5c] shadow-md' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>))}</div></div>); })()}<div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Inicial *</label><input required type="number" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5 flex items-center pt-5"><label className="flex items-center gap-2 cursor-pointer group"><div className="relative"><input type="checkbox" className="sr-only peer" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} /><div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div></div><div className="flex flex-col"><span className="text-[9px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Produto Ativo</span><span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Disponível para venda na loja</span></div></label></div></div><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label><textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso</label><textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes</label><textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos</label><textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16 transition-all" /></div></div>                  <div className="space-y-4"><label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block ml-1">Galeria (Até 3)</label><div className="grid grid-cols-4 md:grid-cols-6 gap-4">{productForm.images.map((img, idx) => (<div key={idx} className="relative aspect-square bg-slate-50 border border-slate-100 rounded-2xl overflow-hidden shadow-sm"><img src={img} className="w-full h-full object-contain" /><button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-lg opacity-0 hover:opacity-100 transition-all"><X size={12} /></button></div>))}{productForm.images.length < 3 && (<label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all"><input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} /><Upload size={18} /></label>)}</div></div>
-
-                        {/* UPLOAD DO ÍCONE DA FRAGRÂNCIA */}
-                        <div className="space-y-3 bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
-                          <div className="flex justify-between items-center flex-wrap gap-4">
-                            <div>
-                              <label className="text-[10px] font-black uppercase text-slate-450 block ml-1">🎨 Ícone/Ilustração da Fragrância (No topo do card)</label>
-                              <p className="text-[9px] text-slate-400 font-medium ml-1">Imagem que aparecerá logo acima do frasco do produto (ex: ramo de lavanda, folhas, etc.)</p>
-                            </div>
-                            <div className="flex items-center">
-                              <label className="flex items-center gap-2 cursor-pointer group">
-                                <div className="relative">
-                                  <input type="checkbox" className="sr-only peer" checked={productForm.showFragrance} onChange={e => setProductForm({ ...productForm, showFragrance: e.target.checked })} />
-                                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
-                                </div>
-                                <div className="flex flex-col">
-                                  <span className="text-[9px] font-black uppercase text-slate-400 group-hover:text-[#002b5c] transition-colors leading-tight">Exibir Nome e Ícone</span>
-                                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Mostrar fragrância no topo do card</span>
-                                </div>
-                              </label>
-                            </div>
-                            
-                            {/* TOGGLE KIT DE DIVULGAÇÃO */}
-                            <div className="flex items-center">
-                              <label className="flex items-center gap-2 cursor-pointer group">
-                                <div className="relative">
-                                  <input type="checkbox" className="sr-only peer" checked={productForm.isMarketingKit} onChange={e => setProductForm({ ...productForm, isMarketingKit: e.target.checked })} />
-                                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#002b5c]"></div>
-                                </div>
-                                <div className="flex flex-col">
-                                  <span className="text-[9px] font-black uppercase text-[#002b5c] group-hover:text-blue-800 transition-colors leading-tight">Lançamento / Kit</span>
-                                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Painel de Performance</span>
-                                </div>
-                              </label>
-                            </div>
-
-                            {/* TOGGLE COMPRA ÚNICA */}
-                            {productForm.isMarketingKit && (
-                              <div className="flex items-center">
-                                <label className="flex items-center gap-2 cursor-pointer group">
-                                  <div className="relative">
-                                    <input type="checkbox" className="sr-only peer" checked={productForm.isOneTimePurchase} onChange={e => setProductForm({ ...productForm, isOneTimePurchase: e.target.checked })} />
-                                    <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
-                                  </div>
-                                  <div className="flex flex-col">
-                                    <span className="text-[9px] font-black uppercase text-purple-600 group-hover:text-purple-800 transition-colors leading-tight">Compra Única</span>
-                                    <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Limitar a 1 por afiliado</span>
-                                  </div>
-                                </label>
-                              </div>
-                            )}
-
-                          </div>
-
-                          <div className="flex items-center gap-4 border-t border-slate-100 pt-3 mt-3 w-full">
-                            <div className="flex items-center">
-                              <label className="flex items-center gap-2 cursor-pointer group">
-                                <div className="relative">
-                                  <input type="checkbox" className="sr-only peer" checked={productForm.isAdhesionKit} onChange={e => setProductForm({ ...productForm, isAdhesionKit: e.target.checked })} />
-                                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
-                                </div>
-                                <div className="flex flex-col">
-                                  <span className="text-[9px] font-black uppercase text-emerald-600 group-hover:text-emerald-800 transition-colors leading-tight">Kit de Adesão</span>
-                                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Exclusivo Pré-Cadastro</span>
-                                </div>
-                              </label>
+                    <div className="flex-1 overflow-y-auto bg-slate-50/70 p-4 md:p-5 space-y-4">
+                      {productFormTab === 'info' && (
+                        <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-200">
+                          {/* Tipo do Produto */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block">Tipo de Produto</label>
+                            <div className="flex flex-wrap gap-2">
+                              {(Object.keys(PRODUCT_TYPE_LABELS) as ProductType[]).map(pt => (
+                                <button
+                                  key={pt}
+                                  type="button"
+                                  onClick={() => setProductForm(prev => ({
+                                    ...prev,
+                                    productType: pt,
+                                    requiresShipping: pt === 'DIGITAL' || pt === 'SERVICE' ? false : true,
+                                  }))}
+                                  className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all ${
+                                    productForm.productType === pt
+                                      ? 'bg-[#002b5c] text-white border-[#002b5c] shadow-sm'
+                                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {PRODUCT_TYPE_LABELS[pt]}
+                                </button>
+                              ))}
                             </div>
                           </div>
 
-                          {(productForm.isMarketingKit || productForm.isAdhesionKit) && (
-                            <div className="w-full bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 flex items-start gap-2.5 mt-2">
-                              <Info size={15} className="text-amber-600 shrink-0 mt-0.5" />
-                              <div className="text-[10px] text-amber-900 leading-snug">
-                                <span className="font-black uppercase tracking-wide">Sem Comissão para Afiliado / Gestor:</span>
-                                <p className="mt-0.5 text-amber-800 font-medium">
-                                  Por regra da plataforma, produtos configurados como <strong>Kit de Adesão</strong> ou <strong>Lançamento / Kit</strong> não geram comissão para nenhum afiliado ou gestor. O valor da venda é destinado 100% à plataforma.
-                                </p>
+                          {/* Identificação & Preço */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-4">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                              <div className="md:col-span-2 space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Nome Comercial *</label>
+                                <input required placeholder="Ex: Camiseta Oversized Algodão Premium" value={productForm.name} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Marca / Fabricante</label>
+                                <input placeholder="Ex: Nike, Samsung, Própria" value={productForm.brand} onChange={e => setProductForm({ ...productForm, brand: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:border-[#002b5c] focus:bg-white transition-all" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">SKU</label>
+                                <input placeholder="SKU-001" value={productForm.sku} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-bold text-xs outline-none uppercase focus:bg-white focus:border-[#002b5c] transition-all" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Código de Barras (EAN / GTIN)</label>
+                                <input placeholder="7890000000000" value={productForm.gtinEan} onChange={e => setProductForm({ ...productForm, gtinEan: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-mono font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c] transition-all" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Categoria *</label>
+                                <div className="relative">
+                                  <select required value={productForm.categoryId} onChange={e => setProductForm({ ...productForm, categoryId: e.target.value, subCategoryId: '' })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-bold text-xs appearance-none cursor-pointer outline-none focus:bg-white focus:border-[#002b5c] transition-all">
+                                    <option value="">Selecione...</option>
+                                    {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                  </select>
+                                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={14} />
+                                </div>
                               </div>
                             </div>
-                          )}
 
-                          {productForm.fragranceIcon && (
-                            <div className="relative w-28 h-12 rounded-xl overflow-hidden border border-slate-200 bg-white flex items-center justify-center">
-                              <img src={productForm.fragranceIcon} alt="Preview fragrância" className="h-full object-contain" />
-                              <button type="button" onClick={() => setProductForm({ ...productForm, fragranceIcon: '' })} className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 hover:bg-red-650"><X size={10} /></button>
-                            </div>
-                          )}
+                            {(() => {
+                              const selectedCat = categories.find(c => c.id === productForm.categoryId);
+                              const subCats = selectedCat?.subCategories ? [...selectedCat.subCategories].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+                              if (!subCats || subCats.length === 0) return null;
+                              return (
+                                <div className="space-y-1.5">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Subcategoria / Linha</label>
+                                  <div className="flex gap-2 flex-wrap">
+                                    {subCats.map(sc => (
+                                      <button key={sc.id} type="button" onClick={() => setProductForm({ ...productForm, subCategoryId: sc.id })} className={`px-3.5 py-1.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all border ${productForm.subCategoryId === sc.id ? 'bg-[#002b5c] text-white border-[#002b5c] shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'}`}>{sc.name}</button>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
-                          <div className="flex gap-2">
-                            <input
-                              type="text"
-                              placeholder="URL da imagem da fragrância..."
-                              value={productForm.fragranceIcon}
-                              onChange={e => setProductForm({ ...productForm, fragranceIcon: e.target.value })}
-                              className="flex-1 bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold outline-none focus:border-[#002b5c]"
-                            />
-                            <div className="relative">
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={async (e) => {
-                                  const file = e.target.files?.[0];
-                                  if (!file) return;
-                                  try {
-                                    const compressed = await compressImage(file, 400, 0.8) as Blob;
-                                    const ext = file.name.split('.').pop();
-                                    const path = `products/frag_${Date.now()}.${ext}`;
-                                    const { data, error } = await supabase.storage
-                                      .from('onbio-images')
-                                      .upload(path, compressed, { contentType: file.type, upsert: true });
-                                    if (error) throw error;
-                                    const { data: urlData } = supabase.storage.from('onbio-images').getPublicUrl(path);
-                                    setProductForm({ ...productForm, fragranceIcon: urlData.publicUrl });
-                                  } catch (err) {
-                                    alert('Erro ao fazer upload da ilustração da fragrância.');
+                            {/* Preços, Custo, Margem e Estoque */}
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-[#002b5c] tracking-widest block ml-1">Preço de Venda (R$) *</label>
+                                <input required type="number" step="0.01" min="0" value={productForm.price} onChange={e => setProductForm({ ...productForm, price: e.target.value })} className="w-full bg-blue-50/40 border border-blue-200 px-3 py-2 rounded-xl font-black text-xs text-[#002b5c] outline-none focus:bg-white focus:border-[#002b5c]" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço "De" (Riscado)</label>
+                                <input type="number" step="0.01" min="0" placeholder="Opcional" value={productForm.compareAtPrice} onChange={e => setProductForm({ ...productForm, compareAtPrice: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c]" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Preço de Custo (Admin)</label>
+                                <input type="number" step="0.01" min="0" placeholder="Opcional" value={productForm.costPrice} onChange={e => setProductForm({ ...productForm, costPrice: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c]" />
+                                {(() => {
+                                  const p = parseFloat(productForm.price);
+                                  const c = parseFloat(productForm.costPrice);
+                                  if (!isNaN(p) && p > 0 && !isNaN(c) && c > 0) {
+                                    const margin = ((p - c) / p) * 100;
+                                    return <p className={`text-[9px] font-black ml-1 ${margin >= 30 ? 'text-emerald-600' : margin >= 10 ? 'text-amber-600' : 'text-red-600'}`}>Margem bruta: {margin.toFixed(1)}%</p>;
                                   }
-                                }}
-                                className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                              />
-                              <button type="button" className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 whitespace-nowrap">
-                                <Upload size={14} /> Upload
-                              </button>
+                                  return null;
+                                })()}
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Estoque Geral</label>
+                                <input type="number" min="0" placeholder="0" value={productForm.stock} onChange={e => setProductForm({ ...productForm, stock: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl font-bold text-xs outline-none focus:bg-white focus:border-[#002b5c]" />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-6 pt-2">
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.is_enabled} onChange={e => setProductForm({ ...productForm, is_enabled: e.target.checked })} className="accent-[#002b5c] w-4 h-4" />
+                                <span className="text-[10px] font-black uppercase text-slate-700">Produto Ativo na Loja</span>
+                              </label>
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.isFeatured} onChange={e => setProductForm({ ...productForm, isFeatured: e.target.checked })} className="accent-amber-500 w-4 h-4" />
+                                <span className="text-[10px] font-black uppercase text-amber-700 flex items-center gap-1"><Star size={12} /> Destaque na Vitrine</span>
+                              </label>
+                            </div>
+                          </div>
+
+                          {/* Conteúdo & Descrições */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                            <div className="space-y-1">
+                              <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Resumo Curto (Card / WhatsApp)</label>
+                              <input placeholder="Uma frase direta destacando o principal benefício do produto..." value={productForm.shortDescription} onChange={e => setProductForm({ ...productForm, shortDescription: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:border-[#002b5c]" />
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Descrição Comercial *</label>
+                                <textarea required value={productForm.description} onChange={e => setProductForm({ ...productForm, description: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-20" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Modo de Uso / Cuidados</label>
+                                <textarea value={productForm.usageInstructions} onChange={e => setProductForm({ ...productForm, usageInstructions: e.target.value })} rows={3} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-20" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Informações Importantes / Garantia</label>
+                                <textarea value={productForm.importantInfo} onChange={e => setProductForm({ ...productForm, importantInfo: e.target.value })} rows={2} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Itens Inclusos na Embalagem</label>
+                                <textarea value={productForm.includedItems} onChange={e => setProductForm({ ...productForm, includedItems: e.target.value })} rows={2} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:border-[#002b5c] resize-none h-16" />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Produto Digital ou Kit */}
+                          {productForm.productType === 'DIGITAL' && (
+                            <div className="bg-emerald-50/60 p-4 rounded-2xl border border-emerald-200 space-y-2">
+                              <label className="text-[9px] font-black uppercase text-emerald-800 tracking-widest block">URL do Arquivo / Acesso Digital (liberado após pagamento)</label>
+                              <input type="url" placeholder="https://..." value={productForm.digitalFileUrl} onChange={e => setProductForm({ ...productForm, digitalFileUrl: e.target.value })} className="w-full bg-white border border-emerald-200 px-3 py-2 rounded-xl text-xs font-semibold outline-none focus:border-emerald-600" />
+                            </div>
+                          )}
+
+                          {productForm.productType === 'KIT' && (
+                            <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                              <div className="flex items-center justify-between">
+                                <div>
+                                  <label className="text-[10px] font-black uppercase text-[#002b5c] tracking-widest block">Composição do Kit / Combo</label>
+                                  <p className="text-[10px] text-slate-400">Defina os produtos individuais que compõem este kit.</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setProductForm(prev => ({ ...prev, kitItems: [...prev.kitItems, { productId: '', quantity: '1' }] }))}
+                                  className="px-3 py-1.5 rounded-lg bg-[#002b5c] text-white text-[10px] font-black uppercase flex items-center gap-1"
+                                >
+                                  <Plus size={12} /> Item
+                                </button>
+                              </div>
+                              {productForm.kitItems.map((ki, idx) => (
+                                <div key={idx} className="flex items-center gap-2">
+                                  <select
+                                    value={ki.productId}
+                                    onChange={e => {
+                                      const next = [...productForm.kitItems];
+                                      next[idx] = { ...next[idx], productId: e.target.value };
+                                      setProductForm({ ...productForm, kitItems: next });
+                                    }}
+                                    className="flex-1 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold"
+                                  >
+                                    <option value="">Selecione um produto...</option>
+                                    {products.filter(pr => pr.id !== editingProduct?.id).map(pr => (
+                                      <option key={pr.id} value={pr.id}>{pr.name}</option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    value={ki.quantity}
+                                    onChange={e => {
+                                      const next = [...productForm.kitItems];
+                                      next[idx] = { ...next[idx], quantity: e.target.value };
+                                      setProductForm({ ...productForm, kitItems: next });
+                                    }}
+                                    className="w-20 bg-slate-50 border border-slate-200 px-2.5 py-2 rounded-xl text-xs font-bold text-center"
+                                  />
+                                  <button type="button" onClick={() => setProductForm({ ...productForm, kitItems: productForm.kitItems.filter((_, i) => i !== idx) })} className="p-2 text-red-500 hover:bg-red-50 rounded-lg">
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Galeria e Vídeo */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                            <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest block">Galeria de Imagens (Até 5)</label>
+                            <div className="grid grid-cols-4 md:grid-cols-6 gap-3">
+                              {productForm.images.map((img, idx) => (
+                                <div key={idx} className="relative aspect-square bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                                  <img src={img} className="w-full h-full object-contain" />
+                                  <button type="button" onClick={() => handleRemoveProductImage(idx)} className="absolute top-1.5 right-1.5 p-1 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-all"><X size={11} /></button>
+                                </div>
+                              ))}
+                              {productForm.images.length < 5 && (
+                                <label className="aspect-square bg-slate-50 border-2 border-dashed border-slate-200 p-4 rounded-2xl flex flex-col items-center justify-center gap-1 cursor-pointer hover:border-[#002b5c] hover:bg-white transition-all">
+                                  <input type="file" accept="image/*" className="hidden" onChange={handleProductImageUpload} />
+                                  <Upload size={18} className="text-slate-400" />
+                                  <span className="text-[9px] font-bold text-slate-400">Enviar</span>
+                                </label>
+                              )}
+                            </div>
+                            <div className="pt-2 border-t border-slate-100 space-y-1">
+                              <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest flex items-center gap-1 ml-1">
+                                <PlayCircle size={12} /> Vídeo Demonstrativo (YouTube, Vimeo ou MP4)
+                              </label>
+                              <input type="url" placeholder="https://www.youtube.com/watch?v=..." value={productForm.videoUrl} onChange={e => setProductForm({ ...productForm, videoUrl: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:border-[#002b5c]" />
                             </div>
                           </div>
                         </div>
+                      )}
 
-                      </div>}
-                      {productFormTab === 'tech' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-300"><div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Peso (kg)</label><input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Largura (cm)</label><input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Altura (cm)</label><input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">Comprimento (cm)</label><input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div></div><div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-100"><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">NCM</label><input value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">CFOP</label><input value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div><div className="space-y-1.5"><label className="text-[9px] font-black uppercase text-slate-400 tracking-widest block ml-1">CST/CSOSN</label><input value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c] transition-all" /></div></div></div>}
-                      {productFormTab === 'sizes' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-300">
+                      {productFormTab === 'tech' && (
+                        <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-200">
+                          {/* Logística e Estoque */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-4">
+                            <h4 className="text-xs font-black uppercase tracking-wider text-[#002b5c]">Envio & Controle de Estoque</h4>
+                            <div className="flex flex-wrap gap-5">
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.requiresShipping} onChange={e => setProductForm({ ...productForm, requiresShipping: e.target.checked })} className="accent-[#002b5c] w-4 h-4" />
+                                <span className="text-xs font-bold text-slate-700">Exige Envio Físico (Frete)</span>
+                              </label>
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.freeShipping} onChange={e => setProductForm({ ...productForm, freeShipping: e.target.checked })} className="accent-emerald-600 w-4 h-4" />
+                                <span className="text-xs font-bold text-emerald-700">Frete Grátis neste Produto</span>
+                              </label>
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.trackStock} onChange={e => setProductForm({ ...productForm, trackStock: e.target.checked })} className="accent-[#002b5c] w-4 h-4" />
+                                <span className="text-xs font-bold text-slate-700">Controlar Estoque</span>
+                              </label>
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.allowBackorder} onChange={e => setProductForm({ ...productForm, allowBackorder: e.target.checked })} className="accent-amber-600 w-4 h-4" />
+                                <span className="text-xs font-bold text-amber-700">Vender sob Encomenda (Estoque 0)</span>
+                              </label>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Alerta Estoque Baixo</label>
+                                <input type="number" min="0" value={productForm.minStockAlert} onChange={e => setProductForm({ ...productForm, minStockAlert: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Prazo Preparo (dias)</label>
+                                <input type="number" min="0" value={productForm.handlingDays} onChange={e => setProductForm({ ...productForm, handlingDays: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Qtd. Mínima Pedido</label>
+                                <input type="number" min="1" value={productForm.minOrderQty} onChange={e => setProductForm({ ...productForm, minOrderQty: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Qtd. Máxima Pedido</label>
+                                <input type="number" min="1" placeholder="Sem limite" value={productForm.maxOrderQty} onChange={e => setProductForm({ ...productForm, maxOrderQty: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                              </div>
+                            </div>
+
+                            {productForm.requiresShipping && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
+                                <div className="space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Peso Bruto (kg)</label>
+                                  <input type="number" step="0.001" value={productForm.weight} onChange={e => setProductForm({ ...productForm, weight: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Largura (cm)</label>
+                                  <input type="number" value={productForm.width} onChange={e => setProductForm({ ...productForm, width: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Altura (cm)</label>
+                                  <input type="number" value={productForm.height} onChange={e => setProductForm({ ...productForm, height: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Comprimento (cm)</label>
+                                  <input type="number" value={productForm.length} onChange={e => setProductForm({ ...productForm, length: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Preço Progressivo / Atacado B2B */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-700">Tabela de Preço Atacado (B2B Progressivo)</h4>
+                                <p className="text-[10px] text-slate-400">Defina faixas de desconto por quantidade comprada (ex.: 10+ un = R$ 39,90).</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setProductForm(prev => ({ ...prev, wholesaleTiers: [...prev.wholesaleTiers, { minQty: '10', price: '' }] }))}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black uppercase flex items-center gap-1"
+                              >
+                                <Plus size={12} /> Faixa
+                              </button>
+                            </div>
+                            {productForm.wholesaleTiers.length === 0 ? (
+                              <p className="text-xs text-slate-400 italic">Nenhuma faixa de atacado configurada.</p>
+                            ) : (
+                              <div className="space-y-2">
+                                {productForm.wholesaleTiers.map((tier, idx) => (
+                                  <div key={idx} className="flex items-center gap-2">
+                                    <span className="text-[10px] font-bold text-slate-500">A partir de</span>
+                                    <input
+                                      type="number"
+                                      min="2"
+                                      value={tier.minQty}
+                                      onChange={e => {
+                                        const next = [...productForm.wholesaleTiers];
+                                        next[idx] = { ...next[idx], minQty: e.target.value };
+                                        setProductForm({ ...productForm, wholesaleTiers: next });
+                                      }}
+                                      className="w-24 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-bold"
+                                    />
+                                    <span className="text-[10px] font-bold text-slate-500">un → R$</span>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0"
+                                      placeholder="0.00"
+                                      value={tier.price}
+                                      onChange={e => {
+                                        const next = [...productForm.wholesaleTiers];
+                                        next[idx] = { ...next[idx], price: e.target.value };
+                                        setProductForm({ ...productForm, wholesaleTiers: next });
+                                      }}
+                                      className="w-28 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-black text-emerald-700"
+                                    />
+                                    <span className="text-[10px] text-slate-400">/ un</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setProductForm({ ...productForm, wholesaleTiers: productForm.wholesaleTiers.filter((_, i) => i !== idx) })}
+                                      className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg ml-auto"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {productFormTab === 'fiscal' && (
+                        <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-200">
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                            <h4 className="text-xs font-black uppercase tracking-wider text-[#002b5c]">Dados Fiscais (NF-e / Bling)</h4>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">NCM</label>
+                                <input placeholder="0000.00.00" value={productForm.ncm} onChange={e => setProductForm({ ...productForm, ncm: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-mono font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">CEST (Subst. Tributária)</label>
+                                <input placeholder="00.000.00" value={productForm.cest} onChange={e => setProductForm({ ...productForm, cest: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-mono font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Unidade Comercial</label>
+                                <select value={productForm.unitOfMeasure} onChange={e => setProductForm({ ...productForm, unitOfMeasure: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold">
+                                  {UNIT_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}
+                                </select>
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">CFOP</label>
+                                <input placeholder="5102" value={productForm.cfop} onChange={e => setProductForm({ ...productForm, cfop: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-mono font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">CST / CSOSN</label>
+                                <input placeholder="102" value={productForm.cstCsosn} onChange={e => setProductForm({ ...productForm, cstCsosn: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-mono font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Origem da Mercadoria</label>
+                                <select value={productForm.originCode} onChange={e => setProductForm({ ...productForm, originCode: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold">
+                                  {ORIGIN_OPTIONS.map(o => <option key={o.code} value={String(o.code)}>{o.label}</option>)}
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-4">
+                            <h4 className="text-xs font-black uppercase tracking-wider text-emerald-700">Regras de Comissão & Kits Especiais</h4>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={productForm.commissionable && !productForm.isAdhesionKit && !productForm.isMarketingKit}
+                                  disabled={productForm.isAdhesionKit || productForm.isMarketingKit}
+                                  onChange={e => setProductForm({ ...productForm, commissionable: e.target.checked })}
+                                  className="mt-0.5 accent-emerald-600 w-4 h-4"
+                                />
+                                <div>
+                                  <div className="text-xs font-black text-emerald-900">Produto Comissionável</div>
+                                  <div className="text-[10px] text-emerald-800/80">Desmarque para itens sem comissão para afiliados/gestores.</div>
+                                </div>
+                              </label>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">% Comissão Customizada (Opcional)</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  max="100"
+                                  placeholder="Padrão das Regras Globais"
+                                  value={productForm.customCommissionPercent}
+                                  onChange={e => setProductForm({ ...productForm, customCommissionPercent: e.target.value })}
+                                  className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap gap-5 pt-3 border-t border-slate-100">
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.isAdhesionKit} onChange={e => setProductForm({ ...productForm, isAdhesionKit: e.target.checked })} className="accent-emerald-600 w-4 h-4" />
+                                <span className="text-xs font-bold text-slate-700">Kit de Adesão (Pré-Cadastro)</span>
+                              </label>
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.isMarketingKit} onChange={e => setProductForm({ ...productForm, isMarketingKit: e.target.checked })} className="accent-[#002b5c] w-4 h-4" />
+                                <span className="text-xs font-bold text-slate-700">Kit de Lançamento / Divulgação</span>
+                              </label>
+                              {productForm.isMarketingKit && (
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                  <input type="checkbox" checked={productForm.isOneTimePurchase} onChange={e => setProductForm({ ...productForm, isOneTimePurchase: e.target.checked })} className="accent-amber-600 w-4 h-4" />
+                                  <span className="text-xs font-bold text-amber-700">Compra Única (1 por afiliado)</span>
+                                </label>
+                              )}
+                            </div>
+
+                            {(!productForm.commissionable || productForm.isMarketingKit || productForm.isAdhesionKit) && (
+                              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5">
+                                <Info size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                                <p className="text-[11px] text-amber-900 font-medium">
+                                  Este produto está configurado como <strong>não comissionável</strong> (100% da venda fica na loja, sem gerar comissões para afiliados ou gestores).
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {productFormTab === 'seo' && (
+                        <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-200">
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                            <h4 className="text-xs font-black uppercase tracking-wider text-[#002b5c]">Vitrine, Selos & Busca</h4>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Selo Personalizado no Card</label>
+                                <input placeholder="Ex: Bivolt, 100% Algodão, Vegano" value={productForm.customBadge} onChange={e => setProductForm({ ...productForm, customBadge: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Tags de Busca (vírgula)</label>
+                                <input placeholder="lançamento, promoção, premium" value={productForm.tagsStr} onChange={e => setProductForm({ ...productForm, tagsStr: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Ordem na Vitrine</label>
+                                <input type="number" value={productForm.displayOrder} onChange={e => setProductForm({ ...productForm, displayOrder: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold" />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-black uppercase tracking-wider text-[#002b5c]">SEO (Google & WhatsApp)</h4>
+                              <button
+                                type="button"
+                                onClick={() => setProductForm(prev => ({ ...prev, slug: slugifyProduct(prev.name) }))}
+                                className="text-[10px] font-black text-[#002b5c] hover:underline"
+                              >
+                                Gerar slug do nome
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">URL Amigável (Slug)</label>
+                                <input placeholder="camiseta-oversized-preta" value={productForm.slug} onChange={e => setProductForm({ ...productForm, slug: slugifyProduct(e.target.value) })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-mono font-bold" />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Título SEO</label>
+                                <input placeholder="Título exibido no Google" value={productForm.seoTitle} onChange={e => setProductForm({ ...productForm, seoTitle: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold" />
+                              </div>
+                              <div className="sm:col-span-2 space-y-1">
+                                <label className="text-[9px] font-black uppercase text-slate-400 block ml-1">Descrição SEO (Meta Description)</label>
+                                <textarea rows={2} placeholder="Resumo até 160 caracteres para resultados de busca..." value={productForm.seoDescription} onChange={e => setProductForm({ ...productForm, seoDescription: e.target.value })} className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold resize-none" />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Ilustração opcional do topo do card */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                            <div className="flex items-center justify-between flex-wrap gap-2">
+                              <div>
+                                <label className="text-[10px] font-black uppercase text-slate-700 block">Ícone / Ilustração Opcional no Card</label>
+                                <p className="text-[10px] text-slate-400">Opcional — útil para ícones de aroma, sabor ou selo gráfico.</p>
+                              </div>
+                              <label className="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked={productForm.showFragrance} onChange={e => setProductForm({ ...productForm, showFragrance: e.target.checked })} className="accent-[#002b5c] w-4 h-4" />
+                                <span className="text-[10px] font-bold text-slate-600">Exibir no Card</span>
+                              </label>
+                            </div>
+                            <div className="flex gap-2 items-center">
+                              <input type="text" placeholder="URL da imagem..." value={productForm.fragranceIcon} onChange={e => setProductForm({ ...productForm, fragranceIcon: e.target.value })} className="flex-1 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-semibold" />
+                              <div className="relative">
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    try {
+                                      const compressed = await compressImage(file, 400, 0.8) as Blob;
+                                      const ext = file.name.split('.').pop();
+                                      const path = `products/icon_${Date.now()}.${ext}`;
+                                      const { error } = await supabase.storage.from('SB2B-images').upload(path, compressed, { contentType: file.type, upsert: true });
+                                      if (error) throw error;
+                                      const { data: urlData } = supabase.storage.from('SB2B-images').getPublicUrl(path);
+                                      setProductForm({ ...productForm, fragranceIcon: urlData.publicUrl });
+                                    } catch {
+                                      alert('Erro ao fazer upload do ícone.');
+                                    }
+                                  }}
+                                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                                />
+                                <button type="button" className="px-3.5 py-2 bg-[#002b5c] text-white rounded-xl text-[10px] font-black uppercase flex items-center gap-1.5">
+                                  <Upload size={13} /> Upload
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {productFormTab === 'sizes' && <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-200">
+                        {/* Eixos de Variação */}
+                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-2">
+                          <label className="text-[9px] font-black uppercase text-[#002b5c] tracking-widest block">Nome do(s) Eixo(s) de Variação</label>
+                          <input
+                            placeholder="Ex: Cor, Tamanho  |  Voltagem, Capacidade  |  Sabor, Peso"
+                            value={productForm.variationLabelsStr}
+                            onChange={e => setProductForm({ ...productForm, variationLabelsStr: e.target.value })}
+                            className="w-full bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl text-xs font-bold outline-none focus:bg-white focus:border-[#002b5c]"
+                          />
+                        </div>
+
                         <div className="space-y-3">
                           {productForm.sizes.map((s, idx) => (
                             <div key={idx} className="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80 space-y-2.5 hover:border-slate-300 transition-all">
@@ -749,9 +1315,83 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                             <span className="font-black uppercase">Estoque por Variação:</span> O campo <span className="font-bold">Est. Variação</span> é debitado automaticamente em pedidos aprovados e devolvido em cancelamentos. Se deixado vazio, a variação não terá controle de saldo individual.
                           </p>
                         </div>
+                          {/* Ficha Técnica Dinâmica (Atributos Chave-Valor) */}
+                          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3 mt-4">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <h4 className="text-xs font-black uppercase tracking-wider text-[#002b5c]">Ficha Técnica / Atributos Dinâmicos</h4>
+                                <p className="text-[10px] text-slate-400">Ex.: Material → Algodão 100% | Voltagem → Bivolt | Garantia → 12 meses</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setProductForm(prev => ({ ...prev, attributes: [...prev.attributes, { key: '', value: '' }] }))}
+                                className="px-3 py-1.5 rounded-lg bg-[#002b5c] text-white text-[10px] font-black uppercase flex items-center gap-1"
+                              >
+                                <Plus size={12} /> Atributo
+                              </button>
+                            </div>
+                            {productForm.attributes.length === 0 ? (
+                              <p className="text-xs text-slate-400 italic">Nenhum atributo técnico cadastrado.</p>
+                            ) : (
+                              <div className="space-y-2">
+                                {productForm.attributes.map((attr, idx) => (
+                                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                                    <input
+                                      placeholder="Característica (ex: Material)"
+                                      value={attr.key}
+                                      onChange={e => {
+                                        const next = [...productForm.attributes];
+                                        next[idx] = { ...next[idx], key: e.target.value };
+                                        setProductForm({ ...productForm, attributes: next });
+                                      }}
+                                      className="col-span-5 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                                    />
+                                    <input
+                                      placeholder="Valor (ex: Algodão 100%)"
+                                      value={attr.value}
+                                      onChange={e => {
+                                        const next = [...productForm.attributes];
+                                        next[idx] = { ...next[idx], value: e.target.value };
+                                        setProductForm({ ...productForm, attributes: next });
+                                      }}
+                                      className="col-span-6 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => setProductForm({ ...productForm, attributes: productForm.attributes.filter((_, i) => i !== idx) })}
+                                      className="col-span-1 p-1.5 text-red-500 hover:bg-red-50 rounded-lg flex justify-center"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                       </div>}
                     </div>
-                    <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex gap-3 justify-between items-center"><button type="button" onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="px-5 py-2.5 text-slate-400 font-black uppercase text-[10px] hover:text-red-500 transition-colors">Descartar</button><div className="flex gap-3">{productFormTab !== 'info' && <button type="button" onClick={() => setProductFormTab(productFormTab === 'tech' ? 'info' : 'sizes' ? 'tech' : 'info')} className="px-5 py-2.5 bg-white border border-slate-200 rounded-xl font-black uppercase text-[10px] hover:bg-slate-50 transition-all">Voltar</button>}{productFormTab !== 'sizes' ? <button type="button" onClick={() => setProductFormTab(productFormTab === 'info' ? 'tech' : 'sizes')} className="px-5 py-2.5 bg-[#002b5c] text-white rounded-xl font-black uppercase text-[10px] shadow hover:brightness-110 transition-all">Próximo</button> : <button type="submit" className="px-6 py-2.5 bg-emerald-600 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow hover:brightness-110 transition-all active:scale-95">{editingProduct ? 'Salvar' : 'Concluir'}</button>}</div></div>
+                    <div className="p-4 border-t border-slate-100 bg-white flex flex-wrap gap-3 justify-between items-center">
+                      <button type="button" onClick={() => { setShowAddProduct(false); setProductFormTab('info'); }} className="px-4 py-2.5 text-slate-400 font-black uppercase text-[10px] hover:text-red-500 transition-colors">Descartar</button>
+                      <div className="flex items-center gap-2">
+                        {(() => {
+                          const order: Array<'info' | 'sizes' | 'tech' | 'fiscal' | 'seo'> = ['info', 'sizes', 'tech', 'fiscal', 'seo'];
+                          const idx = order.indexOf(productFormTab);
+                          return (
+                            <>
+                              {idx > 0 && (
+                                <button type="button" onClick={() => setProductFormTab(order[idx - 1])} className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-black uppercase text-[10px] hover:bg-slate-100 transition-all">Voltar</button>
+                              )}
+                              {idx < order.length - 1 && (
+                                <button type="button" onClick={() => setProductFormTab(order[idx + 1])} className="px-4 py-2.5 bg-[#002b5c] text-white rounded-xl font-black uppercase text-[10px] shadow hover:brightness-110 transition-all">Próximo</button>
+                              )}
+                              <button type="submit" className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black uppercase text-[10px] tracking-widest shadow transition-all active:scale-95 flex items-center gap-1.5">
+                                <Save size={13} /> {editingProduct ? 'Salvar Alterações' : 'Cadastrar Produto'}
+                              </button>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
                     </form>
                   </div>
                 </div>
@@ -785,6 +1425,21 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                                     <p className="font-black text-slate-900 italic">{p.name}</p>
                                     <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                                       <p className="text-[10px] font-mono text-slate-400 uppercase tracking-tighter">#{p.id.toUpperCase()}</p>
+                                      {p.brand && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-slate-100 text-slate-700 border border-slate-200">{p.brand}</span>
+                                      )}
+                                      {p.productType && p.productType !== 'SIMPLE' && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-sky-50 text-[#002b5c] border border-sky-200">{PRODUCT_TYPE_LABELS[p.productType]}</span>
+                                      )}
+                                      {p.customBadge && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{p.customBadge}</span>
+                                      )}
+                                      {p.isFeatured && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-amber-50 text-amber-700 border border-amber-200">Destaque</span>
+                                      )}
+                                      {p.commissionable === false && !p.isAdhesionKit && !p.isMarketingKit && (
+                                        <span className="px-1.5 py-0.5 text-[8px] font-bold uppercase rounded bg-amber-100 text-amber-800 border border-amber-200">Sem Comissão</span>
+                                      )}
                                       {p.isAdhesionKit && (
                                         <span className="px-1.5 py-0.5 text-[8px] font-black uppercase rounded bg-emerald-100 text-emerald-800 border border-emerald-200">Kit Adesão</span>
                                       )}
@@ -807,10 +1462,24 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                               </td>
                               <td className="px-4 py-2.5"><p className="text-base font-black text-[#002b5c]">R$ {Number(p.price)}</p></td>
                               <td className="px-4 py-2.5">
-                                <div className="flex items-center gap-2">
-                                  <span className={`w-2 h-2 rounded-full ${p.stock > 10 ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
-                                  <p className="font-black">{p.stock} un</p>
-                                </div>
+                                {(() => {
+                                  const varEntries = p.variationStock ? Object.values(p.variationStock) : [];
+                                  if (varEntries.length === 0) {
+                                    return (
+                                      <div className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                        <p className="font-bold text-xs text-slate-500">Ilimitado</p>
+                                      </div>
+                                    );
+                                  }
+                                  const totalVarStock = varEntries.reduce((sum, v) => sum + Number(v || 0), 0);
+                                  return (
+                                    <div className="flex items-center gap-2">
+                                      <span className={`w-2 h-2 rounded-full ${totalVarStock > 10 ? 'bg-emerald-500' : totalVarStock > 0 ? 'bg-amber-500' : 'bg-red-500'}`}></span>
+                                      <p className="font-black">{totalVarStock} un</p>
+                                    </div>
+                                  );
+                                })()}
                               </td>
                               <td className="px-4 py-2.5">
                                 <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${p.is_enabled !== false ? 'bg-emerald-50 border-emerald-100 text-emerald-600' : 'bg-slate-50 border-slate-100 text-slate-400'}`}>
@@ -825,7 +1494,74 @@ const AdminProducts: React.FC<AdminProductsProps> = ({
                                       Object.entries(p.variationStock).forEach(([k, v]) => { stockMap[k] = v !== undefined && v !== null ? v.toString() : ''; });
                                     }
                                     setEditingProduct(p);
-                                    setProductForm({ ...p, sku: p.sku || '', ncm: p.ncm || '', cfop: p.cfop || '', cstCsosn: p.cstCsosn || '', price: p.price.toString(), stock: p.stock.toString(), description: p.description, usageInstructions: p.usageInstructions || '', importantInfo: p.importantInfo || '', includedItems: p.includedItems || '', sizes: p.sizes || [], sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [], weight: p.weight?.toString() || '', width: p.width?.toString() || '', height: p.height?.toString() || '', length: p.length?.toString() || '', variationDimensions: p.variationDimensions || {}, variationSkus: p.variationSkus || {}, variationImages: p.variationImages || {}, variationStock: stockMap, fragranceIcon: p.fragranceIcon || '', is_enabled: p.is_enabled !== false, showFragrance: p.showFragrance !== false, isMarketingKit: p.isMarketingKit || false, isOneTimePurchase: p.isOneTimePurchase || false, isAdhesionKit: p.isAdhesionKit || false }); setProductFormTab('info'); setShowAddProduct(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                                    setProductForm({
+                                      ...createEmptyProductForm(),
+                                      productType: p.productType || 'SIMPLE',
+                                      name: p.name || '',
+                                      brand: p.brand || '',
+                                      sku: p.sku || '',
+                                      gtinEan: p.gtinEan || '',
+                                      ncm: p.ncm || '',
+                                      cest: p.cest || '',
+                                      originCode: String(p.originCode ?? 0),
+                                      unitOfMeasure: p.unitOfMeasure || 'UN',
+                                      cfop: p.cfop || '',
+                                      cstCsosn: p.cstCsosn || '',
+                                      shortDescription: p.shortDescription || '',
+                                      description: p.description || '',
+                                      usageInstructions: p.usageInstructions || '',
+                                      importantInfo: p.importantInfo || '',
+                                      includedItems: p.includedItems || '',
+                                      price: p.price.toString(),
+                                      compareAtPrice: p.compareAtPrice ? p.compareAtPrice.toString() : '',
+                                      costPrice: p.costPrice !== undefined ? p.costPrice.toString() : '',
+                                      commissionable: p.commissionable ?? true,
+                                      customCommissionPercent: p.customCommissionPercent !== undefined ? p.customCommissionPercent.toString() : '',
+                                      categoryId: p.categoryId || '',
+                                      subCategoryId: p.subCategoryId || '',
+                                      images: p.images || [],
+                                      videoUrl: p.videoUrl || '',
+                                      stock: p.stock.toString(),
+                                      trackStock: p.trackStock ?? true,
+                                      allowBackorder: p.allowBackorder ?? false,
+                                      minStockAlert: String(p.minStockAlert ?? 5),
+                                      handlingDays: String(p.handlingDays ?? 0),
+                                      requiresShipping: p.requiresShipping ?? true,
+                                      freeShipping: p.freeShipping ?? false,
+                                      digitalFileUrl: p.digitalFileUrl || '',
+                                      minOrderQty: String(p.minOrderQty ?? 1),
+                                      maxOrderQty: p.maxOrderQty ? String(p.maxOrderQty) : '',
+                                      wholesaleTiers: (p.wholesaleTiers || []).map(t => ({ minQty: String(t.minQty), price: String(t.price) })),
+                                      kitItems: (p.kitItems || []).map(k => ({ productId: k.productId, quantity: String(k.quantity) })),
+                                      variationLabelsStr: (p.variationLabels || []).join(', '),
+                                      attributes: p.attributes || [],
+                                      tagsStr: (p.tags || []).join(', '),
+                                      customBadge: p.customBadge || '',
+                                      slug: p.slug || '',
+                                      seoTitle: p.seoTitle || '',
+                                      seoDescription: p.seoDescription || '',
+                                      isFeatured: p.isFeatured ?? false,
+                                      displayOrder: String(p.displayOrder ?? 0),
+                                      sizes: p.sizes || [],
+                                      sizePrices: p.sizePrices ? p.sizePrices.map(sp => sp.toString()) : [],
+                                      weight: p.weight?.toString() || '',
+                                      width: p.width?.toString() || '',
+                                      height: p.height?.toString() || '',
+                                      length: p.length?.toString() || '',
+                                      variationDimensions: p.variationDimensions || {},
+                                      variationSkus: p.variationSkus || {},
+                                      variationImages: p.variationImages || {},
+                                      variationStock: stockMap,
+                                      fragranceIcon: p.fragranceIcon || '',
+                                      is_enabled: p.is_enabled !== false,
+                                      showFragrance: p.showFragrance ?? false,
+                                      isMarketingKit: p.isMarketingKit || false,
+                                      isOneTimePurchase: p.isOneTimePurchase || false,
+                                      isAdhesionKit: p.isAdhesionKit || false,
+                                    });
+                                    setProductFormTab('info');
+                                    setShowAddProduct(true);
+                                  }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
                                   <button onClick={() => onDeleteProduct(p.id)} className="p-2 text-red-500 bg-red-50 rounded-lg"><Trash2 size={16} /></button>
                                 </div>
                               </td>

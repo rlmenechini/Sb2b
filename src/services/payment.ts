@@ -16,7 +16,7 @@ interface PixData {
  * Note: This is a client-side implementation for demonstration.
  * For production, consider using a dedicated Pix API.
  */
-export function generatePixData(pixKey: string, amount: number, description: string = 'ONBIO'): PixData {
+export function generatePixData(pixKey: string, amount: number, description: string = 'SB2B'): PixData {
     // Simplistic Pix Static QR Implementation (BRCode)
     const format = (id: string, value: string) => id + value.length.toString().padStart(2, '0') + value;
 
@@ -27,7 +27,7 @@ export function generatePixData(pixKey: string, amount: number, description: str
         format('53', '986'), // Transaction Currency (BRL)
         format('54', amount.toFixed(2)), // Transaction Amount
         format('58', 'BR'), // Country Code
-        format('59', 'ONBIO'), // Merchant Name
+        format('59', 'SB2B'), // Merchant Name
         format('60', 'BRAZIL'), // Merchant City
         format('62', format('05', description.substring(0, 25).replace(/\s/g, ''))), // Additional Data Field
     ].join('');

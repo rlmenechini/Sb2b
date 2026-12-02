@@ -68,6 +68,7 @@ interface AdminOrdersProps {
   commissions: Commission[];
   onUpdateOrder: (id: string, updates: Partial<Order>) => void;
   onUpdateOrderStatus: (id: string, newStatus: OrderStatus) => void;
+  onOrderAffiliateAssigned?: (orderId: string, affiliateId: string, managerId?: string, commissions?: Commission[]) => void;
   onLoadUsers?: () => void;
   totalOrdersCount?: number;
   isLoadingOrdersPage?: boolean;
@@ -78,7 +79,7 @@ interface AdminOrdersProps {
 }
 
 const AdminOrders: React.FC<AdminOrdersProps> = ({
-  orders, products, users, logisticsConfig, affiliateRequests, customization, campaigns, commissions, onUpdateOrder, onUpdateOrderStatus, onLoadUsers, totalOrdersCount, isLoadingOrdersPage, onLoadOrdersPage, onLoadAllOrders, setErrorMessage, setSuccessMessage
+  orders, products, users, logisticsConfig, affiliateRequests, customization, campaigns, commissions, onUpdateOrder, onUpdateOrderStatus, onOrderAffiliateAssigned, onLoadUsers, totalOrdersCount, isLoadingOrdersPage, onLoadOrdersPage, onLoadAllOrders, setErrorMessage, setSuccessMessage
 }) => {
   const [orderSearchTerm, setOrderSearchTerm] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderStatus | 'ALL'>('ALL');
@@ -94,6 +95,113 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
   });
   const [selectedOrderForView, setSelectedOrderForView] = useState<Order | null>(null);
   const [orderViewTab, setOrderViewTab] = useState<'logistics' | 'items' | 'buyer' | 'payment'>('logistics');
+  const [assignAffiliateId, setAssignAffiliateId] = useState('');
+  const [assignAffiliateSearch, setAssignAffiliateSearch] = useState('');
+  const [isAssigningAffiliate, setIsAssigningAffiliate] = useState(false);
+
+  // Garante que a lista completa de usuários/afiliadas esteja carregada ao inspecionar um pedido de Venda Direta
+  useEffect(() => {
+    if (selectedOrderForView && !selectedOrderForView.affiliateId && !selectedOrderForView.managerId && onLoadUsers) {
+      onLoadUsers();
+    }
+    setAssignAffiliateId('');
+    setAssignAffiliateSearch('');
+  }, [selectedOrderForView?.id]);
+
+  const eligibleAffiliates = useMemo(() => {
+    const PARTNER_ROLES = ['AFFILIATE', 'MANAGER', 'SUPERVISORA', 'EMBAIXADORA', 'DIRETORA_EXECUTIVA'];
+    const q = assignAffiliateSearch.trim().toLowerCase();
+    return (users || [])
+      .filter(u => u && !u.deletedAt && PARTNER_ROLES.includes(String(u.role)))
+      .filter(u => {
+        if (!q) return true;
+        return (
+          (u.name || '').toLowerCase().includes(q) ||
+          (u.email || '').toLowerCase().includes(q) ||
+          (u.affiliateCode || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [users, assignAffiliateSearch]);
+
+  const getAffiliateUplineChain = (startAffiliateId: string): User[] => {
+    const chain: User[] = [];
+    const visited = new Set<string>();
+    let currId: string | undefined = startAffiliateId;
+    while (currId && !visited.has(currId) && chain.length < 5) {
+      visited.add(currId);
+      const found = users.find(u => u.id === currId);
+      if (!found) break;
+      chain.push(found);
+      currId = found.managerId;
+    }
+    return chain;
+  };
+
+  const handleAssignDirectSaleAffiliate = async () => {
+    if (!selectedOrderForView || !assignAffiliateId) return;
+    if (selectedOrderForView.affiliateId || selectedOrderForView.managerId) {
+      setErrorMessage('Este pedido já possui afiliado/gestor vinculado.');
+      return;
+    }
+
+    const chosen = users.find(u => u.id === assignAffiliateId);
+    const willCalcNow = ![OrderStatus.PENDING, OrderStatus.CANCELLED, OrderStatus.REFUNDED].includes(selectedOrderForView.status);
+    const confirmMsg = willCalcNow
+      ? `Atribuir o pedido #${selectedOrderForView.id.slice(-8).toUpperCase()} para "${chosen?.name}"?\n\nAs comissões serão calculadas imediatamente para toda a estrutura da afiliada e esta ação não poderá ser desfeita.`
+      : `Atribuir o pedido #${selectedOrderForView.id.slice(-8).toUpperCase()} para "${chosen?.name}"?\n\nAs comissões serão calculadas automaticamente para toda a estrutura assim que o pagamento for aprovado.`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setIsAssigningAffiliate(true);
+    setErrorMessage(null);
+    try {
+      const { data, error } = await supabase.rpc('admin_assign_order_affiliate', {
+        p_order_id: selectedOrderForView.id,
+        p_affiliate_id: assignAffiliateId,
+      });
+      if (error) throw error;
+
+      const returnedComms: Commission[] = Array.isArray(data?.commissions)
+        ? data.commissions.map((c: any) => ({
+            id: c.id,
+            orderId: c.orderId,
+            userId: c.userId,
+            amount: parseFloat(c.amount),
+            type: c.type,
+            status: c.status,
+            releaseDate: c.releaseDate,
+            paymentDate: c.paymentDate,
+          }))
+        : [];
+
+      const updatedOrder: Order = {
+        ...selectedOrderForView,
+        affiliateId: data.affiliate_id,
+        managerId: data.manager_id || undefined,
+        commissionCalculated: Boolean(data.commissions_calculated),
+      };
+      setSelectedOrderForView(updatedOrder);
+      setAssignAffiliateId('');
+      setAssignAffiliateSearch('');
+
+      if (onOrderAffiliateAssigned) {
+        onOrderAffiliateAssigned(selectedOrderForView.id, data.affiliate_id, data.manager_id || undefined, returnedComms);
+      }
+
+      if (data.commissions_count > 0) {
+        setSuccessMessage(
+          `Afiliado "${data.affiliate_name}" atribuído! ${data.commissions_count} comissão(ões) calculada(s) para a estrutura (total R$ ${formatCurrency(data.total_commission_amount)}).`
+        );
+      } else {
+        setSuccessMessage(`Afiliado "${data.affiliate_name}" atribuído ao pedido com sucesso!`);
+      }
+    } catch (err: any) {
+      console.error('[AdminOrders] Erro ao atribuir afiliado:', err);
+      setErrorMessage(err?.message || 'Erro ao atribuir afiliado ao pedido.');
+    } finally {
+      setIsAssigningAffiliate(false);
+    }
+  };
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [isBulkGeneratingLabels, setIsBulkGeneratingLabels] = useState(false);
   // Stores the orderId currently being generated to disable only that row's button
@@ -242,13 +350,13 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
       return;
     }
 
-    let admin = users.find(u => u.email === 'contato@onbio.eco.br');
+    let admin = users.find(u => u.role === 'ADMIN' && u.address);
     if (!admin || !admin.address) {
       admin = users.find(u => u.role === UserRole.ADMIN && u.address);
     }
 
     if (!admin || !admin.address) {
-      alert("Configure o endereço do usuário contato@onbio.eco.br ou de um Administrador para ser usado como Remetente.");
+      alert("Configure o endereço de um usuário Administrador para ser usado como Remetente.");
       return;
     }
 
@@ -468,9 +576,9 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
 
         const pkgOrderData: any = {
           from: {
-            name: customization.logo ? "Onbio Oficial" : (admin.name.trim().includes(' ') ? admin.name : `Loja ${admin.name}`),
+            name: admin.name.trim().includes(' ') ? admin.name : `Loja ${admin.name}`,
             document: admin.cpf || '00000000000',
-            email: admin.email || 'contato@onbio.eco.br',
+            email: admin.email || 'admin@sistema.local',
             phone: (admin.phone || '11999999999').replace(/\D/g, ''),
             address: admin.address.street,
             number: (admin.address.number || '0').toString().substring(0, 10),
@@ -599,7 +707,7 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
         trackingHistory: [
           {
             status: "ETIQUETA GERADA",
-            location: "Onbio - Guarulhos/SP",
+            location: "Centro de Distribuição",
             date: new Date().toLocaleString('pt-BR'),
             description: `${generatedLabels.length > 1 ? `${generatedLabels.length} etiquetas emitidas` : 'Etiqueta emitida'} via Super Frete (${usedCarrierName}).`
           }
@@ -1417,10 +1525,12 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                           const isBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed && balanceUsed > 0 && (!o.paymentMethod || (o.paymentMethod === 'MERCADO_PAGO' && (!o.paymentId || o.total === 0))));
                           const hasPartBalance = balanceUsed && balanceUsed > 0;
 
-                          let label = o.paymentMethod === 'PIX' ? 'PIX' :
-                            (o.paymentMethod === 'MERCADO_PAGO' || o.paymentMethod === 'CARD') ? 'Cartão' :
-                              o.paymentMethod === 'BOLETO' ? 'Boleto' :
-                                isBalance ? 'Saldo' : o.paymentMethod || '---';
+                          let label = rawMethod === 'PIX' ? 'PIX' :
+                            rawMethod === 'CARD_PIX' ? 'Cartão + Pix' :
+                              rawMethod === 'CARD_CARD' ? '2 Cartões' :
+                                (rawMethod === 'MERCADO_PAGO' || rawMethod === 'CARD') ? 'Cartão' :
+                                  rawMethod === 'BOLETO' ? 'Boleto' :
+                                    isBalance ? 'Saldo' : o.paymentMethod || '---';
 
                           return (
                             <div className="space-y-0.5">
@@ -1889,10 +1999,12 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                           const isFullBalance = rawMethod === 'COMMISSION_BALANCE' || rawMethod === 'SALDO' || (balanceUsed > 0 && gatewayAmount === 0);
                           const isSplit = balanceUsed > 0 && gatewayAmount > 0;
 
-                          let gatewayLabel = selectedOrderForView.paymentMethod === 'PIX' ? 'PIX' :
-                            (selectedOrderForView.paymentMethod === 'MERCADO_PAGO' || selectedOrderForView.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
-                              selectedOrderForView.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
-                                isFullBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || 'Outro';
+                          let gatewayLabel = rawMethod === 'PIX' ? 'PIX' :
+                            rawMethod === 'CARD_PIX' ? 'Cartão + Pix' :
+                              rawMethod === 'CARD_CARD' ? '2 Cartões' :
+                                (rawMethod === 'MERCADO_PAGO' || rawMethod === 'CARD') ? 'Cartão de Crédito' :
+                                  rawMethod === 'BOLETO' ? 'Boleto Bancário' :
+                                    isFullBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || 'Outro';
 
                           return (
                             <>
@@ -1968,21 +2080,108 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                     {(() => {
                       const manager = users.find(u => u.id === selectedOrderForView.managerId);
                       const affiliate = users.find(u => u.id === selectedOrderForView.affiliateId);
+                      const isDirectSale = !selectedOrderForView.affiliateId && !selectedOrderForView.managerId;
+                      const isBlockedStatus = selectedOrderForView.status === OrderStatus.CANCELLED || selectedOrderForView.status === OrderStatus.REFUNDED;
+                      const orderComms = (commissions || []).filter(c => c.orderId === selectedOrderForView.id);
+                      const previewChain = assignAffiliateId ? getAffiliateUplineChain(assignAffiliateId) : [];
                       return (
                         <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
-                          <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
-                              <Layers size={14} className="text-[#002b5c]" />
+                          <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                <Layers size={14} className="text-[#002b5c]" />
+                              </div>
+                              <p className="text-xs font-black uppercase text-slate-800 tracking-wider">Rede de Indicação</p>
                             </div>
-                            <p className="text-xs font-black uppercase text-slate-800 tracking-wider">Rede de Indicação</p>
+                            {isDirectSale && (
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
+                                Venda Direta
+                              </span>
+                            )}
                           </div>
-                          <div className="p-3.5 space-y-2">
-                            {!manager && !affiliate ? (
-                              <div className="flex flex-col items-center justify-center py-4 gap-2">
-                                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
-                                  <Layers size={16} className="text-slate-300" />
+                          <div className="p-3.5 space-y-3">
+                            {isDirectSale ? (
+                              <div className="space-y-3">
+                                <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                                  <div className="w-8 h-8 rounded-full bg-slate-200/70 flex items-center justify-center shrink-0">
+                                    <Layers size={14} className="text-slate-500" />
+                                  </div>
+                                  <div className="leading-tight">
+                                    <p className="text-[10px] font-black text-slate-700 uppercase">Venda Direta (Sem Indicação)</p>
+                                    <p className="text-[10px] text-slate-500">
+                                      {isBlockedStatus
+                                        ? 'Atribuição indisponível para pedidos cancelados ou reembolsados.'
+                                        : 'Você pode atribuir um afiliado abaixo para gerar as comissões da estrutura.'}
+                                    </p>
+                                  </div>
                                 </div>
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest text-center">Venda Direta<br />Sem Indicação</p>
+
+                                {!isBlockedStatus && (
+                                  <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                                    <label className="text-[9px] font-black uppercase tracking-widest text-[#002b5c] block">
+                                      Atribuir Afiliado ao Pedido
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={assignAffiliateSearch}
+                                      onChange={(e) => setAssignAffiliateSearch(e.target.value)}
+                                      placeholder="Filtrar afiliado por nome, e-mail ou código..."
+                                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-[#002b5c] outline-none"
+                                    />
+                                    <select
+                                      value={assignAffiliateId}
+                                      onChange={(e) => setAssignAffiliateId(e.target.value)}
+                                      className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:border-[#002b5c] outline-none"
+                                    >
+                                      <option value="">Selecione um afiliado / gestor ({eligibleAffiliates.length})...</option>
+                                      {eligibleAffiliates.map(u => (
+                                        <option key={u.id} value={u.id}>
+                                          {u.name} {u.affiliateCode ? `(${u.affiliateCode})` : ''} — {u.role}
+                                        </option>
+                                      ))}
+                                    </select>
+
+                                    {previewChain.length > 0 && (
+                                      <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+                                        <p className="text-[9px] font-black uppercase tracking-wider text-emerald-800">
+                                          Estrutura que receberá comissão:
+                                        </p>
+                                        <div className="space-y-1">
+                                          {previewChain.map((node, idx) => (
+                                            <div key={node.id} className="flex items-center justify-between text-[10px]">
+                                              <span className="font-bold text-slate-800 truncate">
+                                                {idx === 0 ? 'Vendedora (Direta)' : `${idx}º Nível (Indireta)`}: {node.name}
+                                              </span>
+                                              <span className="text-[9px] font-bold text-emerald-700 uppercase ml-2 shrink-0">
+                                                {node.role}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      disabled={!assignAffiliateId || isAssigningAffiliate}
+                                      onClick={handleAssignDirectSaleAffiliate}
+                                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-sm"
+                                    >
+                                      {isAssigningAffiliate ? (
+                                        <>
+                                          <RefreshCw size={13} className="animate-spin" /> Atribuindo e Calculando...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <CheckCircle size={13} />
+                                          {selectedOrderForView.status === OrderStatus.PENDING
+                                            ? 'Atribuir Afiliado (Comissão ao Aprovar)'
+                                            : 'Atribuir Afiliado e Calcular Comissões'}
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               <div className="space-y-2">
@@ -2008,6 +2207,24 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                                       <p className="font-extrabold text-[11px] text-slate-800 uppercase truncate leading-none mb-0.5">{affiliate.name}</p>
                                       <p className="text-[8px] text-slate-400 font-medium truncate">{affiliate.email}</p>
                                     </div>
+                                  </div>
+                                )}
+                                {orderComms.length > 0 && (
+                                  <div className="pt-2 border-t border-slate-100 space-y-1">
+                                    <p className="text-[9px] font-black uppercase tracking-wider text-emerald-700">
+                                      Comissões Geradas ({orderComms.length})
+                                    </p>
+                                    {orderComms.map(c => {
+                                      const u = users.find(usr => usr.id === c.userId);
+                                      return (
+                                        <div key={c.id} className="flex items-center justify-between text-[10px] bg-emerald-50/50 px-2.5 py-1.5 rounded-lg border border-emerald-100">
+                                          <span className="font-bold text-slate-700 truncate">
+                                            {u?.name || c.userId} <span className="text-[9px] text-slate-400">({c.type === 'DIRECT' ? 'Direta' : 'Indireta'})</span>
+                                          </span>
+                                          <span className="font-black text-emerald-700 ml-2 shrink-0">R$ {formatCurrency(c.amount)}</span>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 )}
                               </div>
@@ -2279,10 +2496,16 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                     const hasBalance = isFullBalance || balanceUsed > 0;
                     const hasGateway = gatewayAmount > 0 || !!selectedOrderForView.paymentId || !isFullBalance;
 
-                    let gatewayLabel = selectedOrderForView.paymentMethod === 'PIX' ? 'PIX' :
-                      (selectedOrderForView.paymentMethod === 'MERCADO_PAGO' || selectedOrderForView.paymentMethod === 'CARD') ? 'Cartão de Crédito' :
-                        selectedOrderForView.paymentMethod === 'BOLETO' ? 'Boleto Bancário' :
-                          isFullBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || 'Gateway';
+                    let gatewayLabel = rawMethod === 'PIX' ? 'PIX' :
+                      rawMethod === 'CARD_PIX' ? 'Cartão + Pix' :
+                        rawMethod === 'CARD_CARD' ? '2 Cartões' :
+                          (rawMethod === 'MERCADO_PAGO' || rawMethod === 'CARD') ? 'Cartão de Crédito' :
+                            rawMethod === 'BOLETO' ? 'Boleto Bancário' :
+                              isFullBalance ? 'Saldo de Comissões' : selectedOrderForView.paymentMethod || 'Gateway';
+
+                    const splitPaymentsList: any[] = Array.isArray(selectedOrderForView.payment_data?.splitPayments)
+                      ? selectedOrderForView.payment_data.splitPayments
+                      : [];
 
                     const isApproved = selectedOrderForView.status === OrderStatus.APPROVED ||
                       selectedOrderForView.status === OrderStatus.LABEL_GENERATED ||
@@ -2355,6 +2578,43 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                                 </div>
                               )}
                             </div>
+
+                            {splitPaymentsList.length > 0 && (
+                              <div className="pt-2 border-t border-slate-100 space-y-2">
+                                <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                                  Detalhamento do Pagamento Dividido ({gatewayLabel})
+                                </p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {splitPaymentsList.map((sp: any, idx: number) => {
+                                    const st = String(sp.status || 'pending').toLowerCase();
+                                    const stLabel = st === 'approved' ? 'Aprovado' : st === 'refunded' ? 'Estornado' : (st === 'rejected' || st === 'cancelled') ? 'Recusado/Cancelado' : 'Pendente';
+                                    const stCls = st === 'approved'
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                      : st === 'refunded'
+                                        ? 'bg-slate-200 text-slate-700 border-slate-300'
+                                        : (st === 'rejected' || st === 'cancelled')
+                                          ? 'bg-rose-100 text-rose-700 border-rose-200'
+                                          : 'bg-amber-100 text-amber-800 border-amber-200';
+                                    return (
+                                      <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1">
+                                        <div className="flex items-center justify-between gap-1">
+                                          <span className="text-[9px] font-black uppercase text-[#002b5c]">
+                                            Parte {sp.index || idx + 1}: {sp.method === 'PIX' ? 'PIX' : `Cartão${sp.installments > 1 ? ` (${sp.installments}x)` : ''}`}
+                                          </span>
+                                          <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded border ${stCls}`}>
+                                            {stLabel}
+                                          </span>
+                                        </div>
+                                        <p className="text-sm font-black text-slate-900">R$ {formatCurrency(Number(sp.amount || 0))}</p>
+                                        {sp.payment_id && (
+                                          <p className="text-[9px] font-mono text-slate-500 truncate">MP ID: {sp.payment_id}</p>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </section>
 
