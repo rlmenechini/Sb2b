@@ -3,12 +3,39 @@ import {
   Building2, Plus, Search, RefreshCw, ExternalLink, Settings, Edit3,
   PauseCircle, PlayCircle, CheckCircle2, AlertTriangle, XCircle, Clock,
   DollarSign, Percent, Users, Package, ShoppingCart, Globe, Copy, Check,
-  Upload, X, ShieldCheck, Eye, EyeOff, KeyRound, Calendar, Layers
+  Upload, X, ShieldCheck, Eye, EyeOff, KeyRound, Calendar, Layers, Coins,
+  Database, Receipt, Landmark
 } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
 import { formatCurrency } from '../src/utils/formatters';
-import { TenantModules, TenantOverview, TenantStatus } from '../types';
+import { TenantBillingModel, TenantModules, TenantOverview, TenantStatus } from '../types';
 import { useTenant } from '../src/contexts/TenantContext';
+
+const BILLING_MODEL_OPTIONS: Array<{
+  value: TenantBillingModel;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    value: 'PERCENT_SALES',
+    label: '% sobre Vendas',
+    shortLabel: '% Vendas',
+    description: 'Percentual calculado sobre o volume de pedidos pagos do cliente.',
+  },
+  {
+    value: 'COMMISSION_RETENTION',
+    label: 'Custeio via 1ªs Comissões',
+    shortLabel: '1ªs Comissões',
+    description: 'As primeiras comissões do mês de cada Afiliado/Gestor custeiam a plataforma até o teto R$.',
+  },
+  {
+    value: 'HYBRID',
+    label: 'Híbrido (Ambos)',
+    shortLabel: '% + 1ªs Comissões',
+    description: 'Combina % sobre vendas realizadas com o custeio mensal via 1ªs comissões dos parceiros.',
+  },
+];
 
 interface SuperAdminTenantsViewProps {
   onOpenStore?: () => void;
@@ -112,6 +139,54 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
   const [requireResetOnLogin, setRequireResetOnLogin] = useState(true);
   const [resettingPassword, setResettingPassword] = useState(false);
 
+  // Geração manual de cobrança (Saques Parceiros)
+  const [generatingBillingId, setGeneratingBillingId] = useState<string | null>(null);
+
+  // Modal Dados PIX / Bancários da Plataforma (Override sobre Super Admin)
+  const [pixModalOpen, setPixModalOpen] = useState(false);
+  const [pixLoading, setPixLoading] = useState(false);
+  const [pixSaving, setPixSaving] = useState(false);
+  const [pixForm, setPixForm] = useState({
+    beneficiaryName: 'Plataforma SB2B',
+    overridePixKey: '',
+    overrideBankName: '',
+    overrideAgency: '',
+    overrideAccount: '',
+    superAdminPixKey: '',
+    superAdminBankName: '',
+    effectivePixKey: '',
+    effectiveBankName: '',
+  });
+
+  // Modal Equipe Super Admin
+  const [saModalOpen, setSaModalOpen] = useState(false);
+  const [saLoading, setSaLoading] = useState(false);
+  const [saSaving, setSaSaving] = useState(false);
+  const [saList, setSaList] = useState<Array<{
+    id: string;
+    auth_id?: string;
+    name: string;
+    email: string;
+    phone?: string | null;
+    joined_at?: string;
+    deleted_at?: string | null;
+    is_self?: boolean;
+  }>>([]);
+  const [saForm, setSaForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    password: '',
+    requireReset: true,
+  });
+  const [showSaPassword, setShowSaPassword] = useState(true);
+  const [saModalError, setSaModalError] = useState<string | null>(null);
+  const [saCredentialsBanner, setSaCredentialsBanner] = useState<{
+    title: string;
+    email: string;
+    password: string;
+  } | null>(null);
+
   const [form, setForm] = useState({
     name: '',
     legal_name: '',
@@ -123,7 +198,10 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     owner_email: '',
     owner_phone: '',
     status: 'ACTIVE' as TenantStatus,
+    billing_model: 'PERCENT_SALES' as TenantBillingModel,
     platform_fee_percent: '3.00',
+    monthly_commission_fee_amount: '0.00',
+    database_cost_amount: '0.00',
     billing_cycle_day: '5',
     next_due_date: '',
     notes: '',
@@ -156,12 +234,25 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
       const mapped: TenantOverview[] = (data || []).map((row: any) => ({
         ...row,
         platform_fee_percent: Number(row.platform_fee_percent || 0),
+        billing_model: (row.billing_model || 'PERCENT_SALES') as TenantBillingModel,
+        monthly_commission_fee_amount: Number(row.monthly_commission_fee_amount || 0),
+        database_cost_amount: Number(row.database_cost_amount || 0),
         users_count: Number(row.users_count || 0),
         products_count: Number(row.products_count || 0),
         orders_count: Number(row.orders_count || 0),
         paid_orders_count: Number(row.paid_orders_count || 0),
         gmv_total: Number(row.gmv_total || 0),
         platform_fee_due: Number(row.platform_fee_due || 0),
+        platform_fee_pending: Number(row.platform_fee_pending || 0),
+        platform_fee_available: Number(row.platform_fee_available || 0),
+        platform_retention_due: Number(row.platform_retention_due || 0),
+        platform_retention_pending: Number(row.platform_retention_pending || 0),
+        platform_retention_available: Number(row.platform_retention_available || 0),
+        retained_partners_count: Number(row.retained_partners_count || 0),
+        total_platform_due: Number(row.total_platform_due ?? (Number(row.platform_fee_due || 0) + Number(row.platform_retention_due || 0) + Number(row.database_cost_amount || 0))),
+        next_billing_available_total: Number(row.next_billing_available_total ?? (Number(row.platform_fee_available || 0) + Number(row.platform_retention_available || 0) + Number(row.database_cost_amount || 0))),
+        open_billing_withdrawals_count: Number(row.open_billing_withdrawals_count || 0),
+        open_billing_withdrawals_total: Number(row.open_billing_withdrawals_total || 0),
         enabled_modules: { ...DEFAULT_MODULES, ...(row.enabled_modules || {}) },
       }));
       setTenants(mapped);
@@ -183,11 +274,45 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     const trial = tenants.filter(t => t.status === 'TRIAL').length;
     const suspended = tenants.filter(t => t.status === 'SUSPENDED' || t.status === 'CANCELLED').length;
     const totalGmv = tenants.reduce((acc, t) => acc + t.gmv_total, 0);
-    const totalPlatformRevenue = tenants.reduce((acc, t) => acc + t.platform_fee_due, 0);
+    const totalSalesFeePending = tenants.reduce((acc, t) => acc + t.platform_fee_pending, 0);
+    const totalSalesFeeAvailable = tenants.reduce((acc, t) => acc + t.platform_fee_available, 0);
+    const totalRetentionPending = tenants.reduce((acc, t) => acc + t.platform_retention_pending, 0);
+    const totalRetentionAvailable = tenants.reduce((acc, t) => acc + t.platform_retention_available, 0);
+    const totalDatabaseCost = tenants.reduce((acc, t) => acc + t.database_cost_amount, 0);
+    const totalNextBillingAvailable = tenants.reduce((acc, t) => acc + t.next_billing_available_total, 0);
+    const totalOpenWithdrawalsCount = tenants.reduce((acc, t) => acc + t.open_billing_withdrawals_count, 0);
+    const totalOpenWithdrawalsAmount = tenants.reduce((acc, t) => acc + t.open_billing_withdrawals_total, 0);
+    const totalSalesFeeRevenue = tenants.reduce((acc, t) => acc + t.platform_fee_due, 0);
+    const totalRetentionRevenue = tenants.reduce((acc, t) => acc + t.platform_retention_due, 0);
+    const totalPlatformRevenue = tenants.reduce((acc, t) => acc + t.total_platform_due, 0);
+    const totalRetainedPartners = tenants.reduce((acc, t) => acc + t.retained_partners_count, 0);
+    const retentionTenantsCount = tenants.filter(
+      t => (t.billing_model === 'COMMISSION_RETENTION' || t.billing_model === 'HYBRID') && t.monthly_commission_fee_amount > 0
+    ).length;
     const avgFee = total > 0
       ? tenants.reduce((acc, t) => acc + t.platform_fee_percent, 0) / total
       : 0;
-    return { total, active, trial, suspended, totalGmv, totalPlatformRevenue, avgFee };
+    return {
+      total,
+      active,
+      trial,
+      suspended,
+      totalGmv,
+      totalSalesFeePending,
+      totalSalesFeeAvailable,
+      totalRetentionPending,
+      totalRetentionAvailable,
+      totalDatabaseCost,
+      totalNextBillingAvailable,
+      totalOpenWithdrawalsCount,
+      totalOpenWithdrawalsAmount,
+      totalSalesFeeRevenue,
+      totalRetentionRevenue,
+      totalPlatformRevenue,
+      totalRetainedPartners,
+      retentionTenantsCount,
+      avgFee,
+    };
   }, [tenants]);
 
   const filteredTenants = useMemo(() => {
@@ -220,7 +345,10 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
       owner_email: '',
       owner_phone: '',
       status: 'ACTIVE',
+      billing_model: 'PERCENT_SALES',
       platform_fee_percent: '3.00',
+      monthly_commission_fee_amount: '0.00',
+      database_cost_amount: '0.00',
       billing_cycle_day: '5',
       next_due_date: '',
       notes: '',
@@ -246,7 +374,10 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
       owner_email: t.owner_email || '',
       owner_phone: t.owner_phone || '',
       status: t.status,
+      billing_model: t.billing_model || 'PERCENT_SALES',
       platform_fee_percent: Number(t.platform_fee_percent || 0).toFixed(2),
+      monthly_commission_fee_amount: Number(t.monthly_commission_fee_amount || 0).toFixed(2),
+      database_cost_amount: Number(t.database_cost_amount || 0).toFixed(2),
       billing_cycle_day: String(t.billing_cycle_day || 5),
       next_due_date: t.next_due_date || '',
       notes: t.notes || '',
@@ -289,10 +420,29 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     setSuccessMsg(null);
 
     try {
-      const feeNum = parseFloat(form.platform_fee_percent.replace(',', '.'));
+      const usesPercent = form.billing_model === 'PERCENT_SALES' || form.billing_model === 'HYBRID';
+      const usesRetention = form.billing_model === 'COMMISSION_RETENTION' || form.billing_model === 'HYBRID';
+
+      const feeNum = usesPercent ? parseFloat(form.platform_fee_percent.replace(',', '.')) : 0;
       if (isNaN(feeNum) || feeNum < 0 || feeNum > 100) {
         throw new Error('Informe um percentual sobre vendas válido entre 0% e 100%.');
       }
+
+      const monthlyRetentionNum = usesRetention
+        ? parseFloat((form.monthly_commission_fee_amount || '0').replace(',', '.'))
+        : 0;
+      if (isNaN(monthlyRetentionNum) || monthlyRetentionNum < 0) {
+        throw new Error('Informe um valor mensal de custeio (R$) válido.');
+      }
+      if (usesRetention && monthlyRetentionNum <= 0) {
+        throw new Error('Informe um valor mensal maior que R$ 0,00 para o custeio via primeiras comissões.');
+      }
+
+      const dbCostNum = parseFloat((form.database_cost_amount || '0').replace(',', '.'));
+      if (isNaN(dbCostNum) || dbCostNum < 0) {
+        throw new Error('Informe um custo mensal de banco de dados (R$) válido.');
+      }
+
       const cycleDay = Math.min(28, Math.max(1, parseInt(form.billing_cycle_day || '5', 10) || 5));
 
       if (editingTenant) {
@@ -313,6 +463,9 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
           p_next_due_date: form.next_due_date || null,
           p_enabled_modules: form.enabled_modules,
           p_notes: form.notes || null,
+          p_billing_model: form.billing_model,
+          p_monthly_commission_fee_amount: monthlyRetentionNum,
+          p_database_cost_amount: dbCostNum,
         });
         if (error) throw error;
         setSuccessMsg(`Cliente "${form.name}" atualizado com sucesso.`);
@@ -348,6 +501,9 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
           p_next_due_date: form.next_due_date || null,
           p_enabled_modules: form.enabled_modules,
           p_notes: form.notes || null,
+          p_billing_model: form.billing_model,
+          p_monthly_commission_fee_amount: monthlyRetentionNum,
+          p_database_cost_amount: dbCostNum,
         });
         if (error) throw error;
 
@@ -395,6 +551,9 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
         p_next_due_date: t.next_due_date || null,
         p_enabled_modules: t.enabled_modules,
         p_notes: t.notes || null,
+        p_billing_model: t.billing_model || 'PERCENT_SALES',
+        p_monthly_commission_fee_amount: t.monthly_commission_fee_amount || 0,
+        p_database_cost_amount: t.database_cost_amount || 0,
       });
       if (error) throw error;
       setSuccessMsg(`Cliente "${t.name}" alterado para ${STATUS_META[nextStatus].label}.`);
@@ -411,6 +570,214 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     navigator.clipboard.writeText(url);
     setCopiedSlug(t.slug);
     setTimeout(() => setCopiedSlug(null), 2000);
+  };
+
+  const openPixModal = async () => {
+    setPixModalOpen(true);
+    setPixLoading(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('get_platform_billing_settings');
+      if (error) throw error;
+      if (data && typeof data === 'object') {
+        setPixForm({
+          beneficiaryName: (data as any).beneficiaryName || 'Plataforma SB2B',
+          overridePixKey: (data as any).overridePixKey || '',
+          overrideBankName: (data as any).overrideBankName || '',
+          overrideAgency: (data as any).overrideAgency || '',
+          overrideAccount: (data as any).overrideAccount || '',
+          superAdminPixKey: (data as any).superAdminPixKey || '',
+          superAdminBankName: (data as any).superAdminBankName || '',
+          effectivePixKey: (data as any).effectivePixKey || '',
+          effectiveBankName: (data as any).effectiveBankName || '',
+        });
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao carregar dados bancários/PIX da plataforma.');
+    } finally {
+      setPixLoading(false);
+    }
+  };
+
+  const handleSavePixSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPixSaving(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('upsert_platform_billing_settings', {
+        p_beneficiary_name: pixForm.beneficiaryName,
+        p_pix_key: pixForm.overridePixKey || null,
+        p_bank_name: pixForm.overrideBankName || null,
+        p_agency: pixForm.overrideAgency || null,
+        p_account: pixForm.overrideAccount || null,
+      });
+      if (error) throw error;
+      if (data && typeof data === 'object') {
+        setPixForm(prev => ({
+          ...prev,
+          effectivePixKey: (data as any).effectivePixKey || '',
+          effectiveBankName: (data as any).effectiveBankName || '',
+        }));
+      }
+      setSuccessMsg('Dados bancários/PIX da plataforma salvos com sucesso!');
+      setPixModalOpen(false);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao salvar dados PIX da plataforma.');
+    } finally {
+      setPixSaving(false);
+    }
+  };
+
+  const handleGenerateBilling = async (t: TenantOverview) => {
+    const dueLabel = t.next_due_date
+      ? new Date(t.next_due_date + 'T12:00:00').toLocaleDateString('pt-BR')
+      : new Date().toLocaleDateString('pt-BR');
+
+    const lines = [
+      `Gerar registro em "Saques Parceiros" do cliente "${t.name}"?`,
+      ``,
+      `• % Vendas Disponível (> 7 dias CDC): R$ ${formatCurrency(t.platform_fee_available)}`,
+      `• % Vendas Pendente (≤ 7 dias — fica p/ próximo ciclo): R$ ${formatCurrency(t.platform_fee_pending)}`,
+      `• Custeio 1ªs Comissões Disponível (> 7 dias): R$ ${formatCurrency(t.platform_retention_available)}`,
+      `• Custo Mensal Banco de Dados: R$ ${formatCurrency(t.database_cost_amount)}`,
+      `-----------------------------------------`,
+      `TOTAL A COBRAR AGORA: R$ ${formatCurrency(t.next_billing_available_total)}`,
+      `Vencimento: ${dueLabel} (próximo vencimento avançará +1 mês)`,
+    ];
+
+    if (!window.confirm(lines.join('\n'))) return;
+
+    setGeneratingBillingId(t.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('generate_tenant_platform_billing', {
+        p_tenant_id: t.id,
+        p_force: true,
+      });
+      if (error) throw error;
+      const total = Number((data as any)?.total_amount || 0);
+      const nextDue = (data as any)?.next_due_date
+        ? new Date((data as any).next_due_date + 'T12:00:00').toLocaleDateString('pt-BR')
+        : '';
+      setSuccessMsg(
+        `Cobrança de ${formatCurrency(total)} registrada em Saques Parceiros de "${t.name}"!` +
+          (nextDue ? ` Próximo vencimento atualizado para ${nextDue}.` : '')
+      );
+      await loadTenants();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao gerar cobrança da plataforma.');
+    } finally {
+      setGeneratingBillingId(null);
+    }
+  };
+
+  const loadSuperAdmins = async () => {
+    setSaLoading(true);
+    setSaModalError(null);
+    try {
+      const { data, error } = await supabase.rpc('super_admin_list_super_admins');
+      if (error) throw error;
+      setSaList(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      setSaModalError(err?.message || 'Erro ao carregar equipe Super Admin.');
+    } finally {
+      setSaLoading(false);
+    }
+  };
+
+  const openSuperAdminModal = async () => {
+    setSaModalOpen(true);
+    setSaModalError(null);
+    setSaCredentialsBanner(null);
+    setSaForm({
+      name: '',
+      email: '',
+      phone: '',
+      password: generateStrongPassword(),
+      requireReset: true,
+    });
+    setShowSaPassword(true);
+    await loadSuperAdmins();
+  };
+
+  const handleCreateSuperAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaSaving(true);
+    setSaModalError(null);
+    setSaCredentialsBanner(null);
+    try {
+      if (!saForm.name.trim()) throw new Error('Informe o nome do Super Admin.');
+      if (!saForm.email.trim()) throw new Error('Informe o e-mail de login.');
+      if (saForm.password.length < 8) throw new Error('A senha deve ter no mínimo 8 caracteres.');
+
+      const { error } = await supabase.rpc('super_admin_create_super_admin', {
+        p_name: saForm.name.trim(),
+        p_email: saForm.email.trim(),
+        p_password: saForm.password,
+        p_phone: saForm.phone.trim() || null,
+        p_require_reset: saForm.requireReset,
+      });
+      if (error) throw error;
+
+      setSaCredentialsBanner({
+        title: `Super Admin "${saForm.name.trim()}" criado com sucesso!`,
+        email: saForm.email.trim().toLowerCase(),
+        password: saForm.password,
+      });
+      setSaForm({
+        name: '',
+        email: '',
+        phone: '',
+        password: generateStrongPassword(),
+        requireReset: true,
+      });
+      await loadSuperAdmins();
+    } catch (err: any) {
+      setSaModalError(err?.message || 'Erro ao criar usuário Super Admin.');
+    } finally {
+      setSaSaving(false);
+    }
+  };
+
+  const handleToggleSuperAdminStatus = async (sa: { id: string; name: string; deleted_at?: string | null }) => {
+    const activating = Boolean(sa.deleted_at);
+    const verb = activating ? 'reativar' : 'desativar';
+    if (!window.confirm(`Deseja realmente ${verb} o Super Admin "${sa.name}"?`)) return;
+    setSaModalError(null);
+    try {
+      const { error } = await supabase.rpc('super_admin_toggle_super_admin_status', {
+        p_target_user_id: sa.id,
+        p_active: activating,
+      });
+      if (error) throw error;
+      await loadSuperAdmins();
+    } catch (err: any) {
+      setSaModalError(err?.message || `Erro ao ${verb} Super Admin.`);
+    }
+  };
+
+  const handleQuickResetSuperAdminPassword = async (sa: { id: string; name: string; email: string }) => {
+    if (!window.confirm(`Gerar nova senha temporária para o Super Admin "${sa.name}" (${sa.email})?`)) return;
+    setSaModalError(null);
+    setSaCredentialsBanner(null);
+    try {
+      const newPass = generateStrongPassword();
+      const { error } = await supabase.rpc('admin_reset_user_password', {
+        p_target_user_id: sa.id,
+        p_new_password: newPass,
+        p_require_reset: true,
+      });
+      if (error) throw error;
+      setSaCredentialsBanner({
+        title: `Senha de "${sa.name}" redefinida (troca obrigatória no login)`,
+        email: sa.email,
+        password: newPass,
+      });
+    } catch (err: any) {
+      setSaModalError(err?.message || 'Erro ao redefinir senha do Super Admin.');
+    }
   };
 
   const openResetPasswordModal = async (t: TenantOverview) => {
@@ -475,22 +842,22 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-16 space-y-6">
+    <div className="max-w-7xl mx-auto px-3 sm:px-5 pb-12 space-y-3.5">
       {/* Header Executivo */}
-      <div className="bg-[#0f172a] text-white rounded-2xl p-6 sm:p-8 border border-slate-800 shadow-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-black uppercase tracking-[0.2em]">
-            <ShieldCheck size={13} /> Painel Master • Super Admin
+      <div className="bg-[#0f172a] text-white rounded-2xl p-4 sm:p-5 border border-slate-800 shadow-md flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-black uppercase tracking-[0.18em]">
+            <ShieldCheck size={12} /> Painel Master • Super Admin
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight">
             Gestão de Clientes <span className="text-emerald-400">Multi-Tenant</span>
           </h1>
-          <p className="text-sm text-slate-400 max-w-2xl">
-            Provisione empresas isoladas, configure o percentual sobre vendas realizadas, controle módulos ativos e acompanhe faturamento em tempo real.
+          <p className="text-xs text-slate-400 max-w-2xl">
+            Provisione empresas isoladas, configure % sobre vendas, custeio via 1ªs comissões e custo de banco de dados com cobrança automática.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex bg-slate-900 border border-slate-700 rounded-xl p-1 text-xs font-bold">
             {([
               { id: 'month', label: 'Este mês' },
@@ -500,7 +867,7 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
               <button
                 key={opt.id}
                 onClick={() => setPeriod(opt.id)}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
+                className={`px-2.5 py-1 rounded-lg transition-all ${
                   period === opt.id
                     ? 'bg-emerald-600 text-white shadow-sm'
                     : 'text-slate-400 hover:text-white'
@@ -514,17 +881,33 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
           <button
             onClick={loadTenants}
             disabled={loading}
-            className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors"
+            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors"
             title="Atualizar métricas"
           >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+          </button>
+
+          <button
+            onClick={openSuperAdminModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-black uppercase tracking-wider transition-all"
+            title="Gerenciar usuários Super Admin da plataforma"
+          >
+            <Users size={14} className="text-emerald-400" /> Super Admins
+          </button>
+
+          <button
+            onClick={openPixModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-black uppercase tracking-wider transition-all"
+            title="Configurar Chave PIX / Banco da Plataforma (Override sobre Super Admin)"
+          >
+            <Landmark size={14} className="text-emerald-400" /> PIX Plataforma
           </button>
 
           <button
             onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider shadow-md transition-all active:scale-95"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider shadow-md transition-all active:scale-95"
           >
-            <Plus size={16} /> Novo Cliente
+            <Plus size={15} /> Novo Cliente
           </button>
         </div>
       </div>
@@ -594,78 +977,81 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
       )}
 
       {/* KPIs Globais */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Clientes (Tenants)</span>
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-[#002b5c] flex items-center justify-center">
-              <Building2 size={16} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Clientes (Tenants)</span>
+            <div className="w-7 h-7 rounded-lg bg-slate-100 text-[#002b5c] flex items-center justify-center">
+              <Building2 size={14} />
             </div>
           </div>
-          <div className="text-3xl font-black text-slate-900 tabular-nums">{kpis.total}</div>
-          <div className="mt-2 flex items-center gap-2 text-[11px] font-bold">
+          <div className="text-2xl font-black text-slate-900 tabular-nums leading-tight">{kpis.total}</div>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] font-bold">
             <span className="text-emerald-700">{kpis.active} ativos</span>
             {kpis.trial > 0 && <span className="text-amber-600">• {kpis.trial} trial</span>}
-            {kpis.suspended > 0 && <span className="text-red-600">• {kpis.suspended} bloqueados</span>}
+            {kpis.suspended > 0 && <span className="text-red-600">• {kpis.suspended} bloq.</span>}
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">GMV Vendas Realizadas</span>
-            <div className="w-8 h-8 rounded-lg bg-sky-50 text-[#002b5c] flex items-center justify-center">
-              <ShoppingCart size={16} />
+        <div className="bg-white rounded-xl p-3.5 border border-amber-200 shadow-sm">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-800">Pendente (≤ 7d CDC)</span>
+            <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
+              <Clock size={14} />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
-            {formatCurrency(kpis.totalGmv)}
+          <div className="text-2xl font-black text-slate-900 tabular-nums leading-tight">
+            R$ {formatCurrency(kpis.totalSalesFeePending + kpis.totalRetentionPending)}
           </div>
-          <p className="mt-2 text-[11px] font-semibold text-slate-400">
-            Soma de pedidos pagos no período
+          <p className="mt-1 text-[11px] font-semibold text-slate-500 truncate">
+            % Pedidos: R$ {formatCurrency(kpis.totalSalesFeePending)}
+            {kpis.totalRetentionPending > 0 && ` • Custeio: R$ ${formatCurrency(kpis.totalRetentionPending)}`}
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-emerald-200 shadow-sm ring-1 ring-emerald-100">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Receita Plataforma (%)</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
-              <DollarSign size={16} />
+        <div className="bg-white rounded-xl p-3.5 border border-emerald-200 shadow-sm ring-1 ring-emerald-100">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700">Disponível p/ Cobrança (&gt; 7d)</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+              <DollarSign size={14} />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-emerald-700 tabular-nums">
-            {formatCurrency(kpis.totalPlatformRevenue)}
+          <div className="text-2xl font-black text-emerald-700 tabular-nums leading-tight">
+            R$ {formatCurrency(kpis.totalNextBillingAvailable)}
           </div>
-          <p className="mt-2 text-[11px] font-semibold text-emerald-700/70">
-            Calculado sobre vendas realizadas
+          <p className="mt-1 text-[11px] font-semibold text-emerald-700/80 truncate">
+            % Disp: R$ {formatCurrency(kpis.totalSalesFeeAvailable)}
+            {kpis.totalRetentionAvailable > 0 && ` • Cust: R$ ${formatCurrency(kpis.totalRetentionAvailable)}`}
+            {kpis.totalDatabaseCost > 0 && ` • BD: R$ ${formatCurrency(kpis.totalDatabaseCost)}`}
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Taxa Média Configurada</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
-              <Percent size={16} />
+        <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Em Aberto (Saques)</span>
+            <div className="w-7 h-7 rounded-lg bg-slate-100 text-[#1d1d1f] flex items-center justify-center">
+              <Receipt size={14} />
             </div>
           </div>
-          <div className="text-3xl font-black text-slate-900 tabular-nums">
-            {kpis.avgFee.toFixed(2).replace('.', ',')}%
+          <div className="text-2xl font-black text-slate-900 tabular-nums leading-tight">
+            R$ {formatCurrency(kpis.totalOpenWithdrawalsAmount)}
           </div>
-          <p className="mt-2 text-[11px] font-semibold text-slate-400">
-            Modelo: % sobre vendas pagas
+          <p className="mt-1 text-[11px] font-semibold text-slate-500 truncate">
+            {kpis.totalOpenWithdrawalsCount} aguardando pgto • GMV: R$ {formatCurrency(kpis.totalGmv)}
           </p>
         </div>
       </div>
 
       {/* Barra de Busca e Filtros */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-2.5">
         <div className="relative flex-1 max-w-md">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por nome, CNPJ, slug, domínio ou e-mail..."
-            className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 focus:bg-white focus:border-[#002b5c] outline-none transition-all"
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:bg-white focus:border-[#002b5c] outline-none transition-all"
           />
         </div>
 
@@ -674,7 +1060,7 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
                 statusFilter === st
                   ? 'bg-[#002b5c] text-white border-[#002b5c]'
                   : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -688,47 +1074,49 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
 
       {/* Lista de Clientes */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-16 flex flex-col items-center justify-center gap-3">
-          <div className="w-9 h-9 border-4 border-slate-200 border-t-[#002b5c] rounded-full animate-spin" />
+        <div className="bg-white rounded-xl border border-slate-200 p-12 flex flex-col items-center justify-center gap-2.5">
+          <div className="w-8 h-8 border-4 border-slate-200 border-t-[#002b5c] rounded-full animate-spin" />
           <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Carregando clientes...</p>
         </div>
       ) : filteredTenants.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center space-y-3">
-          <Building2 size={36} className="mx-auto text-slate-300" />
-          <h3 className="text-base font-black text-slate-800">Nenhum cliente encontrado</h3>
-          <p className="text-sm text-slate-500">Crie o primeiro cliente clicando em "+ Novo Cliente".</p>
+        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center space-y-2">
+          <Building2 size={32} className="mx-auto text-slate-300" />
+          <h3 className="text-sm font-black text-slate-800">Nenhum cliente encontrado</h3>
+          <p className="text-xs text-slate-500">Crie o primeiro cliente clicando em "+ Novo Cliente".</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {filteredTenants.map((t) => {
             const st = STATUS_META[t.status] || STATUS_META.ACTIVE;
             const isCurrent = activeTenant?.id === t.id;
+            const usesPercent = t.billing_model === 'PERCENT_SALES' || t.billing_model === 'HYBRID';
+            const usesRetention = t.billing_model === 'COMMISSION_RETENTION' || t.billing_model === 'HYBRID';
             return (
               <div
                 key={t.id}
-                className={`bg-white rounded-2xl border p-5 shadow-sm transition-all hover:border-slate-300 ${
+                className={`bg-white rounded-xl border p-3.5 shadow-sm transition-all hover:border-slate-300 space-y-3 ${
                   isCurrent ? 'border-[#002b5c] ring-1 ring-[#002b5c]/15' : 'border-slate-200'
                 }`}
               >
-                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
-                  {/* Identificação */}
-                  <div className="flex items-start gap-4 min-w-0">
-                    <div className="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                {/* Linha 1: Identificação completa + Botões de Ação */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden p-1">
                       {t.logo_url ? (
                         <img src={t.logo_url} alt={t.name} className="max-w-full max-h-full object-contain" />
                       ) : (
-                        <Building2 size={24} className="text-slate-400" />
+                        <Building2 size={20} className="text-slate-400" />
                       )}
                     </div>
 
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-black text-slate-900 truncate">{t.name}</h3>
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${st.badge}`}>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-base font-black text-slate-900 leading-tight">{t.name}</h3>
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${st.badge}`}>
                           {st.icon} {st.label}
                         </span>
                         {t.is_default && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#1d1d1f] text-white">
                             Padrão
                           </span>
                         )}
@@ -739,120 +1127,193 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 font-medium">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 font-medium">
                         <button
                           onClick={() => copyTenantUrl(t)}
-                          className="inline-flex items-center gap-1 text-[#002b5c] hover:underline font-semibold"
+                          className="inline-flex items-center gap-1 text-[#002b5c] hover:underline font-semibold whitespace-nowrap"
                           title="Copiar link de acesso do cliente"
                         >
-                          <Globe size={12} />
-                          {t.custom_domain ? t.custom_domain : `/?tenant=${t.slug}`}
-                          {copiedSlug === t.slug ? <Check size={12} className="text-emerald-600" /> : <Copy size={11} className="opacity-60" />}
+                          <Globe size={12} className="shrink-0" />
+                          <span>{t.custom_domain ? t.custom_domain : `/?tenant=${t.slug}`}</span>
+                          {copiedSlug === t.slug ? <Check size={12} className="text-emerald-600 shrink-0" /> : <Copy size={11} className="opacity-60 shrink-0" />}
                         </button>
-                        {t.cnpj && <span>CNPJ: {t.cnpj}</span>}
-                        {t.owner_email && <span>{t.owner_email}</span>}
-                        {t.owner_phone && <span>{t.owner_phone}</span>}
-                      </div>
-
-                      {/* Módulos ativos */}
-                      <div className="flex flex-wrap items-center gap-1 pt-1">
-                        {MODULE_LABELS.map(m => (
-                          <span
-                            key={m.key}
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              t.enabled_modules[m.key]
-                                ? 'bg-slate-50 text-slate-700 border-slate-200'
-                                : 'bg-slate-50/50 text-slate-300 border-slate-100 line-through'
-                            }`}
-                          >
-                            {m.label}
-                          </span>
-                        ))}
+                        {t.cnpj && <span className="whitespace-nowrap">CNPJ: {t.cnpj}</span>}
+                        {t.owner_email && <span className="truncate">{t.owner_email}</span>}
+                        {t.owner_phone && <span className="whitespace-nowrap">{t.owner_phone}</span>}
                       </div>
                     </div>
                   </div>
 
-                  {/* Métricas + Cobrança % + Ações */}
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 xl:gap-6 shrink-0 border-t xl:border-t-0 pt-4 xl:pt-0 border-slate-100">
-                    <div className="grid grid-cols-3 gap-3 text-center bg-slate-50 border border-slate-200/80 rounded-xl px-4 py-2.5">
+                  {/* Botões de Ação */}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => handleGenerateBilling(t)}
+                      disabled={generatingBillingId === t.id || t.next_billing_available_total <= 0}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-100 disabled:text-slate-400 text-white text-[11px] font-bold transition-colors"
+                      title="Gerar cobrança disponível (> 7 dias + Custo BD) agora em Saques Parceiros"
+                    >
+                      <Receipt size={13} /> {generatingBillingId === t.id ? 'Gerando...' : 'Gerar Cobrança'}
+                    </button>
+
+                    <button
+                      onClick={() => openEditModal(t)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold transition-colors"
+                      title="Editar configurações e módulos do cliente"
+                    >
+                      <Edit3 size={13} /> Editar
+                    </button>
+
+                    <button
+                      onClick={() => openResetPasswordModal(t)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold transition-colors"
+                      title="Resetar senha do administrador deste cliente"
+                    >
+                      <KeyRound size={13} /> Senha
+                    </button>
+
+                    <button
+                      onClick={() => switchTenantBySlug(t.slug, 'admin')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#002b5c] hover:bg-[#001f42] text-white text-[11px] font-bold transition-colors"
+                      title="Abrir painel administrativo deste cliente"
+                    >
+                      <Settings size={13} /> Admin
+                    </button>
+
+                    <button
+                      onClick={() => switchTenantBySlug(t.slug, 'home-comercial')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-bold transition-colors"
+                      title="Abrir vitrine/loja deste cliente"
+                    >
+                      <ExternalLink size={13} /> Loja
+                    </button>
+
+                    {!t.is_default && (
+                      <button
+                        onClick={() => handleQuickStatusToggle(t)}
+                        className={`p-1.5 rounded-lg border transition-colors ${
+                          t.status === 'SUSPENDED' || t.status === 'CANCELLED'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100'
+                        }`}
+                        title={t.status === 'SUSPENDED' || t.status === 'CANCELLED' ? 'Reativar cliente' : 'Suspender cliente'}
+                      >
+                        {t.status === 'SUSPENDED' || t.status === 'CANCELLED' ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Linha 2: Métricas + Módulos à esquerda | Painel Financeiro organizado à direita */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-2.5 border-t border-slate-100 items-start">
+                  {/* Esquerda: Resumo Operacional + Módulos */}
+                  <div className="lg:col-span-5 space-y-2">
+                    <div className="grid grid-cols-4 gap-2 bg-slate-50 border border-slate-200/70 rounded-lg px-3 py-1.5 text-center">
                       <div>
                         <div className="text-[9px] font-black uppercase text-slate-400">Usuários</div>
-                        <div className="text-sm font-black text-slate-800 tabular-nums">{t.users_count}</div>
+                        <div className="text-xs font-black text-slate-900 tabular-nums">{t.users_count}</div>
                       </div>
                       <div>
                         <div className="text-[9px] font-black uppercase text-slate-400">Produtos</div>
-                        <div className="text-sm font-black text-slate-800 tabular-nums">{t.products_count}</div>
+                        <div className="text-xs font-black text-slate-900 tabular-nums">{t.products_count}</div>
                       </div>
                       <div>
                         <div className="text-[9px] font-black uppercase text-slate-400">Pedidos</div>
-                        <div className="text-sm font-black text-slate-800 tabular-nums">{t.paid_orders_count}</div>
+                        <div className="text-xs font-black text-slate-900 tabular-nums">{t.paid_orders_count}</div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] font-black uppercase text-slate-400">GMV</div>
+                        <div className="text-xs font-black text-slate-900 tabular-nums truncate">R$ {formatCurrency(t.gmv_total)}</div>
                       </div>
                     </div>
 
-                    <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl px-4 py-2.5 min-w-[190px]">
-                      <div className="flex items-center justify-between text-[10px] font-black uppercase text-emerald-800">
-                        <span>Plano % Vendas</span>
-                        <span className="bg-emerald-700 text-white px-1.5 py-0.5 rounded tabular-nums">
-                          {t.platform_fee_percent.toFixed(2).replace('.', ',')}%
-                        </span>
-                      </div>
-                      <div className="mt-1 flex items-baseline justify-between gap-3">
-                        <span className="text-[11px] font-semibold text-slate-500">
-                          GMV: <strong className="text-slate-800 tabular-nums">{formatCurrency(t.gmv_total)}</strong>
-                        </span>
-                      </div>
-                      <div className="text-xs font-black text-emerald-700 tabular-nums mt-0.5">
-                        Taxa: {formatCurrency(t.platform_fee_due)}
-                      </div>
-                    </div>
-
-                    {/* Botões de Ação */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        onClick={() => openEditModal(t)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors"
-                        title="Editar configurações e módulos do cliente"
-                      >
-                        <Edit3 size={14} /> Editar
-                      </button>
-
-                      <button
-                        onClick={() => openResetPasswordModal(t)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold transition-colors"
-                        title="Resetar senha do administrador deste cliente"
-                      >
-                        <KeyRound size={14} /> Senha
-                      </button>
-
-                      <button
-                        onClick={() => switchTenantBySlug(t.slug, 'admin')}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#002b5c] hover:bg-[#001f42] text-white text-xs font-bold transition-colors"
-                        title="Abrir painel administrativo deste cliente"
-                      >
-                        <Settings size={14} /> Admin
-                      </button>
-
-                      <button
-                        onClick={() => switchTenantBySlug(t.slug, 'home-comercial')}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold transition-colors"
-                        title="Abrir vitrine/loja deste cliente"
-                      >
-                        <ExternalLink size={14} /> Loja
-                      </button>
-
-                      {!t.is_default && (
-                        <button
-                          onClick={() => handleQuickStatusToggle(t)}
-                          className={`p-2 rounded-xl border transition-colors ${
-                            t.status === 'SUSPENDED' || t.status === 'CANCELLED'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                              : 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100'
+                    <div className="flex flex-wrap items-center gap-1">
+                      {MODULE_LABELS.map(m => (
+                        <span
+                          key={m.key}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                            t.enabled_modules[m.key]
+                              ? 'bg-slate-50 text-slate-700 border-slate-200'
+                              : 'bg-slate-50/40 text-slate-300 border-slate-100 line-through'
                           }`}
-                          title={t.status === 'SUSPENDED' || t.status === 'CANCELLED' ? 'Reativar cliente' : 'Suspender cliente'}
                         >
-                          {t.status === 'SUSPENDED' || t.status === 'CANCELLED' ? <PlayCircle size={15} /> : <PauseCircle size={15} />}
-                        </button>
-                      )}
+                          {m.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Direita: Painel de Cobrança Organizado */}
+                  <div className="lg:col-span-7 bg-emerald-50/50 border border-emerald-200/80 rounded-xl px-3 py-2 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-black uppercase text-emerald-900">
+                        <span>
+                          {t.billing_model === 'COMMISSION_RETENTION'
+                            ? 'Custeio 1ªs Comissões'
+                            : t.billing_model === 'HYBRID'
+                              ? 'Plano Híbrido'
+                              : 'Plano % Vendas'}
+                        </span>
+                        {usesPercent && (
+                          <span className="bg-emerald-700 text-white px-1.5 py-0.5 rounded tabular-nums">
+                            {t.platform_fee_percent.toFixed(2).replace('.', ',')}%
+                          </span>
+                        )}
+                        {usesRetention && (
+                          <span className="bg-amber-600 text-white px-1.5 py-0.5 rounded tabular-nums">
+                            R$ {formatCurrency(t.monthly_commission_fee_amount)}/mês
+                          </span>
+                        )}
+                        {t.database_cost_amount > 0 && (
+                          <span className="bg-[#1d1d1f] text-white px-1.5 py-0.5 rounded tabular-nums">
+                            BD R$ {formatCurrency(t.database_cost_amount)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[10px] font-bold text-slate-600">
+                        {t.next_due_date && (
+                          <span className="tabular-nums">
+                            Venc. <strong className="text-slate-900">{new Date(t.next_due_date + 'T12:00:00').toLocaleDateString('pt-BR')}</strong>
+                          </span>
+                        )}
+                        {t.open_billing_withdrawals_count > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-white border border-slate-300 text-[#1d1d1f] font-black tabular-nums">
+                            {t.open_billing_withdrawals_count} aberto: R$ {formatCurrency(t.open_billing_withdrawals_total)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="bg-amber-50/90 border border-amber-200/80 rounded-lg px-2.5 py-1.5">
+                        <div className="text-[9px] font-black uppercase text-amber-800">Pendente (≤7d)</div>
+                        <div className="text-xs font-black text-amber-950 tabular-nums">
+                          R$ {formatCurrency(t.platform_fee_pending + t.platform_retention_pending)}
+                        </div>
+                      </div>
+
+                      <div className="bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                        <div className="text-[9px] font-black uppercase text-emerald-700">% Disp. (&gt;7d)</div>
+                        <div className="text-xs font-black text-emerald-800 tabular-nums">
+                          R$ {formatCurrency(t.platform_fee_available)}
+                        </div>
+                      </div>
+
+                      <div className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                        <div className="text-[9px] font-black uppercase text-slate-500">
+                          {usesRetention ? 'Custeio + BD' : 'Banco de Dados'}
+                        </div>
+                        <div className="text-xs font-black text-slate-900 tabular-nums">
+                          R$ {formatCurrency(t.platform_retention_available + t.database_cost_amount)}
+                        </div>
+                      </div>
+
+                      <div className="bg-[#1d1d1f] text-white rounded-lg px-2.5 py-1.5">
+                        <div className="text-[9px] font-black uppercase text-emerald-300">Total a Cobrar</div>
+                        <div className="text-xs font-black text-white tabular-nums">
+                          R$ {formatCurrency(t.next_billing_available_total)}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -989,18 +1450,61 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                 </div>
               </div>
 
-              {/* 2. Comercial (% sobre vendas) & Status */}
-              <div className="space-y-3">
+              {/* 2. Plano Comercial & Modelo de Cobrança */}
+              <div className="space-y-4">
                 <h3 className="text-xs font-black uppercase tracking-widest text-emerald-700 border-b border-slate-100 pb-2">
-                  2. Plano Comercial (% sobre Vendas) & Status
+                  2. Plano Comercial, Modelo de Cobrança & Status
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+
+                {/* Seletor de Modelo de Cobrança */}
+                <div>
+                  <label className="text-[10px] font-black uppercase text-slate-500 block mb-2">
+                    Forma de Cobrança da Plataforma *
+                  </label>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {BILLING_MODEL_OPTIONS.map(opt => {
+                      const active = form.billing_model === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setForm(prev => ({ ...prev, billing_model: opt.value }))}
+                          className={`text-left p-3 rounded-xl border transition-all ${
+                            active
+                              ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] shadow-sm'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black">{opt.label}</span>
+                            <span
+                              className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                active ? 'border-emerald-400 bg-emerald-400' : 'border-slate-300'
+                              }`}
+                            />
+                          </div>
+                          <p className={`text-[10px] mt-1 leading-snug ${active ? 'text-slate-300' : 'text-slate-500'}`}>
+                            {opt.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className={`grid gap-2.5 items-end ${
+                    form.billing_model === 'HYBRID'
+                      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+                      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+                  }`}
+                >
                   <div>
-                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Status *</label>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1 whitespace-nowrap">Status *</label>
                     <select
                       value={form.status}
                       onChange={(e) => setForm(prev => ({ ...prev, status: e.target.value as TenantStatus }))}
-                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold focus:bg-white focus:border-[#002b5c] outline-none"
+                      className="w-full h-[38px] px-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:bg-white focus:border-[#002b5c] outline-none"
                     >
                       <option value="ACTIVE">Ativo</option>
                       <option value="TRIAL">Trial</option>
@@ -1009,45 +1513,100 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                     </select>
                   </div>
 
+                  {(form.billing_model === 'PERCENT_SALES' || form.billing_model === 'HYBRID') && (
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-emerald-700 block mb-1 whitespace-nowrap">% Vendas *</label>
+                      <div className="relative">
+                        <input
+                          required
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="100"
+                          value={form.platform_fee_percent}
+                          onChange={(e) => setForm(prev => ({ ...prev, platform_fee_percent: e.target.value }))}
+                          className="w-full h-[38px] px-2 pr-6 bg-emerald-50/50 border border-emerald-300 rounded-xl text-xs font-black text-emerald-900 tabular-nums focus:bg-white focus:border-emerald-600 outline-none"
+                        />
+                        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-black text-emerald-700">%</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {(form.billing_model === 'COMMISSION_RETENTION' || form.billing_model === 'HYBRID') && (
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-amber-800 block mb-1 whitespace-nowrap">
+                        Custeio Mensal *
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-black text-amber-800">R$</span>
+                        <input
+                          required
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          placeholder="20.00"
+                          value={form.monthly_commission_fee_amount}
+                          onChange={(e) => setForm(prev => ({ ...prev, monthly_commission_fee_amount: e.target.value }))}
+                          className="w-full h-[38px] pl-7 pr-2 bg-amber-50/60 border border-amber-300 rounded-xl text-xs font-black text-amber-950 tabular-nums focus:bg-white focus:border-amber-600 outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div>
-                    <label className="text-[10px] font-black uppercase text-emerald-700 block mb-1">% Sobre Vendas *</label>
+                    <label className="text-[10px] font-black uppercase text-slate-700 block mb-1 whitespace-nowrap">
+                      Custo BD (R$/mês)
+                    </label>
                     <div className="relative">
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-black text-slate-600">R$</span>
                       <input
-                        required
                         type="number"
                         step="0.01"
                         min="0"
-                        max="100"
-                        value={form.platform_fee_percent}
-                        onChange={(e) => setForm(prev => ({ ...prev, platform_fee_percent: e.target.value }))}
-                        className="w-full px-3 py-2.5 pr-8 bg-emerald-50/50 border border-emerald-300 rounded-xl text-sm font-black text-emerald-900 tabular-nums focus:bg-white focus:border-emerald-600 outline-none"
+                        placeholder="0.00"
+                        value={form.database_cost_amount}
+                        onChange={(e) => setForm(prev => ({ ...prev, database_cost_amount: e.target.value }))}
+                        className="w-full h-[38px] pl-7 pr-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black text-slate-900 tabular-nums focus:bg-white focus:border-[#1d1d1f] outline-none"
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-black text-emerald-700">%</span>
                     </div>
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Dia Fechamento</label>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1 whitespace-nowrap">Dia Fech.</label>
                     <input
                       type="number"
                       min="1"
                       max="28"
                       value={form.billing_cycle_day}
                       onChange={(e) => setForm(prev => ({ ...prev, billing_cycle_day: e.target.value }))}
-                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold tabular-nums focus:bg-white focus:border-[#002b5c] outline-none"
+                      className="w-full h-[38px] px-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold tabular-nums focus:bg-white focus:border-[#002b5c] outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Próx. Vencimento</label>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1 whitespace-nowrap">Vencimento</label>
                     <input
                       type="date"
                       value={form.next_due_date}
                       onChange={(e) => setForm(prev => ({ ...prev, next_due_date: e.target.value }))}
-                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:bg-white focus:border-[#002b5c] outline-none"
+                      className="w-full h-[38px] px-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:border-[#002b5c] outline-none"
                     />
                   </div>
                 </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-700 leading-relaxed">
+                  <strong>Regra CDC (7 dias) + Cobrança Automática:</strong> Na data de vencimento, o sistema gera automaticamente um registro em <strong>Saques Parceiros</strong> deste cliente somando o <strong>valor disponível (&gt; 7 dias)</strong> do % sobre vendas, o <strong>custeio mensal disponível (&gt; 7 dias)</strong> e o <strong>Custo com Banco de Dados</strong>. Pedidos dentro de 7 dias permanecem como <em>Comissão Pendente</em> para o ciclo seguinte.
+                </div>
+
+                {(form.billing_model === 'COMMISSION_RETENTION' || form.billing_model === 'HYBRID') && (
+                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-900 leading-relaxed">
+                    <strong>Regra automática de custeio:</strong> Todo mês (calendário), as primeiras comissões (diretas ou indiretas) de cada <strong>Afiliado</strong> e <strong>Gestor</strong> deste cliente serão direcionadas automaticamente para custear a plataforma até atingir{' '}
+                    <strong className="tabular-nums">
+                      {formatCurrency(parseFloat((form.monthly_commission_fee_amount || '0').replace(',', '.')) || 0)}
+                    </strong>
+                    . Após atingir esse valor no mês, 100% das demais comissões vão para o parceiro. Em caso de pedido cancelado ou estornado, o custeio é estornado automaticamente.
+                  </div>
+                )}
               </div>
 
               {/* 3. Responsável */}
@@ -1333,6 +1892,323 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                 )}
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Dados PIX / Bancários da Plataforma (Override) */}
+      {pixModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="bg-[#1d1d1f] text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Landmark size={18} className="text-emerald-400" />
+                <div>
+                  <h2 className="text-sm font-black tracking-tight">Dados PIX / Bancários da Plataforma</h2>
+                  <p className="text-[11px] text-slate-400">Destino exibido nos registros gerados em Saques Parceiros</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setPixModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePixSettings} className="p-6 space-y-4">
+              {pixLoading ? (
+                <div className="py-8 flex flex-col items-center gap-2">
+                  <div className="w-7 h-7 border-4 border-slate-200 border-t-[#1d1d1f] rounded-full animate-spin" />
+                  <p className="text-xs font-bold text-slate-400">Carregando dados PIX...</p>
+                </div>
+              ) : (
+                <>
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600 space-y-1">
+                    <p className="font-bold text-slate-800">Regra de prioridade:</p>
+                    <p>
+                      Por padrão, o sistema utiliza os dados bancários cadastrados no perfil do <strong>Super Admin</strong>
+                      {pixForm.superAdminPixKey ? ` (PIX atual: ${pixForm.superAdminPixKey})` : ' (nenhuma chave PIX cadastrada no perfil)'}.
+                      Preencha os campos abaixo caso queira definir um <strong>override</strong> exclusivo para cobranças da plataforma.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Nome do Beneficiário</label>
+                    <input
+                      value={pixForm.beneficiaryName}
+                      onChange={(e) => setPixForm(prev => ({ ...prev, beneficiaryName: e.target.value }))}
+                      placeholder="Ex: MeneTech Plataforma LTDA"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:bg-white focus:border-[#1d1d1f] outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-emerald-700 block mb-1">Chave PIX (Override)</label>
+                      <input
+                        value={pixForm.overridePixKey}
+                        onChange={(e) => setPixForm(prev => ({ ...prev, overridePixKey: e.target.value }))}
+                        placeholder="CNPJ, E-mail, Celular ou Aleatória"
+                        className="w-full px-3 py-2 bg-emerald-50/40 border border-emerald-200 rounded-xl text-sm font-mono font-semibold focus:bg-white focus:border-emerald-600 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Banco (Override)</label>
+                      <input
+                        value={pixForm.overrideBankName}
+                        onChange={(e) => setPixForm(prev => ({ ...prev, overrideBankName: e.target.value }))}
+                        placeholder="Ex: Banco Inter / Itaú / Nubank"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:bg-white focus:border-[#1d1d1f] outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Agência (Opcional)</label>
+                      <input
+                        value={pixForm.overrideAgency}
+                        onChange={(e) => setPixForm(prev => ({ ...prev, overrideAgency: e.target.value }))}
+                        placeholder="0001"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono focus:bg-white focus:border-[#1d1d1f] outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Conta (Opcional)</label>
+                      <input
+                        value={pixForm.overrideAccount}
+                        onChange={(e) => setPixForm(prev => ({ ...prev, overrideAccount: e.target.value }))}
+                        placeholder="123456-7"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono focus:bg-white focus:border-[#1d1d1f] outline-none"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setPixModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={pixSaving || pixLoading}
+                  className="px-5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm disabled:opacity-50"
+                >
+                  {pixSaving ? 'Salvando...' : 'Salvar Dados PIX'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Equipe Super Admin */}
+      {saModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl my-8 overflow-hidden">
+            <div className="bg-[#1d1d1f] text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck size={18} className="text-emerald-400" />
+                <div>
+                  <h2 className="text-sm font-black tracking-tight">Equipe Super Admin (Gestão da Plataforma)</h2>
+                  <p className="text-[11px] text-slate-400">Usuários com acesso Master a todos os clientes e cobranças</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSaModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
+              {saModalError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5"><AlertTriangle size={14} /> {saModalError}</span>
+                  <button onClick={() => setSaModalError(null)} className="p-0.5 hover:bg-red-100 rounded"><X size={13} /></button>
+                </div>
+              )}
+
+              {saCredentialsBanner && (
+                <div className="bg-emerald-950 text-white border border-emerald-700 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 text-xs">
+                    <div className="font-black text-emerald-300 flex items-center gap-1.5">
+                      <CheckCircle2 size={14} /> {saCredentialsBanner.title}
+                    </div>
+                    <p className="text-slate-300">
+                      Login: <strong className="text-white">{saCredentialsBanner.email}</strong> • Senha:{' '}
+                      <code className="bg-black/40 px-1.5 py-0.5 rounded font-mono text-amber-300">{saCredentialsBanner.password}</code>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(
+                        `Acesso Super Admin\nURL: ${window.location.origin}\nE-mail: ${saCredentialsBanner.email}\nSenha: ${saCredentialsBanner.password}`
+                      );
+                      setSuccessMsg('Credenciais do Super Admin copiadas!');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-black uppercase tracking-wider flex items-center gap-1 shrink-0"
+                  >
+                    <Copy size={13} /> Copiar
+                  </button>
+                </div>
+              )}
+
+              {/* Formulário Novo Super Admin */}
+              <form onSubmit={handleCreateSuperAdmin} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-700">
+                    Adicionar Novo Super Admin
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setSaForm(prev => ({ ...prev, password: generateStrongPassword() }))}
+                    className="text-[11px] font-bold text-[#002b5c] hover:underline"
+                  >
+                    Gerar senha forte
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Nome *</label>
+                    <input
+                      required
+                      value={saForm.name}
+                      onChange={(e) => setSaForm(prev => ({ ...prev, name: e.target.value }))}
+                      placeholder="Nome completo"
+                      className="w-full h-[38px] px-3 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-[#1d1d1f]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">E-mail de Login *</label>
+                    <input
+                      required
+                      type="email"
+                      value={saForm.email}
+                      onChange={(e) => setSaForm(prev => ({ ...prev, email: e.target.value }))}
+                      placeholder="gestor@suaplataforma.com.br"
+                      className="w-full h-[38px] px-3 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-[#1d1d1f]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">WhatsApp / Telefone</label>
+                    <input
+                      value={saForm.phone}
+                      onChange={(e) => setSaForm(prev => ({ ...prev, phone: e.target.value }))}
+                      placeholder="(11) 99999-9999"
+                      className="w-full h-[38px] px-3 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:border-[#1d1d1f]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">Senha Inicial *</label>
+                    <div className="relative">
+                      <input
+                        required
+                        minLength={8}
+                        type={showSaPassword ? 'text' : 'password'}
+                        value={saForm.password}
+                        onChange={(e) => setSaForm(prev => ({ ...prev, password: e.target.value }))}
+                        className="w-full h-[38px] px-3 pr-9 bg-white border border-slate-200 rounded-xl text-xs font-mono font-semibold outline-none focus:border-[#1d1d1f]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSaPassword(v => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      >
+                        {showSaPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={saForm.requireReset}
+                      onChange={(e) => setSaForm(prev => ({ ...prev, requireReset: e.target.checked }))}
+                      className="accent-emerald-600"
+                    />
+                    Exigir troca de senha no 1º login
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={saSaving}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider shadow-sm disabled:opacity-50"
+                  >
+                    <Plus size={14} /> {saSaving ? 'Criando...' : 'Criar Super Admin'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Lista de Super Admins existentes */}
+              <div className="space-y-2">
+                <h3 className="text-[11px] font-black uppercase tracking-widest text-slate-500">
+                  Super Admins Cadastrados ({saList.length})
+                </h3>
+
+                {saLoading ? (
+                  <div className="py-6 flex flex-col items-center gap-2">
+                    <div className="w-6 h-6 border-3 border-slate-200 border-t-[#1d1d1f] rounded-full animate-spin" />
+                    <p className="text-xs text-slate-400 font-semibold">Carregando...</p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    {saList.map(sa => {
+                      const isInactive = Boolean(sa.deleted_at);
+                      return (
+                        <div key={sa.id} className={`p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${isInactive ? 'bg-slate-50/80 opacity-75' : 'bg-white'}`}>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-black text-slate-900">{sa.name}</span>
+                              {sa.is_self && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#1d1d1f] text-white text-[9px] font-black uppercase">Você</span>
+                              )}
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${isInactive ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                                {isInactive ? 'Desativado' : 'Ativo'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 font-medium truncate">
+                              {sa.email}{sa.phone ? ` • ${sa.phone}` : ''}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickResetSuperAdminPassword(sa)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold"
+                              title="Gerar nova senha temporária"
+                            >
+                              <KeyRound size={12} /> Resetar Senha
+                            </button>
+                            {!sa.is_self && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSuperAdminStatus(sa)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
+                                  isInactive
+                                    ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-700'
+                                    : 'bg-red-50 hover:bg-red-100 border-red-200 text-red-700'
+                                }`}
+                              >
+                                {isInactive ? <><PlayCircle size={12} /> Reativar</> : <><PauseCircle size={12} /> Desativar</>}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

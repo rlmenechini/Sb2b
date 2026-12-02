@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Filter, Search, ChevronDown, X, Calendar, DollarSign, Landmark, FileText, CheckCircle, XCircle } from 'lucide-react';
+import { Filter, Search, ChevronDown, X, Calendar, DollarSign, Landmark, FileText, CheckCircle, XCircle, ShieldCheck } from 'lucide-react';
 import { User, WithdrawalRequest } from '../../types';
 
 interface AdminWithdrawalsProps {
   withdrawalRequests: WithdrawalRequest[];
   users: User[];
   rules: any;
+  isSuperAdmin?: boolean;
   onApproveWithdrawal: (id: string) => void;
   onRejectWithdrawal: (id: string, reason?: string) => void;
 }
@@ -21,6 +22,7 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
   withdrawalRequests,
   users,
   rules,
+  isSuperAdmin = false,
   onApproveWithdrawal,
   onRejectWithdrawal
 }) => {
@@ -127,6 +129,10 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
           if (!withdrawalRequesterFilter) return true;
           const user = users.find(u => u.id === req.userId);
           const term = withdrawalRequesterFilter.toLowerCase();
+          if (req.isPlatformBilling) {
+            const label = `cobrança plataforma ${req.billingBreakdown?.beneficiaryName || ''}`.toLowerCase();
+            if (label.includes(term)) return true;
+          }
           return (user?.name || '').toLowerCase().includes(term) || (user?.email || '').toLowerCase().includes(term);
         };
 
@@ -266,7 +272,13 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
                 if (withdrawalRequesterFilter) {
                   const user = users.find(u => u.id === req.userId);
                   const term = withdrawalRequesterFilter.toLowerCase();
-                  const matches = (user?.name || '').toLowerCase().includes(term) || (user?.email || '').toLowerCase().includes(term);
+                  const platLabel = req.isPlatformBilling
+                    ? `cobrança plataforma ${req.billingBreakdown?.beneficiaryName || ''}`.toLowerCase()
+                    : '';
+                  const matches =
+                    (user?.name || '').toLowerCase().includes(term) ||
+                    (user?.email || '').toLowerCase().includes(term) ||
+                    (platLabel && platLabel.includes(term));
                   if (!matches) return false;
                 }
 
@@ -299,22 +311,71 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
 
               return deduplicated.map(req => {
                 const user = users.find(u => u.id === req.userId);
+                const isPlat = Boolean(req.isPlatformBilling);
+                const bd = req.billingBreakdown;
+                const dueLabel = req.billingDueDate
+                  ? new Date(req.billingDueDate + 'T12:00:00').toLocaleDateString('pt-BR')
+                  : null;
                 return (
-                  <tr key={req.id} className="hover:bg-slate-50 transition-colors">
+                  <tr
+                    key={req.id}
+                    className={`hover:bg-slate-50 transition-colors ${isPlat ? 'bg-slate-50/70' : ''}`}
+                  >
                     <td className="px-4 py-2.5"></td>
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center font-black text-slate-500 text-xs">
-                          {user?.name.charAt(0) || '?'}
+                      {isPlat ? (
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 bg-[#1d1d1f] text-emerald-400 rounded-xl flex items-center justify-center shrink-0">
+                            <ShieldCheck size={18} />
+                          </div>
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                              <span className="px-2 py-0.5 rounded-md bg-[#1d1d1f] text-white text-[9px] font-black uppercase tracking-wider">
+                                Cobrança Plataforma
+                              </span>
+                              {dueLabel && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-black uppercase">
+                                  Venc. {dueLabel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-black text-slate-900 text-xs">
+                              {bd?.beneficiaryName || 'Plataforma SB2B'}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-black text-slate-900 leading-none mb-1">{user?.name || '---'}</p>
-                          <p className="text-[9px] font-bold text-slate-400 uppercase">{user?.email}</p>
+                      ) : (
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center font-black text-slate-500 text-xs">
+                            {user?.name.charAt(0) || '?'}
+                          </div>
+                          <div>
+                            <p className="font-black text-slate-900 leading-none mb-1">{user?.name || '---'}</p>
+                            <p className="text-[9px] font-bold text-slate-400 uppercase">{user?.email}</p>
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </td>
                     <td className="px-4 py-2.5">
-                      <p className="font-black text-emerald-600 text-lg">R$ {formatCurrency(req.amount)}</p>
+                      <p className="font-black text-emerald-600 text-lg tabular-nums">R$ {formatCurrency(req.amount)}</p>
+                      {isPlat && bd && (
+                        <div className="text-[10px] font-semibold text-slate-600 space-y-0.5 mt-1">
+                          {(bd.salesFeeAvailable || 0) > 0 && (
+                            <p>• % Vendas (&gt;7d): <strong className="text-slate-900">R$ {formatCurrency(bd.salesFeeAvailable)}</strong></p>
+                          )}
+                          {(bd.retentionFeeAvailable || 0) > 0 && (
+                            <p>• Custeio 1ªs Com.: <strong className="text-amber-800">R$ {formatCurrency(bd.retentionFeeAvailable)}</strong></p>
+                          )}
+                          {(bd.databaseCost || 0) > 0 && (
+                            <p>• Banco de Dados: <strong className="text-slate-900">R$ {formatCurrency(bd.databaseCost)}</strong></p>
+                          )}
+                          {(bd.salesFeePendingSnapshot || 0) > 0 && (
+                            <p className="text-[9px] text-amber-700">
+                              (Pendente ≤7d: R$ {formatCurrency(bd.salesFeePendingSnapshot)} p/ próx. ciclo)
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="text-xs text-slate-600 space-y-1">
@@ -322,10 +383,10 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
                           <Landmark size={12} className="text-slate-400" />
                           {req.bankName || user?.bankAccount?.bankName || '---'}
                         </p>
-                        {(user?.bankAccount?.agency || user?.bankAccount?.account) && (
+                        {((isPlat ? (bd?.agency || bd?.account) : (user?.bankAccount?.agency || user?.bankAccount?.account))) && (
                           <p className="text-[11px] font-semibold text-slate-600">
-                            Ag: <span className="font-mono bg-slate-100 px-1 rounded">{user?.bankAccount?.agency || '---'}</span>{' '}
-                            | Conta: <span className="font-mono bg-slate-100 px-1 rounded">{user?.bankAccount?.account || '---'}</span>
+                            Ag: <span className="font-mono bg-slate-100 px-1 rounded">{(isPlat ? bd?.agency : user?.bankAccount?.agency) || '---'}</span>{' '}
+                            | Conta: <span className="font-mono bg-slate-100 px-1 rounded">{(isPlat ? bd?.account : user?.bankAccount?.account) || '---'}</span>
                           </p>
                         )}
                         {(req.pixKey && !req.pixKey.startsWith('Ag: ')) || user?.bankAccount?.pixKey ? (
@@ -392,18 +453,20 @@ const AdminWithdrawals: React.FC<AdminWithdrawalsProps> = ({
                           >
                             <CheckCircle size={18} />
                           </button>
-                          <button
-                            onClick={() => {
-                              const reason = window.prompt('Qual o motivo da rejeição?');
-                              if (reason !== null) {
-                                onRejectWithdrawal(req.id, reason);
-                              }
-                            }}
-                            className="p-2 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 hover:scale-105 transition-all"
-                            title="Rejeitar Saque"
-                          >
-                            <XCircle size={18} />
-                          </button>
+                          {(!isPlat || isSuperAdmin) && (
+                            <button
+                              onClick={() => {
+                                const reason = window.prompt(isPlat ? 'Motivo do cancelamento desta cobrança da plataforma?' : 'Qual o motivo da rejeição?');
+                                if (reason !== null) {
+                                  onRejectWithdrawal(req.id, reason);
+                                }
+                              }}
+                              className="p-2 bg-red-50 text-red-500 rounded-lg hover:bg-red-100 hover:scale-105 transition-all"
+                              title={isPlat ? 'Cancelar Cobrança (Super Admin)' : 'Rejeitar Saque'}
+                            >
+                              <XCircle size={18} />
+                            </button>
+                          )}
                         </div>
                       ) : (
                         <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${req.status === 'APPROVED' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'

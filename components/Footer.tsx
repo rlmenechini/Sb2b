@@ -11,7 +11,7 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo, brandName }) => {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="bg-[#2B0D65] text-slate-300 pt-10 pb-6 border-t border-white/10">
+    <footer className="bg-[#1d1d1f] text-slate-300 pt-10 pb-6 border-t border-white/10">
       <div className="container mx-auto px-6">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 mb-8">
           {/* Coluna 1: Logo e Social */}
@@ -23,7 +23,7 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo, brandName }) => {
               aria-label="Página Inicial"
             >
               {logo && !logo.includes('placeholder') ? (
-                <img src={logo} alt={brandName || 'Logotipo'} className="h-10 w-auto max-w-[180px] object-contain opacity-95 hover:opacity-100 transition-opacity" />
+                <img src={logo} alt={brandName || 'Logotipo'} className="h-24 md:h-28 w-auto max-w-[300px] object-contain opacity-95 hover:opacity-100 transition-opacity" />
               ) : (
                 <span className="text-2xl font-black text-white italic tracking-tighter leading-none">{brandName || 'SB2B'}</span>
               )}
@@ -35,7 +35,7 @@ const Footer: React.FC<FooterProps> = ({ onViewChange, logo, brandName }) => {
               <a
                 href="/?view=contact"
                 onClick={(e) => { e.preventDefault(); onViewChange('contact'); }}
-                className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center hover:bg-[#1E0B36] hover:text-white transition-all group"
+                className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center hover:bg-white/20 hover:text-white transition-all group"
                 aria-label="Fale Conosco"
               >
                 <Mail size={20} className="group-hover:scale-110 transition-transform text-emerald-400" />

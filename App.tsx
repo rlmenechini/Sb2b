@@ -1230,21 +1230,28 @@ const App: React.FC = () => {
       })));
     });
 
-    runFetch('commissions', supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type').order('created_at', { ascending: false }).limit(5000), (data) => {
+    runFetch('commissions', supabase.from('commissions').select('id, amount, gross_amount, platform_fee_retained, status, release_date, payment_date, user_id, order_id, type').order('created_at', { ascending: false }).limit(5000), (data) => {
       setCommissions(data.map((c: any) => ({
         id: c.id, orderId: c.order_id, userId: c.user_id, amount: parseFloat(c.amount),
+        grossAmount: c.gross_amount != null ? parseFloat(c.gross_amount) : undefined,
+        platformFeeRetained: c.platform_fee_retained != null ? parseFloat(c.platform_fee_retained) : 0,
         type: c.type, status: c.status, releaseDate: c.release_date, paymentDate: c.payment_date
       })));
     });
 
-    runFetch('withdrawals', supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url'), (data) => {
+    runFetch('withdrawals', supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url, is_platform_billing, platform_billing_id, billing_due_date, billing_breakdown'), (data) => {
       setWithdrawalRequests(data.map((w: any) => ({
         id: w.id, userId: w.user_id, amount: parseFloat(w.amount), status: w.status,
         pixKey: w.pix_key, bankName: w.bank_name, createdAt: w.created_at,
         processedAt: w.processed_at, paymentId: w.payment_id, invoiceUrl: w.invoice_url,
+        rejectReason: w.reject_reason,
         declarationCommissions: w.declaration_commissions,
         declarationTaxes: w.declaration_taxes,
-        declarationNoEmployment: w.declaration_no_employment
+        declarationNoEmployment: w.declaration_no_employment,
+        isPlatformBilling: Boolean(w.is_platform_billing),
+        platformBillingId: w.platform_billing_id || undefined,
+        billingDueDate: w.billing_due_date || undefined,
+        billingBreakdown: w.billing_breakdown || undefined
       })));
     });
 
@@ -2005,8 +2012,8 @@ const App: React.FC = () => {
         try {
           // 1. Carregar Comissões e Saques (Sempre necessário para Afiliados e Gestores)
           const [commRes, withRes] = await Promise.all([
-            supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type'),
-            supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url')
+            supabase.from('commissions').select('id, amount, gross_amount, platform_fee_retained, status, release_date, payment_date, user_id, order_id, type'),
+            supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url, is_platform_billing, platform_billing_id, billing_due_date, billing_breakdown')
           ]);
 
           if (commRes.data) {
@@ -2015,6 +2022,8 @@ const App: React.FC = () => {
               orderId: c.order_id,
               userId: c.user_id,
               amount: parseFloat(c.amount),
+              grossAmount: c.gross_amount != null ? parseFloat(c.gross_amount) : undefined,
+              platformFeeRetained: c.platform_fee_retained != null ? parseFloat(c.platform_fee_retained) : 0,
               type: c.type,
               status: c.status,
               releaseDate: c.release_date,
@@ -2033,9 +2042,14 @@ const App: React.FC = () => {
               createdAt: w.created_at,
               processedAt: w.processed_at,
               invoiceUrl: w.invoice_url,
+              rejectReason: w.reject_reason,
               declarationCommissions: w.declaration_commissions,
               declarationTaxes: w.declaration_taxes,
-              declarationNoEmployment: w.declaration_no_employment
+              declarationNoEmployment: w.declaration_no_employment,
+              isPlatformBilling: Boolean(w.is_platform_billing),
+              platformBillingId: w.platform_billing_id || undefined,
+              billingDueDate: w.billing_due_date || undefined,
+              billingBreakdown: w.billing_breakdown || undefined
             }));
 
             setWithdrawalRequests(prev => {
@@ -3663,9 +3677,14 @@ const App: React.FC = () => {
             chainUser = users.find(u => u.id === chainUser!.managerId);
           }
 
-          await saveCommissionsAndMarkOrder(orderWithAffiliate.id, autoCommissions);
-          setCommissions(prev => [...prev, ...autoCommissions]);
-          console.log('[Order] Auto-comissões geradas para pedido APROVADO:', autoCommissions.length);
+          const savedComms = await saveCommissionsAndMarkOrder(orderWithAffiliate.id, autoCommissions);
+          if (savedComms.length > 0) {
+            setCommissions(prev => {
+              const existingIds = new Set(prev.map(c => c.id));
+              return [...prev, ...savedComms.filter(c => !existingIds.has(c.id))];
+            });
+          }
+          console.log('[Order] Auto-comissões sincronizadas para pedido APROVADO:', savedComms.length);
         } catch (commErr) {
           console.error('[Order] Erro ao gerar comissões automáticas:', commErr);
         }
@@ -3677,14 +3696,16 @@ const App: React.FC = () => {
           try {
             const { data: freshCommissions } = await supabase
               .from('commissions')
-              .select('id, order_id, user_id, amount, type, status, release_date, payment_date')
+              .select('id, order_id, user_id, amount, gross_amount, platform_fee_retained, type, status, release_date, payment_date')
               .eq('order_id', orderWithAffiliate.id);
             if (freshCommissions && freshCommissions.length > 0) {
               const mapped: Commission[] = freshCommissions.map((c: any) => ({
                 id: c.id,
                 orderId: c.order_id,
                 userId: c.user_id,
-                amount: c.amount,
+                amount: parseFloat(c.amount),
+                grossAmount: c.gross_amount != null ? parseFloat(c.gross_amount) : undefined,
+                platformFeeRetained: c.platform_fee_retained != null ? parseFloat(c.platform_fee_retained) : 0,
                 type: c.type,
                 status: c.status,
                 releaseDate: c.release_date,
@@ -3743,15 +3764,9 @@ const App: React.FC = () => {
     }
   };
 
-  const saveCommissionsAndMarkOrder = async (orderId: string, newCommissions: Commission[]) => {
-    if (!newCommissions || newCommissions.length === 0) return;
-
+  const saveCommissionsAndMarkOrder = async (orderId: string, newCommissions: Commission[]): Promise<Commission[]> => {
     try {
-      // GUARD: Verify the order actually exists in the DB before inserting commissions.
-      // This prevents the FK violation (commissions_order_id_fkey) that occurs when:
-      // 1. handlePlaceOrder's upsert fails → order not persisted → throws
-      // 2. A parallel flow (PIX polling / handleUpdateOrderStatus) still calls this function
-      //    with the same non-existent orderId, causing the FK constraint error.
+      // GUARD: Verify the order actually exists in the DB before calculating/inserting commissions.
       const { data: existingOrder, error: checkError } = await supabase
         .from('orders')
         .select('id, commission_calculated')
@@ -3760,34 +3775,61 @@ const App: React.FC = () => {
 
       if (checkError) {
         console.error('[Commission] Erro ao verificar existência do pedido:', checkError);
-        return;
+        return [];
       }
 
       if (!existingOrder) {
         console.warn(`[Commission] Pedido ${orderId} não encontrado no banco. Comissões NÃO inseridas para evitar FK violation.`);
-        return;
+        return [];
       }
 
-      if (existingOrder.commission_calculated) {
-        console.warn(`[Commission] Pedido ${orderId} já teve comissões calculadas. Pulando duplicata.`);
-        return;
+      // Always prefer the authoritative DB RPC (handles multi-tenant rules + monthly platform fee retention atomically)
+      if (!existingOrder.commission_calculated) {
+        const { error: rpcError } = await supabase.rpc('calculate_order_commissions_for_order', {
+          p_order_id: orderId,
+        });
+
+        if (rpcError) {
+          console.warn('[Commission] Fallback para inserção direta pois RPC falhou:', rpcError.message);
+          if (newCommissions && newCommissions.length > 0) {
+            const { error } = await supabase.from('commissions').insert(newCommissions.map(c => ({
+              id: c.id,
+              order_id: c.orderId,
+              user_id: c.userId,
+              amount: c.amount,
+              type: c.type,
+              status: c.status,
+              release_date: c.releaseDate,
+              payment_date: c.paymentDate
+            })));
+            if (error) throw error;
+            await supabase.from('orders').update({ commission_calculated: true }).eq('id', orderId);
+            return newCommissions;
+          }
+          return [];
+        }
       }
 
-      const { error } = await supabase.from('commissions').insert(newCommissions.map(c => ({
+      const { data: dbComms } = await supabase
+        .from('commissions')
+        .select('id, order_id, user_id, amount, gross_amount, platform_fee_retained, type, status, release_date, payment_date')
+        .eq('order_id', orderId);
+
+      return (dbComms || []).map((c: any) => ({
         id: c.id,
-        order_id: c.orderId,
-        user_id: c.userId,
-        amount: c.amount,
+        orderId: c.order_id,
+        userId: c.user_id,
+        amount: parseFloat(c.amount),
+        grossAmount: c.gross_amount != null ? parseFloat(c.gross_amount) : undefined,
+        platformFeeRetained: c.platform_fee_retained != null ? parseFloat(c.platform_fee_retained) : 0,
         type: c.type,
         status: c.status,
-        release_date: c.releaseDate,
-        payment_date: c.paymentDate
-      })));
-
-      if (error) throw error;
-      await supabase.from('orders').update({ commission_calculated: true }).eq('id', orderId);
+        releaseDate: c.release_date,
+        paymentDate: c.payment_date,
+      }));
     } catch (err) {
       console.error('Erro ao salvar comissões:', err);
+      return [];
     }
   };
 
@@ -4024,8 +4066,9 @@ const App: React.FC = () => {
             currentUserInChain = users.find(u => u.id === uplineUser.managerId);
           }
 
-          // Salvar comissões no banco
-          await saveCommissionsAndMarkOrder(orderId, newCommissions);
+          // Salvar/sincronizar comissões no banco (com retenção mensal de custeio quando ativa)
+          const savedFromDb = await saveCommissionsAndMarkOrder(orderId, newCommissions);
+          newCommissions.splice(0, newCommissions.length, ...savedFromDb);
         }
 
         // 3.2. Notificar Parceiros (Buscando o que foi gerado pelo Trigger ou pelo Fallback)
@@ -4144,7 +4187,10 @@ const App: React.FC = () => {
       setOrders(prev => prev.map(o => o.id === orderId ? updatedOrder : o));
 
       if (newCommissions.length > 0) {
-        setCommissions(prev => [...prev, ...newCommissions]);
+        setCommissions(prev => {
+          const existingIds = new Set(prev.map(c => c.id));
+          return [...prev, ...newCommissions.filter(c => !existingIds.has(c.id))];
+        });
       }
 
       if (status === OrderStatus.CANCELLED || status === OrderStatus.REFUNDED) {
@@ -4186,39 +4232,42 @@ const App: React.FC = () => {
     if (!req) return;
 
     try {
+      const processedAt = new Date().toISOString();
       const { error: wError } = await supabase.from('withdrawal_requests')
-        .update({ status: 'APPROVED', processed_at: new Date().toISOString() })
+        .update({ status: 'APPROVED', processed_at: processedAt })
         .eq('id', id);
       if (wError) throw wError;
 
-      const today = new Date();
-      const readyCommissions = commissions
-        .filter(c => c.userId === req.userId && c.status === 'PENDING' && new Date(c.releaseDate) <= today)
-        .sort((a, b) => new Date(a.releaseDate).getTime() - new Date(b.releaseDate).getTime());
+      if (!req.isPlatformBilling) {
+        const today = new Date();
+        const readyCommissions = commissions
+          .filter(c => c.userId === req.userId && c.status === 'PENDING' && new Date(c.releaseDate) <= today)
+          .sort((a, b) => new Date(a.releaseDate).getTime() - new Date(b.releaseDate).getTime());
 
-      let amountToRelease = req.amount;
-      const commissionsToUpdate: string[] = [];
-      
-      for (const comm of readyCommissions) {
-        if (amountToRelease <= 0) break;
-        commissionsToUpdate.push(comm.id);
-        amountToRelease -= comm.amount;
-      }
-
-      if (commissionsToUpdate.length > 0) {
-        const { error: cError } = await supabase.from('commissions')
-          .update({ status: 'RELEASED' })
-          .in('id', commissionsToUpdate);
-        if (cError) console.error('Erro ao liberar comissões', cError);
+        let amountToRelease = req.amount;
+        const commissionsToUpdate: string[] = [];
         
-        setCommissions(prev => prev.map(c => 
-          commissionsToUpdate.includes(c.id) ? { ...c, status: 'RELEASED' } : c
-        ));
+        for (const comm of readyCommissions) {
+          if (amountToRelease <= 0) break;
+          commissionsToUpdate.push(comm.id);
+          amountToRelease -= comm.amount;
+        }
+
+        if (commissionsToUpdate.length > 0) {
+          const { error: cError } = await supabase.from('commissions')
+            .update({ status: 'RELEASED' })
+            .in('id', commissionsToUpdate);
+          if (cError) console.error('Erro ao liberar comissões', cError);
+          
+          setCommissions(prev => prev.map(c => 
+            commissionsToUpdate.includes(c.id) ? { ...c, status: 'RELEASED' } : c
+          ));
+        }
       }
 
-      setWithdrawalRequests(prev => prev.map(r => r.id === id ? { ...r, status: 'APPROVED', processedAt: new Date().toISOString() } : r));
+      setWithdrawalRequests(prev => prev.map(r => r.id === id ? { ...r, status: 'APPROVED', processedAt } : r));
 
-      alert('Saque aprovado e processado com sucesso!');
+      alert(req.isPlatformBilling ? 'Cobrança da plataforma marcada como paga com sucesso!' : 'Saque aprovado e processado com sucesso!');
     } catch (e) {
       console.error('Erro ao aprovar saque:', e);
       alert('Erro ao processar saque.');
@@ -4226,14 +4275,15 @@ const App: React.FC = () => {
   };
 
 
-  const handleRejectWithdrawal = async (id: string) => {
+  const handleRejectWithdrawal = async (id: string, reason?: string) => {
     try {
+      const processedAt = new Date().toISOString();
       const { error } = await supabase.from('withdrawal_requests')
-        .update({ status: 'REJECTED', processed_at: new Date().toISOString() })
+        .update({ status: 'REJECTED', reject_reason: reason || null, processed_at: processedAt })
         .eq('id', id);
       if (error) throw error;
 
-      setWithdrawalRequests(prev => prev.map(r => r.id === id ? { ...r, status: 'REJECTED', processedAt: new Date().toISOString() } : r));
+      setWithdrawalRequests(prev => prev.map(r => r.id === id ? { ...r, status: 'REJECTED', rejectReason: reason || undefined, processedAt } : r));
       alert('Solicitação de saque rejeitada.');
     } catch (e) {
       console.error('Erro ao rejeitar saque:', e);
@@ -5241,13 +5291,15 @@ const App: React.FC = () => {
     }
 
     // Carregar comissões via RPC (agora protegido por RLS)
-    const { data: commData } = await supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type');
+    const { data: commData } = await supabase.from('commissions').select('id, amount, gross_amount, platform_fee_retained, status, release_date, payment_date, user_id, order_id, type');
     if (commData) {
       setCommissions(commData.map((c: any) => ({
         id: c.id,
         orderId: c.order_id,
         userId: c.user_id,
         amount: parseFloat(c.amount),
+        grossAmount: c.gross_amount != null ? parseFloat(c.gross_amount) : undefined,
+        platformFeeRetained: c.platform_fee_retained != null ? parseFloat(c.platform_fee_retained) : 0,
         type: c.type,
         status: c.status,
         releaseDate: c.release_date,
@@ -5268,9 +5320,14 @@ const App: React.FC = () => {
         createdAt: w.created_at,
         processedAt: w.processed_at,
         invoiceUrl: w.invoice_url,
+        rejectReason: w.reject_reason,
         declarationCommissions: w.declaration_commissions,
         declarationTaxes: w.declaration_taxes,
-        declarationNoEmployment: w.declaration_no_employment
+        declarationNoEmployment: w.declaration_no_employment,
+        isPlatformBilling: Boolean(w.is_platform_billing),
+        platformBillingId: w.platform_billing_id || undefined,
+        billingDueDate: w.billing_due_date || undefined,
+        billingBreakdown: w.billing_breakdown || undefined
       }));
 
       setWithdrawalRequests(prev => {
@@ -5288,7 +5345,7 @@ const App: React.FC = () => {
 
     try {
       const [commissionsRes, ordersRes, withdrawalsRes, rawUsersRes] = await Promise.all([
-        supabase.from('commissions').select('id, amount, status, release_date, payment_date, user_id, order_id, type'),
+        supabase.from('commissions').select('id, amount, gross_amount, platform_fee_retained, status, release_date, payment_date, user_id, order_id, type'),
         supabase.from('orders').select('*, order_items (*)').order('created_at', { ascending: false }).limit(1000),
         supabase.from('withdrawal_requests').select('id, amount, status, created_at, processed_at, user_id, pix_key, bank_name, payment_id, declaration_commissions, declaration_taxes, declaration_no_employment, reject_reason, invoice_url').eq('user_id', currentUser.id),
         supabase.from('users').select('id, name, email, role, cpf, gender, birth_date, phone, affiliate_code, manager_id, address, bank_account, password, must_reset_password, joined_at, auth_id, team_goal, marketing_opt_in, can_buy_marketing_kit, deleted_at')
@@ -5306,6 +5363,8 @@ const App: React.FC = () => {
           orderId: c.order_id,
           userId: c.user_id,
           amount: parseFloat(c.amount),
+          grossAmount: c.gross_amount != null ? parseFloat(c.gross_amount) : undefined,
+          platformFeeRetained: c.platform_fee_retained != null ? parseFloat(c.platform_fee_retained) : 0,
           type: c.type,
           status: c.status,
           releaseDate: c.release_date,

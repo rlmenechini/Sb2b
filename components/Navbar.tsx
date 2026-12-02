@@ -62,10 +62,10 @@ const Navbar: React.FC<NavbarProps> = ({
   const isCustomerDashboardActive = currentView === 'customer-dashboard';
 
   const linkClass = (isActive: boolean) => `
-    h-full flex items-center gap-1 transition-all text-xs xl:text-[13px] font-semibold whitespace-nowrap shrink-0 border-b-2 px-1 pb-0.5
+    h-full flex items-center gap-1 transition-all text-[11px] xl:text-[13px] font-semibold whitespace-nowrap shrink-0 border-b-2 px-0.5 pb-0.5
     ${isActive
-      ? 'text-[#002b5c] border-[#002b5c] font-bold'
-      : 'text-[#1e1b4b] hover:text-[#002b5c] border-transparent hover:border-[#002b5c]/30'
+      ? 'text-black border-black font-bold'
+      : 'text-black/80 hover:text-black border-transparent hover:border-black/30'
     }
   `;
 
@@ -103,30 +103,30 @@ const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
 
-      <div className="container mx-auto px-4">
-        <div className="flex justify-between items-center h-16 gap-3">
-          <div className="flex items-center gap-5 xl:gap-7 h-full min-w-0">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-5">
+        <div className="flex justify-between items-center h-24 gap-3">
+          <div className="flex items-center gap-4 xl:gap-6 h-full min-w-0">
             <a
               href="/"
               onClick={(e) => { e.preventDefault(); onSelectCategory(null); onViewChange('home-comercial'); }}
-              className="flex items-center shrink-0"
+              className="flex items-center shrink-0 h-full"
               aria-label="Página Inicial"
             >
               {logo && !logo.includes('placeholder') ? (
-                <img src={logo} alt={brandName || 'Logotipo'} className="h-8 md:h-10 w-auto object-contain" />
+                <img src={logo} alt={brandName || 'Logotipo'} className="h-[80px] sm:h-[88px] md:h-[96px] w-auto max-w-[280px] object-contain" />
               ) : (
                 <div className="flex flex-col items-start">
-                  <span className="text-xl font-black text-[#1e1b4b] italic tracking-tighter leading-none">{brandName || 'SB2B'}</span>
+                  <span className="text-lg xl:text-xl font-black text-black italic tracking-tighter leading-none whitespace-nowrap">{brandName || 'SB2B'}</span>
                 </div>
               )}
             </a>
-            <div className="hidden lg:flex items-center gap-4 xl:gap-5 h-full">
+            <div className="hidden lg:flex items-center gap-2.5 xl:gap-5 h-full">
               <a
                 href="/"
                 onClick={(e) => { e.preventDefault(); onSelectCategory(null); onViewChange('home-comercial'); }}
                 className={linkClass(isStoreActive)}
               >
-                <Home size={15} className="shrink-0" /> Início
+                <Home size={14} className="shrink-0" /> Início
               </a>
 
               <div className="relative h-full flex items-center shrink-0">
@@ -138,7 +138,7 @@ const Navbar: React.FC<NavbarProps> = ({
                   aria-expanded={showCategoriesMenu}
                   aria-haspopup="true"
                 >
-                  <List size={15} className="shrink-0" /> Linha de Produtos <ChevronDown size={13} className={`shrink-0 transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
+                  <List size={14} className="shrink-0" /> Linha de Produtos <ChevronDown size={12} className={`shrink-0 transition-transform duration-200 ${showCategoriesMenu ? 'rotate-180' : ''}`} />
                 </button>
                 {showCategoriesMenu && (
                   <div
@@ -172,7 +172,7 @@ const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className={linkClass(false)}
               >
-                <MapPin size={15} className="shrink-0" /> Onde Usar
+                <MapPin size={14} className="shrink-0" /> Onde Usar
               </a>
 
               <a
@@ -187,7 +187,7 @@ const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className={linkClass(false)}
               >
-                <UserPlus size={15} className="shrink-0" /> Seja um afiliado
+                <UserPlus size={14} className="shrink-0" /> Seja um afiliado
               </a>
 
               <a
@@ -195,7 +195,7 @@ const Navbar: React.FC<NavbarProps> = ({
                 onClick={(e) => { e.preventDefault(); onViewChange('about'); }}
                 className={linkClass(isAboutActive)}
               >
-                <Info size={15} className="shrink-0" /> Sobre nós
+                <Info size={14} className="shrink-0" /> Sobre nós
               </a>
 
               <a
@@ -203,47 +203,47 @@ const Navbar: React.FC<NavbarProps> = ({
                 onClick={(e) => { e.preventDefault(); onViewChange('contact'); }}
                 className={linkClass(currentView === 'contact')}
               >
-                <Mail size={15} className="shrink-0" /> Contato
+                <Mail size={14} className="shrink-0" /> Contato
               </a>
 
             </div>
           </div>
 
-          <div className="flex items-center gap-2 xl:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 xl:gap-2.5 shrink-0 pl-2">
             {/* Search Icon */}
             <button
               onClick={() => { onSelectCategory(null); onViewChange('store'); }}
-              className="p-2 text-[#1e1b4b] hover:text-[#002b5c] transition-colors"
+              className="p-1.5 text-black hover:opacity-70 transition-opacity"
               title="Buscar"
               aria-label="Buscar produtos"
             >
-              <Search size={20} />
+              <Search size={19} />
             </button>
 
             {/* Atalho rápido para SUPER_ADMIN: Gestão de Clientes */}
             {currentUser?.role === UserRole.SUPER_ADMIN && (
-              <div className="hidden sm:flex items-center gap-1.5">
+              <div className="hidden sm:flex items-center gap-1">
                 <button
                   onClick={() => onViewChange('super-admin')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
+                  className={`inline-flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[10px] xl:text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
                     currentView === 'super-admin'
-                      ? 'bg-[#0f172a] text-emerald-400 border-slate-800 shadow-sm'
-                      : 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200'
+                      ? 'bg-[#1d1d1f] text-emerald-400 border-neutral-800 shadow-sm'
+                      : 'bg-slate-100 text-black border-slate-200 hover:bg-slate-200'
                   }`}
                   title="Gestão de Clientes Multi-Tenant"
                 >
-                  <Building2 size={13} /> Clientes
+                  <Building2 size={12} /> Clientes
                 </button>
                 <button
                   onClick={() => onViewChange('admin')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
+                  className={`inline-flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[10px] xl:text-[11px] font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
                     currentView === 'admin'
-                      ? 'bg-[#002b5c] text-white border-[#002b5c] shadow-sm'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      ? 'bg-[#1d1d1f] text-white border-[#1d1d1f] shadow-sm'
+                      : 'bg-slate-50 text-black border-slate-200 hover:bg-slate-100'
                   }`}
                   title="Painel Admin do Tenant Atual"
                 >
-                  <Settings size={13} /> Admin
+                  <Settings size={12} /> Admin
                 </button>
               </div>
             )}
@@ -251,27 +251,27 @@ const Navbar: React.FC<NavbarProps> = ({
             {/* Profile Icon */}
             <div className="relative">
               {currentUser ? (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1">
                   <button
                     onClick={handleProfileClick}
-                    className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-all flex items-center"
+                    className="p-1.5 text-black hover:opacity-70 transition-opacity flex items-center"
                     title={currentUser.name}
                     aria-label={`Perfil de ${currentUser.name}`}
                   >
-                    <UserIcon size={22} />
+                    <UserIcon size={19} />
                   </button>
-                  <button onClick={onLogout} className="p-2 text-slate-400 hover:text-red-650 transition-colors" title="Sair" aria-label="Sair da conta">
-                    <LogOut size={18} />
+                  <button onClick={onLogout} className="p-1.5 text-slate-400 hover:text-red-600 transition-colors" title="Sair" aria-label="Sair da conta">
+                    <LogOut size={17} />
                   </button>
                 </div>
               ) : (
                 <button
                   onClick={() => onViewChange('login')}
-                  className="p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
+                  className="p-1.5 text-black hover:opacity-70 transition-opacity"
                   title="Entrar"
                   aria-label="Acessar conta"
                 >
-                  <UserIcon size={22} />
+                  <UserIcon size={19} />
                 </button>
               )}
             </div>
@@ -285,11 +285,11 @@ const Navbar: React.FC<NavbarProps> = ({
                   onViewChange('checkout');
                 }
               }}
-              className="relative p-2.5 text-[#1e1b4b] hover:text-[#4f46e5] transition-colors"
+              className="relative p-1.5 text-black hover:opacity-70 transition-opacity"
               title="Sacola de Compras"
               aria-label={`Sacola de Compras com ${cartCount} itens`}
             >
-              <ShoppingBag size={22} />
+              <ShoppingBag size={19} />
               {cartCount > 0 && (
                 <span className="absolute top-1 right-1 bg-red-600 text-white text-[10px] font-black w-4.5 h-4.5 flex items-center justify-center rounded-full shadow-lg border border-white">
                   {cartCount}

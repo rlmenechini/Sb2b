@@ -51,10 +51,51 @@
   <script defer src="https://www.mercadopago.com/v2/security.js" view="checkout" output="deviceId"></script>
   <script defer src="https://sdk.mercadopago.com/js/v2"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', '"SF Pro Text"', '"Inter"', '"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
   <style>
+    :root {
+      --font-apple: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    }
+
+    html,
+    body,
+    button,
+    input,
+    select,
+    textarea {
+      font-family: var(--font-apple);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    }
+
     body {
-      font-family: 'Inter', sans-serif;
+      color: #000000;
+    }
+
+    h1, h2, h3, h4 {
+      letter-spacing: -0.02em;
+    }
+
+    /* Padronização global de textos escuros para Preto (#000000) */
+    .text-\[\#002b5c\],
+    .text-\[\#1e1b4b\],
+    .text-\[\#2E1A47\],
+    .text-slate-900,
+    .text-slate-800,
+    .text-slate-700 {
+      color: #000000 !important;
     }
 
     @keyframes shake {
@@ -115,7 +156,7 @@
   </style>
 </head>
 
-<body class="bg-slate-50 text-slate-900">
+<body class="bg-slate-50 text-black">
   <div id="root"></div>
   <script type="module" src="/index.tsx"></script>
 </body>

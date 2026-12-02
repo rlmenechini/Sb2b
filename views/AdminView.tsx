@@ -1547,7 +1547,6 @@ const AdminView: React.FC<AdminViewProps> = ({
           <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1 ml-2">GESTÃO E OPERAÇÕES</p>
           <nav className="space-y-1">
             <SidebarItem id="orders" label="Pedidos" badge={orders.filter(o => o.status === OrderStatus.PENDING || (o.status === OrderStatus.APPROVED && !o.shippingLabelUrl)).length} icon={<ShoppingBag size={18} />} />
-            <SidebarItem id="payment-queue" label="Fila de Pagamentos" icon={<Activity size={18} />} />
             {isModuleEnabled('affiliates') && <SidebarItem id="affiliations" label="Afiliações" badge={affiliateRequests.length} icon={<UserPlus size={18} />} />}
             <SidebarItem id="users" label="Usuários" icon={<Users size={18} />} />
             {isModuleEnabled('affiliates') && <SidebarItem id="performance" label="Gestão de Performance" icon={<Target size={18} />} />}
@@ -2582,6 +2581,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 withdrawalRequests={withdrawalRequests || withdrawals}
                 users={users}
                 rules={rules}
+                isSuperAdmin={currentUser?.role === UserRole.SUPER_ADMIN}
                 onApproveWithdrawal={onApproveWithdrawal}
                 onRejectWithdrawal={onRejectWithdrawal}
               />

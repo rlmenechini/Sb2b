@@ -2,7 +2,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { supabase } from '../src/lib/supabase';
 import { BankSelect } from '../components/BankSelect';
-import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod, Category, Product } from '../types';
+import { User, Order, UserRole, OrderStatus, Commission, CommissionTier, AffiliateRequest, WithdrawalRequest, LogisticsConfig, PaymentConfig, UserCard, PaymentMethod, Category, Product, PlatformFeeProgress } from '../types';
 // Added ArrowRight to imports to fix "Cannot find name" error on line 349
 import {
   TrendingUp, DollarSign, ExternalLink, ArrowUpRight, BarChart3,
@@ -127,6 +127,40 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
   const [teamRoleFilter, setTeamRoleFilter] = useState<string>('ALL');
   const [teamManagerFilter, setTeamManagerFilter] = useState<string>('ALL');
+  const [platformFeeProgress, setPlatformFeeProgress] = useState<PlatformFeeProgress | null>(null);
+
+  useEffect(() => {
+    if (user.role !== UserRole.AFFILIATE && user.role !== UserRole.MANAGER) {
+      setPlatformFeeProgress(null);
+      return;
+    }
+    let cancelled = false;
+    const monthKey = `${filterYear}-${String(filterMonth + 1).padStart(2, '0')}`;
+    supabase
+      .rpc('get_my_platform_fee_progress', { p_month: monthKey })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.warn('[DashboardView] Falha ao carregar progresso de custeio:', error.message);
+          return;
+        }
+        if (data && typeof data === 'object') {
+          setPlatformFeeProgress({
+            enabled: Boolean((data as any).enabled),
+            billingModel: (data as any).billingModel,
+            referenceMonth: (data as any).referenceMonth,
+            monthlyCap: Number((data as any).monthlyCap || 0),
+            retainedThisMonth: Number((data as any).retainedThisMonth || 0),
+            remainingThisMonth: Number((data as any).remainingThisMonth || 0),
+            isCompleted: Boolean((data as any).isCompleted),
+            entries: Array.isArray((data as any).entries) ? (data as any).entries : [],
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id, user.role, filterMonth, filterYear, commissions.length]);
 
   // Retorna o percentual que o usuário logado ganha sobre a venda de um membro,
   // calculado pela GERAÇÃO (distância na cadeia), não pelo cargo.
@@ -2025,6 +2059,69 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
+          {/* Progresso do Custeio Mensal da Plataforma (quando ativo no tenant) */}
+          {platformFeeProgress?.enabled && (platformFeeProgress.monthlyCap || 0) > 0 && (() => {
+            const cap = platformFeeProgress.monthlyCap || 0;
+            const retained = platformFeeProgress.retainedThisMonth || 0;
+            const remaining = platformFeeProgress.remainingThisMonth || 0;
+            const pct = Math.min(100, Math.round((retained / cap) * 100));
+            const completed = Boolean(platformFeeProgress.isCompleted);
+            return (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${completed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                      <ShieldCheck size={18} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                        Custeio Mensal da Plataforma • {months[filterMonth]} / {filterYear}
+                      </p>
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-base font-black text-black tabular-nums">
+                          R$ {formatCurrency(retained)}
+                        </span>
+                        <span className="text-xs font-bold text-slate-400 tabular-nums">
+                          de R$ {formatCurrency(cap)} ({pct}%)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider w-fit ${
+                      completed
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}
+                  >
+                    {completed ? (
+                      <>
+                        <CheckCircle size={12} /> Quitado no mês
+                      </>
+                    ) : (
+                      <>
+                        <Clock size={12} /> Faltam R$ {formatCurrency(remaining)}
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${completed ? 'bg-emerald-600' : 'bg-[#1d1d1f]'}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+
+                <p className="text-[11px] text-slate-500 font-medium leading-relaxed">
+                  {completed
+                    ? 'Custeio mensal concluído! 100% das suas próximas comissões neste mês serão creditadas integralmente para você.'
+                    : `As primeiras comissões deste mês são destinadas automaticamente ao custeio da plataforma até completar R$ ${formatCurrency(cap)}. Após isso, 100% das demais comissões do mês são suas.`}
+                </p>
+              </div>
+            );
+          })()}
+
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
             {/* Gráfico de Vendas */}
             <div className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
@@ -2274,7 +2371,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </td>
                       <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
-                      <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
+                      <td className="px-4 py-3">
+                        <div className={`font-black ${(item.commission.platformFeeRetained || 0) > 0 && item.commission.amount <= 0 ? 'text-slate-500' : 'text-emerald-600'}`}>
+                          R$ {formatCurrency(item.commission.amount)}
+                        </div>
+                        {(item.commission.platformFeeRetained || 0) > 0 && (
+                          <div className="text-[10px] font-bold text-amber-700 mt-0.5 tabular-nums">
+                            Bruto R$ {formatCurrency(item.commission.grossAmount ?? (item.commission.amount + (item.commission.platformFeeRetained || 0)))} • Custeio -R$ {formatCurrency(item.commission.platformFeeRetained || 0)}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <Calendar size={14} className="text-blue-500" />
@@ -2282,12 +2388,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
-                          isAvailable ? 'bg-emerald-50 text-emerald-700' :
-                            'bg-orange-50 text-orange-700'
-                          }`}>
-                          {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
-                        </span>
+                        {(item.commission.platformFeeRetained || 0) > 0 && item.commission.amount <= 0 ? (
+                          <span className="px-3 py-1.5 rounded-full text-[9px] font-black tracking-widest bg-amber-50 text-amber-800 border border-amber-200">
+                            CUSTEIO PLATAFORMA
+                          </span>
+                        ) : (
+                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
+                            isAvailable ? 'bg-emerald-50 text-emerald-700' :
+                              'bg-orange-50 text-orange-700'
+                            }`}>
+                            {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -2434,7 +2546,16 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                         </td>
                         <td className="px-4 py-3 font-black text-slate-700">R$ {formatCurrency((item.order?.total || 0) - (item.order?.shippingCost || 0))}</td>
-                        <td className="px-4 py-3 font-black text-emerald-600">R$ {formatCurrency(item.commission.amount)}</td>
+                        <td className="px-4 py-3">
+                          <div className={`font-black ${(item.commission.platformFeeRetained || 0) > 0 && item.commission.amount <= 0 ? 'text-slate-500' : 'text-emerald-600'}`}>
+                            R$ {formatCurrency(item.commission.amount)}
+                          </div>
+                          {(item.commission.platformFeeRetained || 0) > 0 && (
+                            <div className="text-[10px] font-bold text-amber-700 mt-0.5 tabular-nums">
+                              Bruto R$ {formatCurrency(item.commission.grossAmount ?? (item.commission.amount + (item.commission.platformFeeRetained || 0)))} • Custeio -R$ {formatCurrency(item.commission.platformFeeRetained || 0)}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <Calendar size={14} className="text-blue-500" />
@@ -2442,12 +2563,18 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
-                            isAvailable ? 'bg-emerald-50 text-emerald-700' :
-                              'bg-orange-50 text-orange-700'
-                            }`}>
-                            {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
-                          </span>
+                          {(item.commission.platformFeeRetained || 0) > 0 && item.commission.amount <= 0 ? (
+                            <span className="px-3 py-1.5 rounded-full text-[9px] font-black tracking-widest bg-amber-50 text-amber-800 border border-amber-200">
+                              CUSTEIO PLATAFORMA
+                            </span>
+                          ) : (
+                            <span className={`px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest ${item.commission.status === 'RELEASED' ? 'bg-green-50 text-green-700' :
+                              isAvailable ? 'bg-emerald-50 text-emerald-700' :
+                                'bg-orange-50 text-orange-700'
+                              }`}>
+                              {item.commission.status === 'RELEASED' ? 'PAGO' : isAvailable ? 'LIBERADO' : 'EM ANÁLISE'}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );

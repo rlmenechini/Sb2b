@@ -16,6 +16,8 @@ export const ROLE_LABELS: Record<string, string> = {
 
 export type TenantStatus = 'ACTIVE' | 'TRIAL' | 'SUSPENDED' | 'CANCELLED';
 
+export type TenantBillingModel = 'PERCENT_SALES' | 'COMMISSION_RETENTION' | 'HYBRID';
+
 export interface TenantModules {
   affiliates: boolean;
   bling: boolean;
@@ -39,6 +41,9 @@ export interface Tenant {
   owner_phone?: string | null;
   status: TenantStatus;
   platform_fee_percent?: number;
+  billing_model?: TenantBillingModel;
+  monthly_commission_fee_amount?: number;
+  database_cost_amount?: number;
   billing_cycle_day?: number;
   next_due_date?: string | null;
   notes?: string | null;
@@ -49,12 +54,25 @@ export interface Tenant {
 
 export interface TenantOverview extends Tenant {
   platform_fee_percent: number;
+  billing_model: TenantBillingModel;
+  monthly_commission_fee_amount: number;
+  database_cost_amount: number;
   users_count: number;
   products_count: number;
   orders_count: number;
   paid_orders_count: number;
   gmv_total: number;
   platform_fee_due: number;
+  platform_fee_pending: number;
+  platform_fee_available: number;
+  platform_retention_due: number;
+  platform_retention_pending: number;
+  platform_retention_available: number;
+  retained_partners_count: number;
+  total_platform_due: number;
+  next_billing_available_total: number;
+  open_billing_withdrawals_count: number;
+  open_billing_withdrawals_total: number;
 }
 
 export const getRoleDisplayName = (role?: UserRole | string | null): string => {
@@ -328,6 +346,20 @@ export interface AffiliateRequest {
   createdAt: string;
 }
 
+export interface PlatformBillingBreakdown {
+  referenceMonth?: string;
+  dueDate?: string;
+  salesFeeAvailable?: number;
+  salesFeePendingSnapshot?: number;
+  retentionFeeAvailable?: number;
+  databaseCost?: number;
+  ordersCount?: number;
+  retentionsCount?: number;
+  beneficiaryName?: string;
+  agency?: string;
+  account?: string;
+}
+
 export interface WithdrawalRequest {
   id: string;
   userId: string;
@@ -343,6 +375,10 @@ export interface WithdrawalRequest {
   declarationNoEmployment: boolean;
   rejectReason?: string;
   invoiceUrl?: string;
+  isPlatformBilling?: boolean;
+  platformBillingId?: string;
+  billingDueDate?: string;
+  billingBreakdown?: PlatformBillingBreakdown;
 }
 
 export interface Order {
@@ -426,10 +462,33 @@ export interface Commission {
   orderId: string;
   userId: string;
   amount: number;
+  grossAmount?: number;
+  platformFeeRetained?: number;
   type: 'DIRECT' | 'INDIRECT';
   status: 'PENDING' | 'RELEASED' | 'BLOCKED';
   releaseDate: string;
   paymentDate?: string;
+}
+
+export interface PlatformFeeProgressEntry {
+  id: string;
+  orderId: string;
+  commissionType: 'DIRECT' | 'INDIRECT';
+  grossAmount: number;
+  retainedAmount: number;
+  netAmount: number;
+  createdAt: string;
+}
+
+export interface PlatformFeeProgress {
+  enabled: boolean;
+  billingModel?: TenantBillingModel;
+  referenceMonth?: string;
+  monthlyCap?: number;
+  retainedThisMonth?: number;
+  remainingThisMonth?: number;
+  isCompleted?: boolean;
+  entries?: PlatformFeeProgressEntry[];
 }
 
 export interface CartItem extends Product {

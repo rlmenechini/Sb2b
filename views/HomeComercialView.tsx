@@ -380,7 +380,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
   const hasAnyVisibleSection = showHero || activeContentOrder.length > 0;
 
   return (
-    <div className="bg-white overflow-hidden text-slate-900 selection:bg-blue-100">
+    <div className="bg-white overflow-hidden text-black selection:bg-black/10">
       {/* Título Principal Semântico H1 para SEO e Leitores de Tela */}
       <h1 className="sr-only">
         SB2B | Loja Oficial e Catálogo Comercial
@@ -901,7 +901,7 @@ const HomeComercialView: React.FC<HomeComercialViewProps> = ({
       {showAffiliate && (
       <section id="seja-afiliado" className={`w-full ${getSectionSurface('affiliate')}`}>
         <div className="max-w-[92%] mx-auto px-4 md:px-6">
-          <div className="relative w-full overflow-hidden bg-gradient-to-r from-[#002b5c] to-[#0f172a] rounded-[2rem] flex flex-col lg:flex-row items-stretch min-h-[220px] shadow-lg">
+          <div className="relative w-full overflow-hidden bg-gradient-to-r from-[#1d1d1f] to-[#2c2c2e] rounded-[2rem] flex flex-col lg:flex-row items-stretch min-h-[220px] shadow-lg">
             {/* Luzes sutis do background */}
             <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-400/10 rounded-full blur-[80px] pointer-events-none" />
             <div className="absolute bottom-0 left-0 w-80 h-80 bg-blue-400/10 rounded-full blur-[80px] pointer-events-none" />
