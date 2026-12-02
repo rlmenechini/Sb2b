@@ -111,6 +111,13 @@ export interface BlingConfig {
     cardId?: number;
     boletoId?: number;
   };
+  stockLastSyncedAt?: string;
+  stockSyncSummary?: {
+    skusChecked: number;
+    productsUpdated: number;
+    unchanged: number;
+    notFoundInBling: number;
+  };
 }
 
 export interface BlingOrderQueue {
@@ -375,6 +382,12 @@ export interface Order {
   customerEmail?: string;
   customerName?: string;
   invoiceUrl?: string;
+  invoiceXmlUrl?: string;
+  invoiceNumber?: string;
+  invoiceSeries?: string;
+  invoiceKey?: string;
+  invoiceBlingId?: string;
+  invoiceIssuedAt?: string;
   installments?: number;
   payment_data?: any;
   platform_commission?: number;

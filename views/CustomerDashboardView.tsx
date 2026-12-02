@@ -1029,18 +1029,43 @@ const CustomerDashboardView: React.FC<CustomerDashboardViewProps> = ({
                           </div>
                         )}
 
-                        {order.invoiceUrl && (
-                          <div className="flex items-center gap-3">
-                            <a
-                              href={order.invoiceUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all shadow-sm group/nfe"
-                            >
-                              <Receipt size={14} className="group-hover/nfe:scale-110 transition-transform" />
-                              Baixar Nota Fiscal
-                            </a>
-                            <p className="text-[9px] font-bold text-slate-400 italic">Disponível para download</p>
+                        {(order.invoiceUrl || order.invoiceXmlUrl || order.invoiceKey) && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {order.invoiceUrl && (
+                              <a
+                                href={order.invoiceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all shadow-sm group/nfe"
+                              >
+                                <Receipt size={14} className="group-hover/nfe:scale-110 transition-transform" />
+                                Baixar NF-e {order.invoiceNumber ? `#${order.invoiceNumber}` : '(PDF)'}
+                              </a>
+                            )}
+                            {order.invoiceXmlUrl && (
+                              <a
+                                href={order.invoiceXmlUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-[#002b5c] border border-slate-200 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-[#002b5c] hover:text-white transition-all"
+                              >
+                                XML
+                              </a>
+                            )}
+                            {order.invoiceKey && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(order.invoiceKey || '');
+                                  setSuccessMessage('Chave de acesso da NF-e copiada!');
+                                  setTimeout(() => setSuccessMessage(null), 3000);
+                                }}
+                                className="flex items-center gap-1.5 px-3 py-2 bg-white text-slate-600 border border-slate-200 rounded-xl font-black text-[10px] uppercase tracking-widest hover:border-[#002b5c] hover:text-[#002b5c] transition-all"
+                                title={order.invoiceKey}
+                              >
+                                <Copy size={12} /> Copiar Chave
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>

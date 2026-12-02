@@ -9,34 +9,34 @@ interface AboutViewProps {
 const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
   const values = [
     {
-      icon: <Users className="text-blue-500" size={32} />,
+      icon: <Users className="text-blue-600" size={32} />,
       title: "Respeito",
-      description: "Respeito é a base de tudo. Respeito pelas pessoas, respeito pela natureza, respeito pelo tempo de cada um, respeito pela limpeza, pelos nossos clientes, parceiros, e claro, por quem limpa."
+      description: "Valorizamos relacionamentos transparentes e duradouros com nossos clientes, parceiros e colaboradores."
     },
     {
-      icon: <Leaf className="text-emerald-500" size={32} />,
-      title: "Sustentabilidade",
-      description: "Reduzimos o consumo de plástico, utilizando um produto concentrado que substitui os outros e uma embalagem que rende mais. Reduzimos o uso de água, utilizando um único limpador geral. Reduzimos espaço, diminuindo a quantidade de produtos de limpeza no armário."
+      icon: <Leaf className="text-emerald-600" size={32} />,
+      title: "Responsabilidade",
+      description: "Atuamos com compromisso ético e busca contínua por práticas sustentáveis em toda a nossa cadeia."
     },
     {
-      icon: <Globe className="text-cyan-500" size={32} />,
-      title: "Economia",
-      description: "Economizamos tempo e esforço oferecendo produtos de alto desempenho e excelente custo-benefício."
+      icon: <Globe className="text-cyan-600" size={32} />,
+      title: "Eficiência",
+      description: "Entregamos soluções de alto desempenho com excelente custo-benefício para varejo e atacado."
     },
     {
       icon: <Sparkles className="text-amber-500" size={32} />,
-      title: "Conforto",
-      description: "Zelamos pelo conforto da sensação de limpeza, pelo aconchego de um ambiente limpo em que tudo flui."
+      title: "Inovação",
+      description: "Aprimoramos constantemente nosso catálogo e nossa experiência de compra para superar expectativas."
     },
     {
       icon: <Award className="text-orange-500" size={32} />,
-      title: "Gratidão",
-      description: "Sim, existimos e fomos feitos para facilitar sua forma de limpar. Facilitamos e agilizamos a limpeza para quem preza por um ambiente limpo e confortável."
+      title: "Excelência",
+      description: "Cuidamos de cada detalhe, da seleção dos produtos ao suporte pós-venda, garantindo alto padrão."
     },
     {
-      icon: <ShieldCheck className="text-indigo-500" size={32} />,
+      icon: <ShieldCheck className="text-[#002b5c]" size={32} />,
       title: "Confiança",
-      description: "Confia que te oferecemos qualidade e praticidade em único limpador geral multiuso. Confia que existimos para auxiliar na sua limpeza. Confia que estamos aqui por você."
+      description: "Oferecemos compra segura, entregas rastreadas e suporte dedicado para você comprar com tranquilidade."
     }
   ];
 
@@ -67,28 +67,21 @@ const AboutView: React.FC<AboutViewProps> = ({ onBack }) => {
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Quem Somos</h2>
             <div className="text-slate-600 font-medium leading-relaxed space-y-4 text-justify">
-              <p>Nossa história começou com o propósito de levar soluções inovadoras e eficientes para o mercado.</p>
-              <p>Em 2006, nossa mãe iniciou nossa trajetória no mercado de produtos de limpeza. Ela sempre teve um espírito empreendedor e uma grande determinação para construir algo próprio. Apaixonada por fragrâncias e pelo cuidado com os ambientes, foi através dela que demos os primeiros passos nesse setor.</p>
-              <p>Durante muitos anos trabalhamos com distribuição, adquirindo experiência, conhecimento e construindo relacionamentos importantes no mercado.</p>
-              <p>Alguns anos depois, uma oportunidade especial mudou o rumo da nossa história. Recebemos o apoio de alguém que acreditou no nosso potencial e nos ajudou a dar um novo passo dentro do mercado.</p>
-              <p>Esse momento marcou o início de uma nova fase para a empresa e despertou em nós o desejo de desenvolver e fabricar nossos próprios produtos.</p>
-              <p>Em 2021, durante a pandemia, enfrentamos um dos momentos mais difíceis da nossa história com a perda da nossa mãe, fundadora e grande inspiração da empresa.</p>
-              <p>Foi então que tomamos uma decisão: seguir em frente e honrar tudo o que ela construiu.</p>
-              <p>Em 2022, iniciamos oficialmente nossa jornada como indústria, passando a fabricar nossos próprios produtos e dando origem a uma nova fase da nossa história.</p>
-              <p>Hoje continuamos crescendo com o mesmo propósito que deu início a tudo: levar qualidade, eficiência e confiança para dentro dos lares e empresas.</p>
-              <p className="italic font-bold text-slate-800 text-center mt-6">“Essa história começou com uma mãe empreendedora e continua hoje com a força de seus filhos, que decidiram seguir em frente.”</p>
+              <p>Nossa história começou com o propósito de levar soluções confiáveis, acessíveis e de alta qualidade para clientes e parceiros comerciais em todo o Brasil.</p>
+              <p>Combinamos tecnologia, curadoria criteriosa de produtos e logística eficiente para oferecer uma jornada de compra simples, segura e transparente — tanto para consumidores finais quanto para revendedores e empresas B2B.</p>
+              <p>Hoje continuamos evoluindo com foco em atendimento próximo, entrega ágil e resultados reais para quem confia em nossa marca todos os dias.</p>
             </div>
           </div>
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Nossa Missão</h2>
             <p className="text-slate-600 font-medium leading-relaxed">
-              Promover uma limpeza rápida e prática deixando o ambiente cheiroso, otimizando tempo e esforço das pessoas, justamente por utilizar um único produto, trazendo conforto e aconchego através de um perfume que preenche o espaço, proporcionando mais qualidade de vida.
+              Entregar produtos de alta qualidade com agilidade, transparência e excelente custo-benefício, gerando valor real para clientes e oportunidades sustentáveis de crescimento para nossos parceiros.
             </p>
           </div>
           <div className="space-y-4">
             <h2 className="text-3xl font-black text-slate-900 tracking-tight">Nossa Visão</h2>
             <p className="text-slate-600 font-medium leading-relaxed">
-              Olhar para um mundo onde a limpeza não é vista como uma tarefa árdua, por ser feita por um único produto de limpeza, que diminui o esforço e deixa o ambiente mais cheiroso e limpo, gerando conforto para as pessoas, enquanto economiza tempo e dinheiro, agindo de forma sustentável por utilizar menos plástico.
+              Ser referência nacional em comércio digital e vendas diretas, reconhecida pela excelência no atendimento, inovação contínua e confiança construída em cada pedido.
             </p>
           </div>
         </div>

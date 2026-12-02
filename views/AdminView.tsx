@@ -25,12 +25,13 @@ import {
   Bell, MessageCircle, Target, PlayCircle, ToggleLeft, ToggleRight, ChevronUp, Pencil, BarChart3
 } from 'lucide-react';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../src/services/superfrete';
+import { syncBlingInvoices, syncBlingStock } from '../src/services/bling';
 import { supabase } from '../src/lib/supabase';
 import { useTenant } from '../src/contexts/TenantContext';
 import { compressImage } from '../src/utils/imageUtils';
 import { Alert } from '../components/Alert';
 import { contractService } from '../src/services/contractService';
-import { DEFAULT_HOME_COMERCIAL_CONFIG, HomeComercialConfig } from './HomeComercialView';
+import { DEFAULT_HOME_COMERCIAL_CONFIG, HomeComercialConfig, HomeSectionKey } from './HomeComercialView';
 import { AdminAnalytics } from './AdminAnalytics';
 import { AdminCampaigns } from './AdminCampaigns';
 import { OrderCampaignBadge } from '../components/OrderCampaignBadge';
@@ -366,6 +367,74 @@ const AdminView: React.FC<AdminViewProps> = ({
       alert('Erro ao excluir versão da Home.');
     } finally {
       setIsLoadingHome(false);
+    }
+  };
+
+  const HOME_SECTIONS_META: { tab: string; key: HomeSectionKey; label: string; desc: string }[] = [
+    { tab: 'banners', key: 'hero', label: '1. Hero & Banners', desc: 'Slider principal de destaque no topo da Home V2' },
+    { tab: 'sobre', key: 'about', label: '2. Sobre a Empresa', desc: 'Bloco institucional com imagem/banner e link' },
+    { tab: 'linhas', key: 'lines', label: '3. Linhas de Produtos', desc: 'Grade de categorias e linhas comerciais' },
+    { tab: 'videos', key: 'videoSection', label: '4. Vídeo Publicitário', desc: 'Seção Em Ação com vídeos demonstrativos' },
+    { tab: 'ambientes', key: 'environments', label: '5. Ambientes de Uso', desc: 'Seção Onde Usar com aplicações dos produtos' },
+    { tab: 'beneficios', key: 'benefits', label: '6. Benefícios Rápidos', desc: 'Seção Por que nos escolher com diferenciais' },
+    { tab: 'depoimentos', key: 'testimonials', label: '7. Depoimentos', desc: 'Carrossel de avaliações aprovadas de clientes' },
+    { tab: 'afiliados', key: 'affiliate', label: '8. Programa Afiliados', desc: 'Chamada comercial Seja um Afiliado no rodapé' },
+  ];
+
+  const isHomeSectionEnabled = (key: HomeSectionKey) => homeConfig?.sectionsEnabled?.[key] !== false;
+
+  const handleToggleHomeSection = async (sectionKey: HomeSectionKey, sectionLabel: string) => {
+    const currentlyEnabled = isHomeSectionEnabled(sectionKey);
+    const nextEnabled = !currentlyEnabled;
+    const nextConfig: HomeComercialConfig = {
+      ...homeConfig,
+      sectionsEnabled: {
+        ...(DEFAULT_HOME_COMERCIAL_CONFIG.sectionsEnabled || {}),
+        ...(homeConfig?.sectionsEnabled || {}),
+        [sectionKey]: nextEnabled,
+      },
+    };
+    setHomeConfig(nextConfig);
+
+    try {
+      const activeVersion = homeVersions.find((v: any) => v.is_active) || homeVersions[0];
+      if (activeVersion) {
+        const { error } = await supabase
+          .from('home_comercial_versions')
+          .update({ config: nextConfig })
+          .eq('id', activeVersion.id);
+        if (error) throw error;
+        setHomeVersions((prev: any[]) => prev.map((v: any) => v.id === activeVersion.id ? { ...v, config: nextConfig } : v));
+      } else {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const rawAuthId = authUser?.id || currentUser?.auth_id || null;
+        const isValidUuid = (uuid: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid);
+        const finalAuthId = rawAuthId && isValidUuid(rawAuthId) ? rawAuthId : null;
+        const { data: inserted, error } = await supabase
+          .from('home_comercial_versions')
+          .insert({
+            name: 'Versão Inicial Autosalva',
+            config: nextConfig,
+            is_active: true,
+            created_by: finalAuthId
+          })
+          .select()
+          .single();
+        if (error) throw error;
+        if (inserted) setHomeVersions([inserted]);
+      }
+
+      setSuccessMessage(
+        nextEnabled
+          ? `Seção "${sectionLabel}" habilitada na Home V2.`
+          : `Seção "${sectionLabel}" desabilitada — oculta e página remodelada automaticamente.`
+      );
+      setTimeout(() => setSuccessMessage(null), 3500);
+    } catch (err: any) {
+      console.error('Erro ao alternar visibilidade da seção:', err);
+      setHomeConfig(homeConfig);
+      setErrorMessage('Erro ao salvar visibilidade da seção: ' + (err?.message || 'tente novamente'));
+      setTimeout(() => setErrorMessage(null), 4000);
     }
   };
 
@@ -873,6 +942,54 @@ const AdminView: React.FC<AdminViewProps> = ({
 
   // Estados para Config Bling (Uso de temp state para evitar salvar a cada tecla)
   const [showBlingSecret, setShowBlingSecret] = useState(false);
+  const [isSyncingBlingInvoices, setIsSyncingBlingInvoices] = useState(false);
+  const [isSyncingBlingStock, setIsSyncingBlingStock] = useState(false);
+
+  const handleSyncBlingStock = async () => {
+    setIsSyncingBlingStock(true);
+    try {
+      const res = await syncBlingStock();
+      if (res.message && res.skusChecked === 0) {
+        setErrorMessage(res.message);
+        setTimeout(() => setErrorMessage(null), 5000);
+      } else {
+        setSuccessMessage(
+          `Estoque Bling (Saldo Virtual): ${res.skusChecked} SKU(s) verificado(s), ${res.productsUpdated} produto(s) atualizado(s), ${res.unchanged} sem alteração${res.notFoundInBling > 0 ? `, ${res.notFoundInBling} não encontrado(s) no Bling` : ''}.`
+        );
+        setTimeout(() => setSuccessMessage(null), 7000);
+        if (onRefreshProducts && res.productsUpdated > 0) {
+          onRefreshProducts();
+        }
+      }
+    } catch (err: any) {
+      setErrorMessage(`Erro ao sincronizar estoque Bling: ${err?.message || 'verifique se bling-sync-stock está publicada.'}`);
+      setTimeout(() => setErrorMessage(null), 6000);
+    } finally {
+      setIsSyncingBlingStock(false);
+    }
+  };
+
+  const handleSyncBlingInvoices = async () => {
+    setIsSyncingBlingInvoices(true);
+    try {
+      const res = await syncBlingInvoices();
+      if (res.message && res.checked === 0) {
+        setErrorMessage(res.message);
+        setTimeout(() => setErrorMessage(null), 5000);
+      } else {
+        setSuccessMessage(
+          `NF-e Bling: ${res.checked} pedidos verificados, ${res.updated} nota(s) importada(s), ${res.waiting} aguardando emissão.`
+        );
+        setTimeout(() => setSuccessMessage(null), 6000);
+        if (res.updated > 0 && onLoadOrdersPage) onLoadOrdersPage(1);
+      }
+    } catch (err: any) {
+      setErrorMessage(`Erro ao buscar NF-e no Bling: ${err?.message || 'verifique se bling-sync-invoices está publicada.'}`);
+      setTimeout(() => setErrorMessage(null), 6000);
+    } finally {
+      setIsSyncingBlingInvoices(false);
+    }
+  };
   const [tempBling, setTempBling] = useState<BlingConfig>(blingConfig);
   React.useEffect(() => {
     setTempBling(blingConfig);
@@ -3644,6 +3761,62 @@ const AdminView: React.FC<AdminViewProps> = ({
                         {window.location.origin}
                       </code>
                     </div>
+                    <div className="p-2.5 bg-emerald-50 rounded-lg border border-emerald-100 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[9px] font-black text-emerald-700 uppercase tracking-widest">Webhook NF-e (Bling V3)</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const baseUrl = (import.meta.env.VITE_SUPABASE_URL?.trim() || 'https://ppnjfawmeayynawqodkv.supabase.co').replace(/\/$/, '');
+                            const whUrl = `${baseUrl}/functions/v1/bling-invoice-webhook${tenant?.id ? `?tenant_id=${tenant.id}` : ''}`;
+                            navigator.clipboard.writeText(whUrl);
+                            setSuccessMessage('URL do Webhook de NF-e copiada!');
+                            setTimeout(() => setSuccessMessage(null), 3000);
+                          }}
+                          className="text-[9px] font-black uppercase text-emerald-700 hover:underline flex items-center gap-1"
+                        >
+                          <Copy size={10} /> Copiar
+                        </button>
+                      </div>
+                      <code className="bg-white px-2 py-1.5 rounded border border-emerald-200 text-[10px] font-mono font-bold text-emerald-900 select-all block break-all">
+                        {`${(import.meta.env.VITE_SUPABASE_URL?.trim() || 'https://ppnjfawmeayynawqodkv.supabase.co').replace(/\/$/, '')}/functions/v1/bling-invoice-webhook${tenant?.id ? `?tenant_id=${tenant.id}` : ''}`}
+                      </code>
+                      <p className="text-[9px] text-emerald-700/80 font-medium leading-tight">
+                        Cadastre no Bling (Webhooks → Nota Fiscal) para receber PDF, XML e Chave automaticamente. O sistema também busca a cada 10 min via API.
+                      </p>
+                    </div>
+                    <div className="p-2.5 bg-sky-50 rounded-lg border border-sky-100 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[9px] font-black text-sky-800 uppercase tracking-widest">Webhook Estoque (Bling V3)</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const baseUrl = (import.meta.env.VITE_SUPABASE_URL?.trim() || 'https://ppnjfawmeayynawqodkv.supabase.co').replace(/\/$/, '');
+                            const whUrl = `${baseUrl}/functions/v1/bling-stock-webhook${tenant?.id ? `?tenant_id=${tenant.id}` : ''}`;
+                            navigator.clipboard.writeText(whUrl);
+                            setSuccessMessage('URL do Webhook de Estoque copiada!');
+                            setTimeout(() => setSuccessMessage(null), 3000);
+                          }}
+                          className="text-[9px] font-black uppercase text-sky-800 hover:underline flex items-center gap-1"
+                        >
+                          <Copy size={10} /> Copiar
+                        </button>
+                      </div>
+                      <code className="bg-white px-2 py-1.5 rounded border border-sky-200 text-[10px] font-mono font-bold text-sky-900 select-all block break-all">
+                        {`${(import.meta.env.VITE_SUPABASE_URL?.trim() || 'https://ppnjfawmeayynawqodkv.supabase.co').replace(/\/$/, '')}/functions/v1/bling-stock-webhook${tenant?.id ? `?tenant_id=${tenant.id}` : ''}`}
+                      </code>
+                      <p className="text-[9px] text-sky-800/80 font-medium leading-tight">
+                        Cadastre no Bling (Webhooks → Estoque) para atualizar pelo <strong>Saldo Virtual</strong> em tempo real. Um cron automático também sincroniza a cada 10 min.
+                      </p>
+                      {blingConfig.stockLastSyncedAt && (
+                        <p className="text-[9px] font-black text-sky-900 bg-white/80 px-2 py-1 rounded border border-sky-200">
+                          Última sincronização: {new Date(blingConfig.stockLastSyncedAt).toLocaleString('pt-BR')}
+                          {blingConfig.stockSyncSummary
+                            ? ` • ${blingConfig.stockSyncSummary.productsUpdated} atualizado(s) de ${blingConfig.stockSyncSummary.skusChecked} SKU(s)`
+                            : ''}
+                        </p>
+                      )}
+                    </div>
                     <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg">
                       <span className="text-[10px] font-bold text-slate-700 uppercase">Ativar Integração</span>
                       <button
@@ -3719,7 +3892,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                     {!blingConfig.accessToken ? (
                       <button
                         onClick={() => {
-                          const scopes = 'pedidos.vendas.read pedidos.vendas.create estoque.read produtos.read';
+                          const scopes = 'pedidos.vendas.read pedidos.vendas.create estoque.read produtos.read nfe.read';
                           const redirectUri = window.location.origin;
                           const authUrl = `https://www.bling.com.br/Api/v3/oauth/authorize?response_type=code&client_id=${tempBling.clientId}&state=bling_auth&scope=${encodeURIComponent(scopes)}&redirect_uri=${encodeURIComponent(redirectUri)}`;
                           window.location.href = authUrl;
@@ -3752,13 +3925,33 @@ const AdminView: React.FC<AdminViewProps> = ({
                     <h4 className="text-xs font-black text-[#002b5c] uppercase tracking-widest flex items-center gap-1.5">
                       <ClipboardList size={14} /> Fila de Sincronização
                     </h4>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSyncingBlingStock}
+                        onClick={handleSyncBlingStock}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-sky-600 text-white text-[8px] font-black uppercase tracking-widest rounded-md hover:bg-sky-700 transition-all active:scale-95 shadow-sm disabled:opacity-50"
+                        title="Atualizar estoque de todos os produtos e variações pelo Saldo Virtual do Bling"
+                      >
+                        <Package size={12} className={isSyncingBlingStock ? 'animate-spin' : ''} />
+                        {isSyncingBlingStock ? 'Sincronizando Estoque...' : 'Sincronizar Estoque'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSyncingBlingInvoices}
+                        onClick={handleSyncBlingInvoices}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-600 text-white text-[8px] font-black uppercase tracking-widest rounded-md hover:bg-emerald-700 transition-all active:scale-95 shadow-sm disabled:opacity-50"
+                        title="Buscar notas fiscais autorizadas no Bling (PDF, XML e Chave)"
+                      >
+                        <Receipt size={12} className={isSyncingBlingInvoices ? 'animate-spin' : ''} />
+                        {isSyncingBlingInvoices ? 'Buscando NF-e...' : 'Buscar NF-e no Bling'}
+                      </button>
                       <button
                         onClick={onForceSyncBling}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-600 text-white text-[8px] font-black uppercase tracking-widest rounded-md hover:bg-indigo-700 transition-all active:scale-95 shadow-sm shadow-indigo-100"
-                        title="Forçar Sincronização Agora"
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#002b5c] text-white text-[8px] font-black uppercase tracking-widest rounded-md hover:bg-slate-800 transition-all active:scale-95 shadow-sm"
+                        title="Forçar Sincronização de Pedidos Agora"
                       >
-                        <RefreshCw size={12} /> Sincronizar Agora
+                        <RefreshCw size={12} /> Sincronizar Pedidos
                       </button>
                       <button
                         onClick={onRefreshBlingQueue}
@@ -4050,32 +4243,124 @@ const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-                  {/* Menu lateral de sub-abas da Home */}
-                  <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-2 h-fit">
-                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-4 ml-2">SEÇÕES DA PÁGINA</p>
-                    {['banners', 'sobre', 'linhas', 'videos', 'ambientes', 'beneficios', 'afiliados', 'versoes'].map(tab => (
-                      <button
-                        key={tab}
-                        onClick={() => setActiveHomeSubTab(tab)}
-                        className={`w-full text-left px-5 py-3 text-xs font-black uppercase tracking-wider rounded-xl transition-all ${activeHomeSubTab === tab
-                          ? 'bg-indigo-50 text-indigo-600'
-                          : 'text-slate-500 hover:bg-slate-50'
+                  {/* Menu lateral de sub-abas da Home com controles Habilitar/Desabilitar */}
+                  <div className="bg-white p-5 rounded-[2rem] border border-slate-200/80 shadow-sm space-y-2 h-fit">
+                    <div className="flex items-center justify-between mb-3 px-1">
+                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">SEÇÕES DA PÁGINA</p>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {HOME_SECTIONS_META.filter(s => isHomeSectionEnabled(s.key)).length}/{HOME_SECTIONS_META.length} ativas
+                      </span>
+                    </div>
+
+                    {HOME_SECTIONS_META.map((sec) => {
+                      const enabled = isHomeSectionEnabled(sec.key);
+                      const isActiveTab = activeHomeSubTab === sec.tab;
+                      return (
+                        <div
+                          key={sec.tab}
+                          onClick={() => setActiveHomeSubTab(sec.tab)}
+                          className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer border ${
+                            isActiveTab
+                              ? 'bg-[#002b5c] text-white border-[#002b5c] shadow-sm'
+                              : enabled
+                                ? 'bg-white text-slate-700 border-transparent hover:bg-slate-50'
+                                : 'bg-slate-50/70 text-slate-400 border-dashed border-slate-200 hover:bg-slate-100/70'
                           }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className={`text-[11px] font-black uppercase tracking-wide truncate ${!enabled && !isActiveTab ? 'line-through opacity-75' : ''}`}>
+                              {sec.label}
+                            </p>
+                            <p className={`text-[9px] font-bold uppercase tracking-wider mt-0.5 ${
+                              isActiveTab
+                                ? (enabled ? 'text-emerald-300' : 'text-amber-300')
+                                : (enabled ? 'text-emerald-600' : 'text-slate-400')
+                            }`}>
+                              {enabled ? 'Visível' : 'Desabilitada'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            title={enabled ? `Desabilitar ${sec.label}` : `Habilitar ${sec.label}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleHomeSection(sec.key, sec.label);
+                            }}
+                            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                              enabled ? 'bg-emerald-500' : 'bg-slate-300'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                enabled ? 'translate-x-4.5' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    <div className="pt-2 border-t border-slate-100 mt-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveHomeSubTab('versoes')}
+                        className={`w-full text-left px-3.5 py-2.5 text-[11px] font-black uppercase tracking-wider rounded-xl transition-all ${
+                          activeHomeSubTab === 'versoes'
+                            ? 'bg-[#002b5c] text-white'
+                            : 'text-slate-500 hover:bg-slate-50'
+                        }`}
                       >
-                        {tab === 'banners' && '1. Hero & Banners'}
-                        {tab === 'sobre' && '2. Sobre a Empresa'}
-                        {tab === 'linhas' && '3. Linhas de Produtos'}
-                        {tab === 'videos' && '4. Vídeo Publicitário'}
-                        {tab === 'ambientes' && '5. Ambientes de Uso'}
-                        {tab === 'beneficios' && '6. Benefícios rápidos'}
-                        {tab === 'afiliados' && '7. Programa Afiliados'}
-                        {tab === 'versoes' && '8. Histórico de Versões'}
+                        9. Histórico de Versões
                       </button>
-                    ))}
+                    </div>
                   </div>
 
                   {/* Formulários dinâmicos baseados na aba ativa */}
-                  <div className="lg:col-span-3 bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-8">
+                  <div className="lg:col-span-3 bg-white p-8 rounded-[2rem] border border-slate-200/80 shadow-sm space-y-6">
+                    {/* Faixa de status e controle rápido da seção atual */}
+                    {(() => {
+                      const currentSec = HOME_SECTIONS_META.find(s => s.tab === activeHomeSubTab);
+                      if (!currentSec) return null;
+                      const enabled = isHomeSectionEnabled(currentSec.key);
+                      return (
+                        <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          enabled
+                            ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                            : 'bg-amber-50 border-amber-200 text-amber-900'
+                        }`}>
+                          <div className="flex items-start gap-3">
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                              enabled ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
+                            }`}>
+                              {enabled ? <Eye size={16} /> : <EyeOff size={16} />}
+                            </div>
+                            <div>
+                              <p className="text-xs font-black uppercase tracking-wider">
+                                {currentSec.label} — {enabled ? 'Seção Habilitada' : 'Seção Desabilitada'}
+                              </p>
+                              <p className="text-[11px] font-medium opacity-80 mt-0.5">
+                                {enabled
+                                  ? `${currentSec.desc}. Visível na Home Comercial V2.`
+                                  : 'Esta seção está oculta na Home Comercial V2 e a página é remodelada automaticamente sem espaços vazios.'}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleHomeSection(currentSec.key, currentSec.label)}
+                            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shrink-0 transition-all ${
+                              enabled
+                                ? 'bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                                : 'bg-[#002b5c] text-white hover:bg-slate-800'
+                            }`}
+                          >
+                            {enabled ? 'Desabilitar Seção' : 'Habilitar Seção'}
+                          </button>
+                        </div>
+                      );
+                    })()}
                     {/* SUB-TAB: BANNERS */}
                     {activeHomeSubTab === 'banners' && (
                       <div className="space-y-6">
@@ -4842,14 +5127,14 @@ const AdminView: React.FC<AdminViewProps> = ({
                                     }}
                                     className="w-full bg-white border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
                                   >
-                                    <option value="Shield">Bactericida (Shield)</option>
-                                    <option value="Leaf">Biodegradável (Leaf)</option>
-                                    <option value="Zap">Concentrado (Zap)</option>
-                                    <option value="CheckSquare">Registro (CheckSquare)</option>
-                                    <option value="Droplet">Alto Rendimento (Droplet)</option>
-                                    <option value="Clock">Praticidade (Clock)</option>
+                                    <option value="Shield">Segurança / Garantia (Shield)</option>
+                                    <option value="Leaf">Sustentabilidade (Leaf)</option>
+                                    <option value="Zap">Agilidade / Destaque (Zap)</option>
+                                    <option value="CheckSquare">Qualidade / Verificado (CheckSquare)</option>
+                                    <option value="Award">Excelência (Award)</option>
+                                    <option value="Clock">Rapidez (Clock)</option>
                                     <option value="DollarSign">Economia (DollarSign)</option>
-                                    <option value="Heart">Bem-estar (Heart)</option>
+                                    <option value="Heart">Cuidado / Confiança (Heart)</option>
                                   </select>
                                 </div>
                               </div>
@@ -5039,6 +5324,32 @@ const AdminView: React.FC<AdminViewProps> = ({
                           >
                             <Save size={14} /> Salvar Seção: Programa Afiliados
                           </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB: DEPOIMENTOS */}
+                    {activeHomeSubTab === 'depoimentos' && (
+                      <div className="space-y-6">
+                        <h4 className="text-lg font-black uppercase text-slate-800 tracking-wider border-b border-slate-100 pb-4">
+                          Seção de Depoimentos (Quem usa, recomenda)
+                        </h4>
+                        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 space-y-4">
+                          <p className="text-sm font-medium text-slate-600 leading-relaxed">
+                            Esta seção exibe automaticamente um carrossel com os depoimentos aprovados dos seus clientes. Use o botão acima ou o interruptor na barra lateral para exibir ou ocultar esta seção na Home Comercial V2.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="text-xs font-black uppercase tracking-wider px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-[#002b5c]">
+                              {testimonials.filter(t => t.status?.toUpperCase() === 'APPROVED').length} depoimento(s) aprovado(s)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('testimonials')}
+                              className="px-4 py-2 bg-[#002b5c] hover:bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                            >
+                              Gerenciar Depoimentos
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}

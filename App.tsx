@@ -1072,7 +1072,14 @@ const App: React.FC = () => {
     affiliateId: o.affiliate_id, managerId: o.manager_id, createdAt: o.created_at,
     commissionCalculated: o.commission_calculated, trackingCode: o.tracking_code,
     carrier: o.carrier, shippingAddress: o.shipping_address, shippingLabelUrl: o.shipping_label_url,
-    invoiceUrl: o.invoice_url, platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
+    invoiceUrl: o.invoice_url,
+    invoiceXmlUrl: o.invoice_xml_url,
+    invoiceNumber: o.invoice_number,
+    invoiceSeries: o.invoice_series,
+    invoiceKey: o.invoice_key,
+    invoiceBlingId: o.invoice_bling_id,
+    invoiceIssuedAt: o.invoice_issued_at,
+    platform_commission: o.platform_commission ? parseFloat(o.platform_commission) : 0,
     shippingCost: o.shipping_cost ? parseFloat(o.shipping_cost) : 0,
     customerName: o.customer_name, customerEmail: o.customer_email,
     couponCode: o.coupon_code,
@@ -1599,7 +1606,9 @@ const App: React.FC = () => {
             expiresIn: cfg.expires_in,
             tokenUpdatedAt: cfg.token_updated_at,
             enabled: cfg.enabled || false,
-            paymentMapping: cfg.payment_mapping
+            paymentMapping: cfg.payment_mapping,
+            stockLastSyncedAt: cfg.stock_last_synced_at,
+            stockSyncSummary: cfg.stock_sync_summary
           });
         }
 

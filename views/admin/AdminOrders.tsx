@@ -3,6 +3,7 @@ import { Search, Package, MapPin, Truck, ChevronDown, CheckCircle, Clock, User a
 import { supabase } from '../../src/lib/supabase';
 import { Order, OrderStatus, Product, User, LogisticsConfig, CommissionTier, BlingConfig, UserRole, Campaign, Commission } from '../../types';
 import { calculateFreight, emitShippingLabel, syncTrackingInfo } from '../../src/services/superfrete';
+import { syncBlingInvoices } from '../../src/services/bling';
 
 // Import necessary lucide icons that might be used
 import { Box as BoxIcon } from 'lucide-react';
@@ -98,6 +99,44 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
   const [assignAffiliateId, setAssignAffiliateId] = useState('');
   const [assignAffiliateSearch, setAssignAffiliateSearch] = useState('');
   const [isAssigningAffiliate, setIsAssigningAffiliate] = useState(false);
+  const [isSyncingOrderNfe, setIsSyncingOrderNfe] = useState(false);
+
+  const handleSyncSingleOrderNfe = async (orderId: string) => {
+    setIsSyncingOrderNfe(true);
+    try {
+      const res = await syncBlingInvoices(orderId);
+      if (res.updated > 0) {
+        const { data: freshOrder } = await supabase
+          .from('orders')
+          .select('invoice_url, invoice_xml_url, invoice_number, invoice_series, invoice_key, invoice_bling_id, invoice_issued_at')
+          .eq('id', orderId)
+          .maybeSingle();
+        if (freshOrder && selectedOrderForView && selectedOrderForView.id === orderId) {
+          setSelectedOrderForView({
+            ...selectedOrderForView,
+            invoiceUrl: freshOrder.invoice_url || selectedOrderForView.invoiceUrl,
+            invoiceXmlUrl: freshOrder.invoice_xml_url || selectedOrderForView.invoiceXmlUrl,
+            invoiceNumber: freshOrder.invoice_number || selectedOrderForView.invoiceNumber,
+            invoiceSeries: freshOrder.invoice_series || selectedOrderForView.invoiceSeries,
+            invoiceKey: freshOrder.invoice_key || selectedOrderForView.invoiceKey,
+            invoiceBlingId: freshOrder.invoice_bling_id || selectedOrderForView.invoiceBlingId,
+            invoiceIssuedAt: freshOrder.invoice_issued_at || selectedOrderForView.invoiceIssuedAt,
+          });
+        }
+        onLoadOrdersPage?.(1);
+        setSuccessMessage('Nota Fiscal (NF-e) importada do Bling com sucesso!');
+        setTimeout(() => setSuccessMessage(null), 5000);
+      } else {
+        setErrorMessage(res.message || 'Nenhuma NF-e autorizada encontrada no Bling para este pedido ainda.');
+        setTimeout(() => setErrorMessage(null), 5000);
+      }
+    } catch (err: any) {
+      setErrorMessage(`Erro ao buscar NF-e no Bling: ${err?.message || 'tente novamente.'}`);
+      setTimeout(() => setErrorMessage(null), 5000);
+    } finally {
+      setIsSyncingOrderNfe(false);
+    }
+  };
 
   // Garante que a lista completa de usuários/afiliadas esteja carregada ao inspecionar um pedido de Venda Direta
   useEffect(() => {
@@ -1962,8 +2001,8 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                     </section>
                   </div>
 
-                  {/* Resumo */}
-                  <div className="lg:col-span-4">
+                  {/* Resumo + Nota Fiscal Bling */}
+                  <div className="lg:col-span-4 space-y-4">
                     <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
                       <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
                         <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center">
@@ -2065,6 +2104,92 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
                             </>
                           );
                         })()}
+                      </div>
+                    </section>
+
+                    {/* Nota Fiscal (Bling NF-e) */}
+                    <section className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+                      <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                            <Receipt size={12} className="text-emerald-700" />
+                          </div>
+                          <p className="text-[9px] font-black uppercase text-slate-800 tracking-widest">Nota Fiscal (Bling)</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isSyncingOrderNfe}
+                          onClick={() => handleSyncSingleOrderNfe(selectedOrderForView.id)}
+                          className="text-[9px] font-black uppercase tracking-wider text-[#002b5c] hover:underline flex items-center gap-1 disabled:opacity-50"
+                          title="Consultar NF-e emitida no Bling para este pedido"
+                        >
+                          <RefreshCw size={10} className={isSyncingOrderNfe ? 'animate-spin' : ''} />
+                          {isSyncingOrderNfe ? 'Buscando...' : 'Buscar no Bling'}
+                        </button>
+                      </div>
+                      <div className="p-4 space-y-2.5">
+                        {(selectedOrderForView.invoiceUrl || selectedOrderForView.invoiceXmlUrl || selectedOrderForView.invoiceKey) ? (
+                          <>
+                            {(selectedOrderForView.invoiceNumber || selectedOrderForView.invoiceSeries) && (
+                              <div className="flex items-center justify-between bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+                                <span className="text-[10px] font-black uppercase text-emerald-800">
+                                  NF-e #{selectedOrderForView.invoiceNumber || '---'}
+                                  {selectedOrderForView.invoiceSeries ? ` • Série ${selectedOrderForView.invoiceSeries}` : ''}
+                                </span>
+                                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded bg-emerald-600 text-white">Autorizada</span>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap gap-2">
+                              {selectedOrderForView.invoiceUrl && (
+                                <a
+                                  href={selectedOrderForView.invoiceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider transition-all"
+                                >
+                                  <Download size={12} /> DANFE (PDF)
+                                </a>
+                              )}
+                              {selectedOrderForView.invoiceXmlUrl && (
+                                <a
+                                  href={selectedOrderForView.invoiceXmlUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#002b5c] hover:bg-slate-800 text-white text-[10px] font-black uppercase tracking-wider transition-all"
+                                >
+                                  <FileText size={12} /> XML
+                                </a>
+                              )}
+                            </div>
+
+                            {selectedOrderForView.invoiceKey && (
+                              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[8px] font-black uppercase text-slate-400 tracking-widest">Chave de Acesso (44 dígitos)</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(selectedOrderForView.invoiceKey || '');
+                                      setSuccessMessage('Chave de acesso da NF-e copiada!');
+                                      setTimeout(() => setSuccessMessage(null), 3000);
+                                    }}
+                                    className="text-[9px] font-black uppercase text-[#002b5c] hover:underline flex items-center gap-1"
+                                  >
+                                    <Copy size={10} /> Copiar
+                                  </button>
+                                </div>
+                                <p className="font-mono text-[10px] font-bold text-slate-700 break-all leading-snug">
+                                  {selectedOrderForView.invoiceKey}
+                                </p>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-[11px] font-medium text-slate-500 leading-relaxed">
+                            Nenhuma NF-e vinculada ainda. Emita a nota no Bling e clique em <strong>Buscar no Bling</strong> (ou aguarde a sincronização automática).
+                          </p>
+                        )}
                       </div>
                     </section>
                   </div>
