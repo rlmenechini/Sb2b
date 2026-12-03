@@ -4,7 +4,7 @@ import {
   PauseCircle, PlayCircle, CheckCircle2, AlertTriangle, XCircle, Clock,
   DollarSign, Percent, Users, Package, ShoppingCart, Globe, Copy, Check,
   Upload, X, ShieldCheck, Eye, EyeOff, KeyRound, Calendar, Layers, Coins,
-  Database, Receipt, Landmark, Bell
+  Database, Receipt, Landmark, Bell, History
 } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
 import { formatCurrency } from '../src/utils/formatters';
@@ -40,6 +40,57 @@ const BILLING_MODEL_OPTIONS: Array<{
 interface SuperAdminTenantsViewProps {
   onOpenStore?: () => void;
 }
+
+interface TenantPaymentHistoryItem {
+  id: string;
+  withdrawalRequestId?: string | null;
+  referenceMonth?: string | null;
+  dueDate?: string | null;
+  salesFeeAvailable: number;
+  salesFeePendingSnapshot: number;
+  retentionFeeAvailable: number;
+  databaseCostAmount: number;
+  totalAmount: number;
+  ordersCount: number;
+  retentionsCount: number;
+  status: 'PENDING' | 'PAID' | 'CANCELLED' | string;
+  pixKey?: string | null;
+  bankName?: string | null;
+  beneficiaryName?: string | null;
+  createdAt?: string | null;
+  paidAt?: string | null;
+  receiptUrl?: string | null;
+  rejectReason?: string | null;
+}
+
+interface TenantPaymentHistoryData {
+  tenantId: string;
+  tenantName: string;
+  nextDueDate?: string | null;
+  totalPaid: number;
+  totalPending: number;
+  totalCancelled: number;
+  paidCount: number;
+  pendingCount: number;
+  cancelledCount: number;
+  lastPaidAt?: string | null;
+  items: TenantPaymentHistoryItem[];
+}
+
+const formatRefMonth = (ref?: string | null) => {
+  if (!ref) return '—';
+  const parts = ref.split('-');
+  if (parts.length === 2) return `${parts[1]}/${parts[0]}`;
+  return ref;
+};
+
+const formatDateBR = (iso?: string | null) => {
+  if (!iso) return '—';
+  const normalized = iso.length === 10 ? `${iso}T12:00:00` : iso;
+  const d = new Date(normalized);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('pt-BR');
+};
 
 const DEFAULT_MODULES: TenantModules = {
   affiliates: true,
@@ -114,9 +165,15 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
   const [period, setPeriod] = useState<'all' | 'month' | '30d'>('month');
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
-  // Modal Create / Edit
+  // Modal Create / Edit + Histórico de Pagamentos do Cliente
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalTab, setModalTab] = useState<'config' | 'history'>('config');
   const [editingTenant, setEditingTenant] = useState<TenantOverview | null>(null);
+  const [paymentHistory, setPaymentHistory] = useState<TenantPaymentHistoryData | null>(null);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<'ALL' | 'PAID' | 'PENDING' | 'CANCELLED'>('ALL');
+  const [updatingInvoiceId, setUpdatingInvoiceId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [showAdminPassword, setShowAdminPassword] = useState(false);
@@ -337,8 +394,110 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     });
   }, [tenants, search, statusFilter]);
 
+  const currentEditingTenant = useMemo(() => {
+    if (!editingTenant) return null;
+    return tenants.find(t => t.id === editingTenant.id) || editingTenant;
+  }, [tenants, editingTenant]);
+
+  const filteredPaymentItems = useMemo(() => {
+    const list = paymentHistory?.items || [];
+    if (historyStatusFilter === 'ALL') return list;
+    return list.filter(item => item.status === historyStatusFilter);
+  }, [paymentHistory, historyStatusFilter]);
+
+  const loadTenantPaymentHistory = useCallback(async (tenantId: string) => {
+    setLoadingHistory(true);
+    setHistoryError(null);
+    try {
+      const { data, error } = await supabase.rpc('super_admin_get_tenant_payment_history', {
+        p_tenant_id: tenantId,
+      });
+      if (error) throw error;
+      const raw = (data || {}) as any;
+      const items: TenantPaymentHistoryItem[] = Array.isArray(raw.items)
+        ? raw.items.map((item: any) => ({
+            ...item,
+            salesFeeAvailable: Number(item.salesFeeAvailable || 0),
+            salesFeePendingSnapshot: Number(item.salesFeePendingSnapshot || 0),
+            retentionFeeAvailable: Number(item.retentionFeeAvailable || 0),
+            databaseCostAmount: Number(item.databaseCostAmount || 0),
+            totalAmount: Number(item.totalAmount || 0),
+            ordersCount: Number(item.ordersCount || 0),
+            retentionsCount: Number(item.retentionsCount || 0),
+          }))
+        : [];
+
+      setPaymentHistory({
+        tenantId: raw.tenantId || tenantId,
+        tenantName: raw.tenantName || '',
+        nextDueDate: raw.nextDueDate || null,
+        totalPaid: Number(raw.totalPaid || 0),
+        totalPending: Number(raw.totalPending || 0),
+        totalCancelled: Number(raw.totalCancelled || 0),
+        paidCount: Number(raw.paidCount || 0),
+        pendingCount: Number(raw.pendingCount || 0),
+        cancelledCount: Number(raw.cancelledCount || 0),
+        lastPaidAt: raw.lastPaidAt || null,
+        items,
+      });
+    } catch (err: any) {
+      console.error('[SuperAdmin] Erro ao carregar histórico de pagamentos:', err);
+      setHistoryError(err?.message || 'Erro ao carregar histórico de pagamentos do cliente.');
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, []);
+
+  const handleUpdateInvoiceStatus = async (item: TenantPaymentHistoryItem, nextStatus: 'PAID' | 'CANCELLED') => {
+    if (!currentEditingTenant) return;
+    let reason: string | null = null;
+
+    if (nextStatus === 'PAID') {
+      const ok = window.confirm(
+        `Confirmar recebimento da fatura de R$ ${formatCurrency(item.totalAmount)} (venc. ${formatDateBR(item.dueDate)}) de "${currentEditingTenant.name}"?`
+      );
+      if (!ok) return;
+    } else {
+      const input = window.prompt(
+        `Deseja cancelar a fatura de R$ ${formatCurrency(item.totalAmount)} (venc. ${formatDateBR(item.dueDate)})?\nOs pedidos e retenções vinculados voltarão a ficar disponíveis para o próximo ciclo.\n\nInforme o motivo (opcional):`,
+        'Cancelado pelo Super Admin'
+      );
+      if (input === null) return;
+      reason = input.trim() || 'Cancelado pelo Super Admin';
+    }
+
+    setUpdatingInvoiceId(item.id);
+    setHistoryError(null);
+    setSuccessMsg(null);
+    try {
+      const { error } = await supabase.rpc('super_admin_update_billing_invoice_status', {
+        p_invoice_id: item.id,
+        p_status: nextStatus,
+        p_reason: reason,
+      });
+      if (error) throw error;
+      setSuccessMsg(
+        nextStatus === 'PAID'
+          ? `Pagamento de R$ ${formatCurrency(item.totalAmount)} confirmado para "${currentEditingTenant.name}"!`
+          : `Fatura de R$ ${formatCurrency(item.totalAmount)} cancelada com sucesso.`
+      );
+      await Promise.all([
+        loadTenantPaymentHistory(currentEditingTenant.id),
+        loadTenants(),
+      ]);
+    } catch (err: any) {
+      setHistoryError(err?.message || 'Erro ao atualizar status da fatura.');
+    } finally {
+      setUpdatingInvoiceId(null);
+    }
+  };
+
   const openCreateModal = () => {
     setEditingTenant(null);
+    setModalTab('config');
+    setPaymentHistory(null);
+    setHistoryError(null);
+    setHistoryStatusFilter('ALL');
     setErrorMsg(null);
     setForm({
       name: '',
@@ -366,8 +525,12 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     setModalOpen(true);
   };
 
-  const openEditModal = (t: TenantOverview) => {
+  const openEditModal = (t: TenantOverview, initialTab: 'config' | 'history' = 'config') => {
     setEditingTenant(t);
+    setModalTab(initialTab);
+    setPaymentHistory(null);
+    setHistoryError(null);
+    setHistoryStatusFilter('ALL');
     setErrorMsg(null);
     setForm({
       name: t.name || '',
@@ -393,6 +556,9 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
       admin_password: '',
     });
     setModalOpen(true);
+    if (initialTab === 'history') {
+      void loadTenantPaymentHistory(t.id);
+    }
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -709,10 +875,13 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
         ? new Date((data as any).next_due_date + 'T12:00:00').toLocaleDateString('pt-BR')
         : '';
       setSuccessMsg(
-        `Cobrança de ${formatCurrency(total)} registrada em Saques Parceiros de "${t.name}"!` +
+        `Cobrança de R$ ${formatCurrency(total)} registrada em Saques Parceiros de "${t.name}"!` +
           (nextDue ? ` Próximo vencimento atualizado para ${nextDue}.` : '')
       );
       await loadTenants();
+      if (modalOpen && editingTenant?.id === t.id) {
+        await loadTenantPaymentHistory(t.id);
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Erro ao gerar cobrança da plataforma.');
     } finally {
@@ -1212,7 +1381,15 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                     </button>
 
                     <button
-                      onClick={() => openEditModal(t)}
+                      onClick={() => openEditModal(t, 'history')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold transition-colors"
+                      title="Ver histórico de pagamentos e cobranças deste cliente"
+                    >
+                      <History size={13} /> Histórico
+                    </button>
+
+                    <button
+                      onClick={() => openEditModal(t, 'config')}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold transition-colors"
                       title="Editar configurações e módulos do cliente"
                     >
@@ -1386,9 +1563,18 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
             <div className="bg-[#0f172a] text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Building2 size={18} className="text-emerald-400" />
-                <h2 className="text-base font-black tracking-tight">
-                  {editingTenant ? `Editar Cliente: ${editingTenant.name}` : 'Cadastrar Novo Cliente (Tenant)'}
-                </h2>
+                <div>
+                  <h2 className="text-base font-black tracking-tight">
+                    {currentEditingTenant ? `Cliente: ${currentEditingTenant.name}` : 'Cadastrar Novo Cliente (Tenant)'}
+                  </h2>
+                  {currentEditingTenant && (
+                    <p className="text-[11px] text-slate-400">
+                      {modalTab === 'history'
+                        ? 'Histórico completo de faturas, baixas e cobranças da plataforma'
+                        : 'Dados cadastrais, modelo comercial e módulos habilitados'}
+                    </p>
+                  )}
+                </div>
               </div>
               <button
                 onClick={() => setModalOpen(false)}
@@ -1398,6 +1584,316 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
               </button>
             </div>
 
+            {currentEditingTenant && (
+              <div className="px-6 pt-3 pb-0 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalTab('config')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors -mb-px ${
+                    modalTab === 'config'
+                      ? 'border-[#1d1d1f] text-[#1d1d1f] bg-white rounded-t-lg'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Settings size={14} /> Dados & Cobrança
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalTab('history');
+                    void loadTenantPaymentHistory(currentEditingTenant.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors -mb-px ${
+                    modalTab === 'history'
+                      ? 'border-[#1d1d1f] text-[#1d1d1f] bg-white rounded-t-lg'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <History size={14} /> Histórico de Pagamentos
+                  {(paymentHistory?.pendingCount ?? currentEditingTenant.open_billing_withdrawals_count) > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold tabular-nums">
+                      {paymentHistory?.pendingCount ?? currentEditingTenant.open_billing_withdrawals_count}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {currentEditingTenant && modalTab === 'history' ? (
+              <div className="p-6 space-y-5 max-h-[78vh] overflow-y-auto">
+                {historyError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5"><AlertTriangle size={14} /> {historyError}</span>
+                    <button type="button" onClick={() => setHistoryError(null)} className="p-0.5 hover:bg-red-100 rounded">
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+
+                {/* Resumo KPIs de Pagamentos do Cliente */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-emerald-800">Total Pago</span>
+                      <CheckCircle2 size={15} className="text-emerald-600" />
+                    </div>
+                    <div className="text-xl font-bold text-emerald-900 tabular-nums">
+                      R$ {formatCurrency(paymentHistory?.totalPaid || 0)}
+                    </div>
+                    <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                      {paymentHistory?.paidCount || 0} fatura(s)
+                      {paymentHistory?.lastPaidAt ? ` • Último: ${formatDateBR(paymentHistory.lastPaidAt)}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-amber-800">Em Aberto / Pendente</span>
+                      <Clock size={15} className="text-amber-600" />
+                    </div>
+                    <div className="text-xl font-bold text-amber-950 tabular-nums">
+                      R$ {formatCurrency(paymentHistory?.totalPending || 0)}
+                    </div>
+                    <p className="text-[11px] text-amber-900/80 mt-0.5">
+                      {paymentHistory?.pendingCount || 0} aguardando baixa
+                      {currentEditingTenant.next_due_date ? ` • Próx. venc.: ${formatDateBR(currentEditingTenant.next_due_date)}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-600">Cancelado</span>
+                      <XCircle size={15} className="text-slate-400" />
+                    </div>
+                    <div className="text-xl font-bold text-slate-900 tabular-nums">
+                      R$ {formatCurrency(paymentHistory?.totalCancelled || 0)}
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {paymentHistory?.cancelledCount || 0} fatura(s) cancelada(s)
+                    </p>
+                  </div>
+                </div>
+
+                {/* Barra de Filtros e Ações Rápidas */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {([
+                      { id: 'ALL', label: `Todos (${paymentHistory?.items.length || 0})` },
+                      { id: 'PAID', label: `Pagos (${paymentHistory?.paidCount || 0})` },
+                      { id: 'PENDING', label: `Pendentes (${paymentHistory?.pendingCount || 0})` },
+                      { id: 'CANCELLED', label: `Cancelados (${paymentHistory?.cancelledCount || 0})` },
+                    ] as const).map(tab => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setHistoryStatusFilter(tab.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          historyStatusFilter === tab.id
+                            ? 'bg-[#1d1d1f] text-white border-[#1d1d1f]'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {currentEditingTenant.next_billing_available_total > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateBilling(currentEditingTenant)}
+                        disabled={generatingBillingId === currentEditingTenant.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-semibold transition-colors"
+                        title="Gerar nova fatura com o saldo disponível (> 7 dias + Custo BD)"
+                      >
+                        <Receipt size={13} />
+                        {generatingBillingId === currentEditingTenant.id
+                          ? 'Gerando...'
+                          : `Gerar Cobrança (R$ ${formatCurrency(currentEditingTenant.next_billing_available_total)})`}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => loadTenantPaymentHistory(currentEditingTenant.id)}
+                      disabled={loadingHistory}
+                      className="p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 transition-colors"
+                      title="Atualizar histórico"
+                    >
+                      <RefreshCw size={14} className={loadingHistory ? 'animate-spin' : ''} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Lista de Faturas / Cobranças */}
+                {loadingHistory ? (
+                  <div className="py-12 flex flex-col items-center justify-center gap-2.5">
+                    <div className="w-7 h-7 border-4 border-slate-200 border-t-[#1d1d1f] rounded-full animate-spin" />
+                    <p className="text-xs font-medium text-slate-500">Carregando histórico de pagamentos...</p>
+                  </div>
+                ) : filteredPaymentItems.length === 0 ? (
+                  <div className="py-12 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl space-y-1.5">
+                    <History size={28} className="mx-auto text-slate-300" />
+                    <p className="text-sm font-semibold text-slate-700">
+                      {paymentHistory && paymentHistory.items.length > 0
+                        ? 'Nenhuma fatura encontrada para este filtro'
+                        : 'Nenhum pagamento ou cobrança registrado para este cliente'}
+                    </p>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      Quando as cobranças mensais forem geradas (automaticamente no vencimento ou pelo botão "Gerar Cobrança"), elas aparecerão aqui com detalhamento completo.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {filteredPaymentItems.map(item => {
+                      const isPaid = item.status === 'PAID';
+                      const isPending = item.status === 'PENDING';
+                      const isCancelled = item.status === 'CANCELLED';
+                      const isBusy = updatingInvoiceId === item.id;
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                            isPending
+                              ? 'bg-amber-50/30 border-amber-200'
+                              : isPaid
+                                ? 'bg-white border-slate-200'
+                                : 'bg-slate-50/70 border-slate-200 opacity-85'
+                          }`}
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${
+                                  isPaid
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : isPending
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-300'
+                                }`}
+                              >
+                                {isPaid ? <CheckCircle2 size={11} /> : isPending ? <Clock size={11} /> : <XCircle size={11} />}
+                                {isPaid ? 'Pago' : isPending ? 'Pendente' : 'Cancelado'}
+                              </span>
+
+                              <span className="text-xs font-semibold text-slate-900 inline-flex items-center gap-1">
+                                <Calendar size={12} className="text-slate-400" />
+                                Competência {formatRefMonth(item.referenceMonth)}
+                              </span>
+
+                              <span className="text-xs text-slate-500">
+                                • Vencimento: <strong className="text-slate-800 tabular-nums">{formatDateBR(item.dueDate)}</strong>
+                              </span>
+                            </div>
+
+                            <div className="text-lg font-bold text-slate-900 tabular-nums">
+                              R$ {formatCurrency(item.totalAmount)}
+                            </div>
+                          </div>
+
+                          {/* Composição da Fatura */}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                              <div className="text-[10px] uppercase text-slate-500">% Vendas (&gt; 7d CDC)</div>
+                              <div className="text-xs font-semibold text-slate-900 tabular-nums">
+                                R$ {formatCurrency(item.salesFeeAvailable)}
+                                {item.ordersCount > 0 && (
+                                  <span className="text-[10px] text-slate-500 font-normal"> ({item.ordersCount} ped.)</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                              <div className="text-[10px] uppercase text-slate-500">Custeio 1ªs Comissões</div>
+                              <div className="text-xs font-semibold text-slate-900 tabular-nums">
+                                R$ {formatCurrency(item.retentionFeeAvailable)}
+                                {item.retentionsCount > 0 && (
+                                  <span className="text-[10px] text-slate-500 font-normal"> ({item.retentionsCount} reg.)</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                              <div className="text-[10px] uppercase text-slate-500">Banco de Dados</div>
+                              <div className="text-xs font-semibold text-slate-900 tabular-nums">
+                                R$ {formatCurrency(item.databaseCostAmount)}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Rodapé da Fatura + Ações de Baixa */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-200/70 text-[11px] text-slate-500">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span>Emitida em {formatDateBR(item.createdAt)}</span>
+                              {isPaid && item.paidAt && (
+                                <span className="text-emerald-700 font-semibold">
+                                  • Pago em {formatDateBR(item.paidAt)}
+                                </span>
+                              )}
+                              {item.pixKey && (
+                                <span className="font-mono text-[10px] text-slate-600">
+                                  • PIX: {item.pixKey}
+                                </span>
+                              )}
+                              {item.salesFeePendingSnapshot > 0 && (
+                                <span className="text-amber-700">
+                                  • ≤7d p/ próx. ciclo: R$ {formatCurrency(item.salesFeePendingSnapshot)}
+                                </span>
+                              )}
+                              {isCancelled && item.rejectReason && (
+                                <span className="text-red-600">• Motivo: {item.rejectReason}</span>
+                              )}
+                              {item.receiptUrl && (
+                                <a
+                                  href={item.receiptUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[#002b5c] hover:underline font-semibold"
+                                >
+                                  <ExternalLink size={11} /> Comprovante
+                                </a>
+                              )}
+                            </div>
+
+                            {isPending && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleUpdateInvoiceStatus(item, 'PAID')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-semibold transition-colors"
+                                >
+                                  <CheckCircle2 size={12} /> {isBusy ? 'Processando...' : 'Confirmar Pgto'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleUpdateInvoiceStatus(item, 'CANCELLED')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-red-200 disabled:opacity-50 text-red-600 text-[11px] font-semibold transition-colors"
+                                >
+                                  <XCircle size={12} /> Cancelar
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
               {/* 1. Dados da Empresa */}
               <div className="space-y-3">
@@ -1828,6 +2324,7 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
