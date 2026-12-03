@@ -138,6 +138,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
 
   const ITEMS_PER_PAGE = 20;
   const ROLES_HIERARCHY: Record<string, number> = {
+    [UserRole.SUPER_ADMIN]: 5,
     [UserRole.ADMIN]: 4,
     [UserRole.MANAGER]: 3,
     [UserRole.AFFILIATE]: 2,
@@ -351,7 +352,10 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
       const userEmail = (u.email || '').toLowerCase();
       const userCpf = String(u.cpf || '');
       const matchSearch = !search || userName.includes(search) || userEmail.includes(search) || userCpf.includes(search);
-      const matchRole = userRoleFilter === 'ALL' || u.role === userRoleFilter;
+      const matchRole =
+        userRoleFilter === 'ALL' ||
+        u.role === userRoleFilter ||
+        (userRoleFilter === UserRole.ADMIN && u.role === UserRole.SUPER_ADMIN);
       const matchManager = userManagerFilter === 'ALL' || u.managerId === userManagerFilter;
       const userCity = (u.address?.city || '').toLowerCase();
       const userState = (u.address?.state || '').toLowerCase();
@@ -421,6 +425,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                       style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`, backgroundSize: '1rem', backgroundPosition: 'right 1rem center', backgroundRepeat: 'no-repeat' }}
                     >
                       <option value="ALL">TODAS AS FUNÇÕES</option>
+                      <option value={UserRole.SUPER_ADMIN}>SUPER ADMIN</option>
                       <option value={UserRole.ADMIN}>ADMINISTRADOR</option>
                       <option value={UserRole.MANAGER}>GESTOR</option>
                       <option value={UserRole.AFFILIATE}>AFILIADO</option>
@@ -490,7 +495,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                 <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
                   {[
                     { label: 'Total', count: (users || []).filter(u => u && !u.deletedAt).length, icon: <Users size={14} />, color: 'bg-blue-50 text-blue-600', role: 'ALL' },
-                    { label: 'Admins', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.ADMIN).length, icon: <ShieldCheck size={14} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
+                    { label: 'Admins', count: (users || []).filter(u => u && !u.deletedAt && (u.role === UserRole.ADMIN || u.role === UserRole.SUPER_ADMIN)).length, icon: <ShieldCheck size={14} />, color: 'bg-red-50 text-red-600', role: UserRole.ADMIN },
                     { label: 'Gestores', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.MANAGER).length, icon: <Building2 size={14} />, color: 'bg-emerald-50 text-emerald-600', role: UserRole.MANAGER },
                     { label: 'Afiliados', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.AFFILIATE).length, icon: <UserPlus size={14} />, color: 'bg-orange-50 text-orange-600', role: UserRole.AFFILIATE },
                     { label: 'Clientes', count: (users || []).filter(u => u && !u.deletedAt && u.role === UserRole.CUSTOMER).length, icon: <UserIcon size={14} />, color: 'bg-slate-50 text-slate-600', role: UserRole.CUSTOMER },
@@ -653,15 +658,20 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                   <label className="text-[8px] font-black uppercase text-slate-400 tracking-widest block ml-1">FUNÇÃO *</label>
                                   <select 
                                     value={userForm.deletedAt ? 'DEACTIVATED' : userForm.role} 
+                                    disabled={editingUser?.role === UserRole.SUPER_ADMIN}
                                     onChange={e => {
+                                      if (editingUser?.role === UserRole.SUPER_ADMIN) return;
                                       if (e.target.value === 'DEACTIVATED') {
                                         setUserForm({ ...userForm, deletedAt: new Date().toISOString() });
                                       } else {
                                         setUserForm({ ...userForm, role: e.target.value as UserRole, deletedAt: null });
                                       }
                                     }} 
-                                    className="w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none cursor-pointer"
+                                    className={`w-full bg-slate-50 border border-slate-100 px-3 py-2.5 rounded-xl font-bold text-sm appearance-none ${editingUser?.role === UserRole.SUPER_ADMIN ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
                                   >
+                                    {editingUser?.role === UserRole.SUPER_ADMIN && (
+                                      <option value={UserRole.SUPER_ADMIN}>Super Admin</option>
+                                    )}
                                     <option value={UserRole.ADMIN}>Administrador</option>
                                     <option value={UserRole.MANAGER}>Gestor</option>
                                     <option value={UserRole.AFFILIATE}>Afiliado</option>
@@ -680,7 +690,7 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
 
 
                           {/* Rede */}
-                          {(userForm.role !== UserRole.CUSTOMER && userForm.role !== UserRole.ADMIN) && (
+                          {(userForm.role !== UserRole.CUSTOMER && userForm.role !== UserRole.ADMIN && userForm.role !== UserRole.SUPER_ADMIN) && (
                             <section className="bg-white border border-slate-100 rounded-2xl shadow-sm overflow-hidden">
                               <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center gap-2">
                                 <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center"><Layers size={11} className="text-[#002b5c]" /></div>
@@ -892,12 +902,14 @@ const AdminUsers: React.FC<AdminUsersProps> = ({
                                 <td className="px-4 py-2.5 font-medium text-slate-600">{u.email}</td>
                                 <td className="px-4 py-2.5 text-center">
                                   <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${u.deletedAt ? 'bg-slate-100 text-slate-400 border border-slate-200' :
+                                    u.role === UserRole.SUPER_ADMIN ? 'bg-[#1d1d1f] text-white border border-slate-800' :
                                     u.role === UserRole.ADMIN ? 'bg-red-50 text-red-600 border border-red-100' :
-                                    u.role === UserRole.MANAGER ? 'bg-purple-50 text-purple-600 border border-purple-100' :
+                                    u.role === UserRole.MANAGER ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
                                     u.role === UserRole.AFFILIATE ? 'bg-blue-50 text-blue-600 border border-blue-100' :
                                       'bg-slate-50 text-slate-500 border border-slate-200'
                                     }`}>
                                     {u.deletedAt ? 'Desativado' :
+                                      u.role === UserRole.SUPER_ADMIN ? 'Super Admin' :
                                       u.role === UserRole.ADMIN ? 'Administrador' :
                                       u.role === UserRole.MANAGER ? 'Gestor' :
                                       u.role === UserRole.AFFILIATE ? 'Afiliado' :

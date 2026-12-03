@@ -389,13 +389,13 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
       return;
     }
 
-    let admin = users.find(u => u.role === 'ADMIN' && u.address);
-    if (!admin || !admin.address) {
-      admin = users.find(u => u.role === UserRole.ADMIN && u.address);
-    }
+    const hasSenderAddress = (u: User) => Boolean(u.address && (u.address.street || u.address.zipCode));
+    let admin =
+      users.find(u => (u.role === UserRole.ADMIN || u.role === 'ADMIN') && hasSenderAddress(u)) ||
+      users.find(u => (u.role === UserRole.SUPER_ADMIN || u.role === 'SUPER_ADMIN') && hasSenderAddress(u));
 
     if (!admin || !admin.address) {
-      alert("Configure o endereço de um usuário Administrador para ser usado como Remetente.");
+      alert("Configure o endereço de um usuário Administrador ou Super Admin (em Usuários) para ser usado como Remetente.");
       return;
     }
 
@@ -1171,7 +1171,6 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
   const filteredTotalSales = useMemo(() => filteredActiveOrders.reduce((acc, o) => acc + o.total, 0), [filteredActiveOrders]);
   const filteredTotalShipping = useMemo(() => filteredActiveOrders.reduce((acc, o) => acc + (o.shippingCost || 0), 0), [filteredActiveOrders]);
   const filteredTotalNet = useMemo(() => filteredActiveOrders.reduce((acc, o) => acc + Math.max(0, Number(o.total || 0) - Number(o.shippingCost || 0)), 0), [filteredActiveOrders]);
-  const filteredTotalPlatform = useMemo(() => filteredActiveOrders.reduce((acc, o) => acc + (o.platform_commission || 0), 0), [filteredActiveOrders]);
 
   const filteredTotalCommissions = useMemo(() => {
     const orderIds = new Set(filteredActiveOrders.map(o => o.id));
@@ -1360,7 +1359,7 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
       )}
 
       {/* Cards de KPI Filtrados */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-teal-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
           <div className="w-9 h-9 bg-teal-50 text-teal-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
             <Hash size={18} />
@@ -1408,16 +1407,6 @@ const AdminOrders: React.FC<AdminOrdersProps> = ({
           <div className="min-w-0">
             <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Comissões</p>
             <p className="text-lg xl:text-base 2xl:text-xl font-black text-green-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalCommissions)}</p>
-          </div>
-        </div>
-
-        <div className="bg-gradient-to-br from-white to-slate-50/50 p-3.5 rounded-2xl border border-slate-100 hover:border-amber-100/50 shadow-sm hover:shadow-md flex items-center gap-3.5 group transition-all">
-          <div className="w-9 h-9 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-            <Zap size={18} />
-          </div>
-          <div className="min-w-0">
-            <p className="text-[9px] xl:text-[8px] 2xl:text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1 truncate">Plataforma</p>
-            <p className="text-lg xl:text-base 2xl:text-xl font-black text-amber-600 tracking-tighter leading-none truncate">R$ {formatCurrency(filteredTotalPlatform)}</p>
           </div>
         </div>
       </div>

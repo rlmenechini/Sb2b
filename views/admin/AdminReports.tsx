@@ -23,6 +23,7 @@ interface AdminReportsProps {
   commissions?: Commission[];
   withdrawalRequests?: WithdrawalRequest[];
   currentUserId?: string;
+  rules?: any;
   initialReport?: 'dashboard' | 'products' | 'finance';
 }
 
@@ -85,6 +86,7 @@ const AdminReports: React.FC<AdminReportsProps> = ({
   commissions = [],
   withdrawalRequests = [],
   currentUserId,
+  rules,
   initialReport = 'dashboard'
 }) => {
   const [activeReport, setActiveReport] = useState<'dashboard' | 'products' | 'finance'>(initialReport);
@@ -826,6 +828,9 @@ const AdminReports: React.FC<AdminReportsProps> = ({
           commissions={commissions}
           withdrawalRequests={withdrawalRequests}
           currentUserId={currentUserId}
+          dateStart={dateStart}
+          dateEnd={dateEnd}
+          rules={rules}
         />
       ) : (
         <>

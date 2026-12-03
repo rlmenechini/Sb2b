@@ -1031,7 +1031,9 @@ const App: React.FC = () => {
     }
   }, [view, activeProductForDetail, categories]);
 
-  const adminUser = users.find(u => u.role === UserRole.ADMIN);
+  const adminUser =
+    users.find(u => isAdminRole(u.role) && u.address?.street) ||
+    users.find(u => isAdminRole(u.role));
 
   // --- 4. FUNÇÕES DE CARREGAMENTO DE DADOS ---
 
@@ -3738,7 +3740,7 @@ const App: React.FC = () => {
         }
 
         // 2. Notificação para Admin e Parceiros (Afiliado/Gestor)
-        const recipients: string[] = users.filter(u => u.role === UserRole.ADMIN && u.email).map(u => u.email);
+        const recipients: string[] = users.filter(u => isAdminRole(u.role) && u.email).map(u => u.email);
         if (orderWithAffiliate.affiliateId) {
           const aff = users.find(u => u.id === orderWithAffiliate.affiliateId);
           if (aff?.email) recipients.push(aff.email);
@@ -3861,7 +3863,7 @@ const App: React.FC = () => {
         const customer = users.find(u => u.id === order.customerId) || { name: 'Cliente', email: order.customerEmail || '' } as any;
 
         // 2.1.1. Lista de Destinatários (Admin + Parceiros)
-        const recipients: string[] = users.filter(u => u.role === UserRole.ADMIN && u.email).map(u => u.email);
+        const recipients: string[] = users.filter(u => isAdminRole(u.role) && u.email).map(u => u.email);
         if (order.affiliateId) {
           const aff = users.find(u => u.id === order.affiliateId);
           if (aff?.email) recipients.push(aff.email);

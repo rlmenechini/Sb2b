@@ -4,7 +4,7 @@ import {
   PauseCircle, PlayCircle, CheckCircle2, AlertTriangle, XCircle, Clock,
   DollarSign, Percent, Users, Package, ShoppingCart, Globe, Copy, Check,
   Upload, X, ShieldCheck, Eye, EyeOff, KeyRound, Calendar, Layers, Coins,
-  Database, Receipt, Landmark
+  Database, Receipt, Landmark, Bell
 } from 'lucide-react';
 import { supabase } from '../src/lib/supabase';
 import { formatCurrency } from '../src/utils/formatters';
@@ -139,10 +139,11 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
   const [requireResetOnLogin, setRequireResetOnLogin] = useState(true);
   const [resettingPassword, setResettingPassword] = useState(false);
 
-  // Geração manual de cobrança (Saques Parceiros)
+  // Geração manual de cobrança (Saques Parceiros) & disparo manual de alerta
   const [generatingBillingId, setGeneratingBillingId] = useState<string | null>(null);
+  const [sendingAlertId, setSendingAlertId] = useState<string | null>(null);
 
-  // Modal Dados PIX / Bancários da Plataforma (Override sobre Super Admin)
+  // Modal Dados PIX / Bancários & Alertas da Plataforma (Override sobre Super Admin)
   const [pixModalOpen, setPixModalOpen] = useState(false);
   const [pixLoading, setPixLoading] = useState(false);
   const [pixSaving, setPixSaving] = useState(false);
@@ -156,6 +157,11 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     superAdminBankName: '',
     effectivePixKey: '',
     effectiveBankName: '',
+    alertDaysBeforeDue: '5',
+    graceDaysAfterDue: '3',
+    alertEmailEnabled: true,
+    alertWhatsappEnabled: true,
+    alertSenderEmail: '',
   });
 
   // Modal Equipe Super Admin
@@ -590,6 +596,11 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
           superAdminBankName: (data as any).superAdminBankName || '',
           effectivePixKey: (data as any).effectivePixKey || '',
           effectiveBankName: (data as any).effectiveBankName || '',
+          alertDaysBeforeDue: String((data as any).alertDaysBeforeDue ?? 5),
+          graceDaysAfterDue: String((data as any).graceDaysAfterDue ?? 3),
+          alertEmailEnabled: (data as any).alertEmailEnabled !== false,
+          alertWhatsappEnabled: (data as any).alertWhatsappEnabled !== false,
+          alertSenderEmail: (data as any).alertSenderEmail || '',
         });
       }
     } catch (err: any) {
@@ -605,12 +616,20 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
+      const alertDays = Math.min(30, Math.max(1, parseInt(pixForm.alertDaysBeforeDue || '5', 10) || 5));
+      const graceDays = Math.min(30, Math.max(0, parseInt(pixForm.graceDaysAfterDue || '3', 10) || 0));
+
       const { data, error } = await supabase.rpc('upsert_platform_billing_settings', {
         p_beneficiary_name: pixForm.beneficiaryName,
         p_pix_key: pixForm.overridePixKey || null,
         p_bank_name: pixForm.overrideBankName || null,
         p_agency: pixForm.overrideAgency || null,
         p_account: pixForm.overrideAccount || null,
+        p_alert_days_before_due: alertDays,
+        p_grace_days_after_due: graceDays,
+        p_alert_email_enabled: pixForm.alertEmailEnabled,
+        p_alert_whatsapp_enabled: pixForm.alertWhatsappEnabled,
+        p_alert_sender_email: pixForm.alertSenderEmail || null,
       });
       if (error) throw error;
       if (data && typeof data === 'object') {
@@ -620,12 +639,40 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
           effectiveBankName: (data as any).effectiveBankName || '',
         }));
       }
-      setSuccessMsg('Dados bancários/PIX da plataforma salvos com sucesso!');
+      setSuccessMsg('Configurações de PIX e Alertas de Vencimento salvas com sucesso!');
       setPixModalOpen(false);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Erro ao salvar dados PIX da plataforma.');
+      setErrorMsg(err?.message || 'Erro ao salvar dados PIX e alertas.');
     } finally {
       setPixSaving(false);
+    }
+  };
+
+  const handleSendManualAlert = async (t: TenantOverview) => {
+    if (!window.confirm(`Enviar agora o alerta de vencimento (E-mail/WhatsApp) com informativo de desativação para "${t.name}"?`)) return;
+    setSendingAlertId(t.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke('send-platform-billing-alerts', {
+        body: { tenantId: t.id, force: true },
+      });
+      if (error) throw error;
+      const first = (data as any)?.results?.[0];
+      if (!first) {
+        setSuccessMsg(`O cliente "${t.name}" ainda não está dentro da janela de alerta ou não possui valor em aberto/disponível.`);
+      } else {
+        setSuccessMsg(
+          `Alerta processado para "${t.name}" — E-mail: ${first.email || 'ignorado'} | WhatsApp: ${first.whatsapp || 'ignorado'}.`
+        );
+      }
+    } catch (err: any) {
+      setErrorMsg(
+        'Não foi possível disparar o alerta externo (verifique se a Edge Function send-platform-billing-alerts está publicada): ' +
+          (err?.message || 'erro de rede')
+      );
+    } finally {
+      setSendingAlertId(null);
     }
   };
 
@@ -898,9 +945,9 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
           <button
             onClick={openPixModal}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-black uppercase tracking-wider transition-all"
-            title="Configurar Chave PIX / Banco da Plataforma (Override sobre Super Admin)"
+            title="Configurar Chave PIX e régua de alertas de vencimento da plataforma"
           >
-            <Landmark size={14} className="text-emerald-400" /> PIX Plataforma
+            <Bell size={14} className="text-emerald-400" /> PIX & Alertas
           </button>
 
           <button
@@ -1153,6 +1200,15 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                       title="Gerar cobrança disponível (> 7 dias + Custo BD) agora em Saques Parceiros"
                     >
                       <Receipt size={13} /> {generatingBillingId === t.id ? 'Gerando...' : 'Gerar Cobrança'}
+                    </button>
+
+                    <button
+                      onClick={() => handleSendManualAlert(t)}
+                      disabled={sendingAlertId === t.id || (!t.next_due_date && t.open_billing_withdrawals_count === 0) || (t.next_billing_available_total <= 0 && t.open_billing_withdrawals_total <= 0)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:bg-slate-100 disabled:text-slate-400 border border-amber-200 disabled:border-slate-200 text-amber-800 text-[11px] font-bold transition-colors"
+                      title="Disparar lembrete de vencimento (E-mail/WhatsApp) com aviso de desativação"
+                    >
+                      <Bell size={13} /> {sendingAlertId === t.id ? 'Enviando...' : 'Alertar'}
                     </button>
 
                     <button
@@ -1896,16 +1952,16 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
         </div>
       )}
 
-      {/* Modal Dados PIX / Bancários da Plataforma (Override) */}
+      {/* Modal Dados PIX / Bancários & Alertas de Vencimento da Plataforma */}
       {pixModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl my-8 overflow-hidden">
             <div className="bg-[#1d1d1f] text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Landmark size={18} className="text-emerald-400" />
+                <Bell size={18} className="text-emerald-400" />
                 <div>
-                  <h2 className="text-sm font-black tracking-tight">Dados PIX / Bancários da Plataforma</h2>
-                  <p className="text-[11px] text-slate-400">Destino exibido nos registros gerados em Saques Parceiros</p>
+                  <h2 className="text-sm font-black tracking-tight">PIX & Alertas de Vencimento da Plataforma</h2>
+                  <p className="text-[11px] text-slate-400">Destino financeiro e régua de avisos com informativo de desativação</p>
                 </div>
               </div>
               <button
@@ -1916,20 +1972,20 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSavePixSettings} className="p-6 space-y-4">
+            <form onSubmit={handleSavePixSettings} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
               {pixLoading ? (
                 <div className="py-8 flex flex-col items-center gap-2">
                   <div className="w-7 h-7 border-4 border-slate-200 border-t-[#1d1d1f] rounded-full animate-spin" />
-                  <p className="text-xs font-bold text-slate-400">Carregando dados PIX...</p>
+                  <p className="text-xs font-bold text-slate-400">Carregando configurações...</p>
                 </div>
               ) : (
                 <>
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600 space-y-1">
-                    <p className="font-bold text-slate-800">Regra de prioridade:</p>
+                    <p className="font-bold text-slate-800">Dados Bancários / PIX (Prioridade):</p>
                     <p>
-                      Por padrão, o sistema utiliza os dados bancários cadastrados no perfil do <strong>Super Admin</strong>
-                      {pixForm.superAdminPixKey ? ` (PIX atual: ${pixForm.superAdminPixKey})` : ' (nenhuma chave PIX cadastrada no perfil)'}.
-                      Preencha os campos abaixo caso queira definir um <strong>override</strong> exclusivo para cobranças da plataforma.
+                      Por padrão usa o perfil do <strong>Super Admin</strong>
+                      {pixForm.superAdminPixKey ? ` (PIX atual: ${pixForm.superAdminPixKey})` : ' (sem PIX no perfil)'}.
+                      Preencha abaixo para definir um <strong>override</strong> exclusivo da plataforma.
                     </p>
                   </div>
 
@@ -1939,18 +1995,18 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                       value={pixForm.beneficiaryName}
                       onChange={(e) => setPixForm(prev => ({ ...prev, beneficiaryName: e.target.value }))}
                       placeholder="Ex: MeneTech Plataforma LTDA"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:bg-white focus:border-[#1d1d1f] outline-none"
+                      className="w-full h-[38px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:border-[#1d1d1f] outline-none"
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="text-[10px] font-black uppercase text-emerald-700 block mb-1">Chave PIX (Override)</label>
                       <input
                         value={pixForm.overridePixKey}
                         onChange={(e) => setPixForm(prev => ({ ...prev, overridePixKey: e.target.value }))}
                         placeholder="CNPJ, E-mail, Celular ou Aleatória"
-                        className="w-full px-3 py-2 bg-emerald-50/40 border border-emerald-200 rounded-xl text-sm font-mono font-semibold focus:bg-white focus:border-emerald-600 outline-none"
+                        className="w-full h-[38px] px-3 bg-emerald-50/40 border border-emerald-200 rounded-xl text-xs font-mono font-semibold focus:bg-white focus:border-emerald-600 outline-none"
                       />
                     </div>
                     <div>
@@ -1959,7 +2015,7 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                         value={pixForm.overrideBankName}
                         onChange={(e) => setPixForm(prev => ({ ...prev, overrideBankName: e.target.value }))}
                         placeholder="Ex: Banco Inter / Itaú / Nubank"
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:bg-white focus:border-[#1d1d1f] outline-none"
+                        className="w-full h-[38px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:border-[#1d1d1f] outline-none"
                       />
                     </div>
                     <div>
@@ -1968,7 +2024,7 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                         value={pixForm.overrideAgency}
                         onChange={(e) => setPixForm(prev => ({ ...prev, overrideAgency: e.target.value }))}
                         placeholder="0001"
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono focus:bg-white focus:border-[#1d1d1f] outline-none"
+                        className="w-full h-[38px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-[#1d1d1f] outline-none"
                       />
                     </div>
                     <div>
@@ -1977,8 +2033,81 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                         value={pixForm.overrideAccount}
                         onChange={(e) => setPixForm(prev => ({ ...prev, overrideAccount: e.target.value }))}
                         placeholder="123456-7"
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono focus:bg-white focus:border-[#1d1d1f] outline-none"
+                        className="w-full h-[38px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-[#1d1d1f] outline-none"
                       />
+                    </div>
+                  </div>
+
+                  {/* Régua de Alertas de Vencimento & Aviso de Desativação */}
+                  <div className="border-t border-slate-200 pt-4 space-y-3">
+                    <h3 className="text-[11px] font-black uppercase tracking-widest text-amber-800 flex items-center gap-1.5">
+                      <AlertTriangle size={14} /> Alertas de Vencimento & Aviso de Desativação
+                    </h3>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[10px] font-black uppercase text-slate-600 block mb-1">
+                          Iniciar alertas (dias antes do venc.)
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="30"
+                          value={pixForm.alertDaysBeforeDue}
+                          onChange={(e) => setPixForm(prev => ({ ...prev, alertDaysBeforeDue: e.target.value }))}
+                          className="w-full h-[38px] px-3 bg-amber-50/50 border border-amber-300 rounded-xl text-xs font-black text-amber-950 tabular-nums focus:bg-white focus:border-amber-600 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-black uppercase text-slate-600 block mb-1">
+                          Carência informada (dias após venc.)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="30"
+                          value={pixForm.graceDaysAfterDue}
+                          onChange={(e) => setPixForm(prev => ({ ...prev, graceDaysAfterDue: e.target.value }))}
+                          className="w-full h-[38px] px-3 bg-red-50/50 border border-red-200 rounded-xl text-xs font-black text-red-900 tabular-nums focus:bg-white focus:border-red-600 outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 pt-1">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pixForm.alertEmailEnabled}
+                          onChange={(e) => setPixForm(prev => ({ ...prev, alertEmailEnabled: e.target.checked }))}
+                          className="accent-emerald-600"
+                        />
+                        Enviar alerta diário por E-mail
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pixForm.alertWhatsappEnabled}
+                          onChange={(e) => setPixForm(prev => ({ ...prev, alertWhatsappEnabled: e.target.checked }))}
+                          className="accent-emerald-600"
+                        />
+                        Enviar alerta diário por WhatsApp
+                      </label>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">
+                        Remetente E-mail (Opcional — Resend)
+                      </label>
+                      <input
+                        value={pixForm.alertSenderEmail}
+                        onChange={(e) => setPixForm(prev => ({ ...prev, alertSenderEmail: e.target.value }))}
+                        placeholder="Financeiro <financeiro@seudominio.com.br>"
+                        className="w-full h-[38px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-[#1d1d1f] outline-none"
+                      />
+                    </div>
+
+                    <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-2.5 text-[11px] text-amber-950 leading-relaxed">
+                      <strong>Modo informativo/crítico:</strong> o cliente vê o banner fixo no Painel Admin e recebe avisos diários informando o risco de desativação após <strong>{pixForm.graceDaysAfterDue || '3'} dia(s)</strong> de atraso. A suspensão definitiva continua sob seu controle manual.
                     </div>
                   </div>
                 </>
@@ -1997,7 +2126,7 @@ const SuperAdminTenantsView: React.FC<SuperAdminTenantsViewProps> = () => {
                   disabled={pixSaving || pixLoading}
                   className="px-5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm disabled:opacity-50"
                 >
-                  {pixSaving ? 'Salvando...' : 'Salvar Dados PIX'}
+                  {pixSaving ? 'Salvando...' : 'Salvar Configurações'}
                 </button>
               </div>
             </form>

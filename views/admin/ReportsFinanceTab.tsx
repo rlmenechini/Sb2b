@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Hash, DollarSign, Truck, CheckCircle, Wallet, Landmark, Calendar, BarChart2
 } from 'lucide-react';
@@ -7,6 +7,8 @@ import {
 } from 'recharts';
 import { Commission, Order, OrderStatus, User, UserRole, WithdrawalRequest } from '../../types';
 import { formatCurrency } from '../../src/utils/formatters';
+import { supabase } from '../../src/lib/supabase';
+import { useTenant } from '../../src/contexts/TenantContext';
 
 interface ReportsFinanceTabProps {
   filteredOrders: Order[];
@@ -16,6 +18,9 @@ interface ReportsFinanceTabProps {
   commissions: Commission[];
   withdrawalRequests: WithdrawalRequest[];
   currentUserId?: string;
+  dateStart?: string;
+  dateEnd?: string;
+  rules?: any;
 }
 
 const PAID_STATUS_SET = new Set<string>([
@@ -42,10 +47,31 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
   users,
   commissions,
   withdrawalRequests,
-  currentUserId
+  currentUserId,
+  dateStart = '',
+  dateEnd = '',
+  rules
 }) => {
+  const { tenantId } = useTenant();
   const [includePending, setIncludePending] = useState(true);
   const [scheduleStatusFilter, setScheduleStatusFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
+  const [billingSummary, setBillingSummary] = useState<any | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase
+      .rpc('get_tenant_platform_billing_summary', { p_tenant_id: tenantId || null })
+      .then(({ data, error }) => {
+        if (!cancelled && !error && data) {
+          setBillingSummary(data);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tenantId, allOrders.length, withdrawalRequests.length]);
+
+  const hasDateFilter = Boolean(dateStart || dateEnd);
 
   const activeOrders = useMemo(() => {
     return includePending && nonCancelledOrders ? nonCancelledOrders : filteredOrders;
@@ -90,15 +116,21 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
 
   // 2. Comissões de Parceiros: Pendente de Saque + Cronograma (Dia 15 e Dia 30)
   const commissionStats = useMemo(() => {
-    const orderIdFilterSet = new Set(activeOrders.map(o => o.id));
-    const baseCount = includePending
-      ? allOrders.filter(o => o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REFUNDED).length
-      : allOrders.filter(o => PAID_STATUS_SET.has(String(o.status))).length;
-    const hasOrderFilter = activeOrders.length !== baseCount;
+    const validOrderIds = new Set(activeOrders.map(o => o.id));
+    const cancelledOrRefundedIds = new Set(
+      (allOrders || [])
+        .filter(o => o.status === OrderStatus.CANCELLED || o.status === OrderStatus.REFUNDED)
+        .map(o => o.id)
+    );
 
-    const relevantCommissions = hasOrderFilter
-      ? commissions.filter(c => orderIdFilterSet.has(c.orderId))
-      : commissions;
+    const relevantCommissions = (commissions || []).filter(c => {
+      if (c.status === 'BLOCKED') return false;
+      if (cancelledOrRefundedIds.has(c.orderId)) return false;
+      if (hasDateFilter || !includePending) {
+        return validOrderIds.has(c.orderId);
+      }
+      return true;
+    });
 
     let totalPendingWithdrawal = 0;
     let payDay15Total = 0;
@@ -119,6 +151,7 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
       .filter(c => c.status === 'PENDING')
       .forEach(c => {
         const amt = Number(c.amount || 0);
+        if (amt <= 0) return;
         totalPendingWithdrawal += amt;
 
         const dt = new Date(c.releaseDate);
@@ -156,7 +189,7 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
       });
 
     const requestedWithdrawalsPending = (withdrawalRequests || [])
-      .filter(w => w.status === 'PENDING')
+      .filter(w => w.status === 'PENDING' && !w.isPlatformBilling && !w.pixKey?.startsWith('PAGAMENTO_PEDIDO_'))
       .reduce((acc, w) => acc + Number(w.amount || 0), 0);
 
     const scheduleRows = Array.from(scheduleByDate.values())
@@ -179,50 +212,82 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
       payDay30Count,
       scheduleRows
     };
-  }, [commissions, activeOrders, allOrders, withdrawalRequests, includePending]);
+  }, [commissions, activeOrders, allOrders, withdrawalRequests, includePending, hasDateFilter]);
 
-  // 3. Comissão de Plataforma Pendente de Saque (Total Comissão Plataforma - Saques Aprovados)
+  // 3. Valores Reais a Pagar à Plataforma (via configuração multi-tenant: % vendas + custeio 1ªs comissões + BD + em aberto)
   const platformStats = useMemo(() => {
-    const activeOrderIds = new Set(activeOrders.map(o => o.id));
-    const baseCount = includePending
-      ? allOrders.filter(o => o.status !== OrderStatus.CANCELLED && o.status !== OrderStatus.REFUNDED).length
-      : allOrders.filter(o => PAID_STATUS_SET.has(String(o.status))).length;
-    const hasOrderFilter = activeOrders.length !== baseCount;
+    const billingModel: string = billingSummary?.billingModel || 'PERCENT_SALES';
+    const feePct = Number(billingSummary?.platformFeePercent || 0);
+    const usesPercent = billingModel === 'PERCENT_SALES' || billingModel === 'HYBRID';
 
-    const targetOrders = hasOrderFilter
-      ? activeOrders
-      : (allOrders || []).filter(o => PAID_STATUS_SET.has(String(o.status)));
+    const paidTargetOrders = activeOrders.filter(o => PAID_STATUS_SET.has(String(o.status)));
+    const periodSalesFee = usesPercent && feePct > 0
+      ? paidTargetOrders.reduce((acc, o) => acc + Number(((Number(o.total || 0) * feePct) / 100).toFixed(2)), 0)
+      : 0;
 
-    const totalCommission = targetOrders.reduce(
-      (acc, o) => acc + Number(o.platform_commission || 0),
-      0
+    const activeOrderIdSet = new Set(paidTargetOrders.map(o => o.id));
+    const periodRetentions = (commissions || [])
+      .filter(c => activeOrderIdSet.has(c.orderId) && c.status !== 'BLOCKED' && Number(c.platformFeeRetained || 0) > 0)
+      .reduce((acc, c) => acc + Number(c.platformFeeRetained || 0), 0);
+
+    if (billingSummary) {
+      const totalOpen = Number(billingSummary.totalOpenToPay || 0);
+      const totalAvailable = Number(billingSummary.totalAvailableToPay || 0);
+      const totalPending7d = Number(billingSummary.totalPending7d || 0);
+      const dbCost = Number(billingSummary.databaseCostAmount || 0);
+      const totalPaid = Number(billingSummary.totalPaidToPlatform || 0);
+
+      // Sem filtro de data: usa os totais oficiais da RPC (em aberto + disponível >7d + BD)
+      // Com filtro de data: exibe o apurado no período (% vendas + custeio retido) + BD mensal
+      const pendingWithdrawal = hasDateFilter
+        ? Number((periodSalesFee + periodRetentions + dbCost).toFixed(2))
+        : Number((totalOpen + totalAvailable).toFixed(2));
+
+      return {
+        totalCommission: Number((periodSalesFee + periodRetentions + dbCost).toFixed(2)),
+        totalWithdrawn: totalPaid,
+        pendingWithdrawal,
+        pending7d: totalPending7d,
+        openToPay: totalOpen,
+        availableToPay: totalAvailable,
+        feePct,
+        usesPercent,
+      };
+    }
+
+    // Fallback enquanto a RPC carrega
+    const adminUserIds = new Set(
+      users
+        .filter(u => u.role === UserRole.ADMIN || u.role === UserRole.SUPER_ADMIN)
+        .map(u => u.id)
     );
-
-    const adminUserIds = new Set(users.filter(u => u.role === UserRole.ADMIN).map(u => u.id));
     if (currentUserId) adminUserIds.add(currentUserId);
 
-    const totalWithdrawn = (withdrawalRequests || [])
-      .filter(w => w && adminUserIds.has(w.userId) && w.status === 'APPROVED')
+    const openPlatformBillings = (withdrawalRequests || [])
+      .filter(w => w && w.isPlatformBilling && w.status === 'PENDING')
       .reduce((acc, w) => acc + Number(w.amount || 0), 0);
 
-    const pendingWithdrawal = hasOrderFilter
-      ? totalCommission
-      : Math.max(0, totalCommission - totalWithdrawn);
-
-    // Também garante que activeOrderIds seja referenciado para consistência
-    void activeOrderIds;
+    const totalWithdrawn = (withdrawalRequests || [])
+      .filter(w => w && (w.isPlatformBilling || adminUserIds.has(w.userId)) && w.status === 'APPROVED')
+      .reduce((acc, w) => acc + Number(w.amount || 0), 0);
 
     return {
-      totalCommission,
+      totalCommission: openPlatformBillings,
       totalWithdrawn,
-      pendingWithdrawal
+      pendingWithdrawal: openPlatformBillings,
+      pending7d: 0,
+      openToPay: openPlatformBillings,
+      availableToPay: 0,
+      feePct: 0,
+      usesPercent: false,
     };
-  }, [activeOrders, allOrders, withdrawalRequests, users, currentUserId, includePending]);
+  }, [activeOrders, commissions, withdrawalRequests, users, currentUserId, billingSummary, hasDateFilter]);
 
-  // 4. Gráfico: Comissões Calculadas por Mês (Parceiros + Plataforma)
+  // 4. Gráfico: Comissões Calculadas por Mês (Parceiros + Plataforma real)
   const monthlyCommissionsData = useMemo(() => {
-    const orderById = new Map(activeOrders.map(o => [o.id, o]));
-    const activeOrderIds = new Set(activeOrders.map(o => o.id));
+    const paidOrders = activeOrders.filter(o => PAID_STATUS_SET.has(String(o.status)));
+    const orderById = new Map(paidOrders.map(o => [o.id, o]));
+    const paidOrderIds = new Set(paidOrders.map(o => o.id));
 
     const monthMap = new Map<string, {
       monthKey: string;
@@ -254,38 +319,59 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
       return monthMap.get(monthKey)!;
     };
 
-    commissions
-      .filter(c => activeOrderIds.has(c.orderId) && c.status !== 'BLOCKED')
+    (commissions || [])
+      .filter(c => paidOrderIds.has(c.orderId) && c.status !== 'BLOCKED')
       .forEach(c => {
         const order = orderById.get(c.orderId);
-        const bucket = ensureMonth(order?.createdAt || c.createdAt);
+        const bucket = ensureMonth(order?.createdAt || c.releaseDate);
         if (!bucket) return;
-        const amt = Number(c.amount || 0);
-        bucket.partnerCommissions += amt;
-        bucket.total += amt;
+        const netAmt = Number(c.amount || 0);
+        const retainedAmt = Number(c.platformFeeRetained || 0);
+        bucket.partnerCommissions += netAmt;
+        bucket.platformCommissions += retainedAmt;
+        bucket.total += netAmt + retainedAmt;
         bucket.count += 1;
       });
 
-    activeOrders.forEach(o => {
-      const plat = Number(o.platform_commission || 0);
-      if (plat <= 0) return;
-      const bucket = ensureMonth(o.createdAt);
-      if (!bucket) return;
-      bucket.platformCommissions += plat;
-      bucket.total += plat;
-    });
+    if (platformStats.usesPercent && platformStats.feePct > 0) {
+      paidOrders.forEach(o => {
+        const plat = Number(((Number(o.total || 0) * platformStats.feePct) / 100).toFixed(2));
+        if (plat <= 0) return;
+        const bucket = ensureMonth(o.createdAt);
+        if (!bucket) return;
+        bucket.platformCommissions += plat;
+        bucket.total += plat;
+      });
+    }
 
     return Array.from(monthMap.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
-  }, [activeOrders, commissions]);
+  }, [activeOrders, commissions, platformStats.usesPercent, platformStats.feePct]);
 
-  // 5. Cronograma de Pagamentos de Comissões Solicitadas (WithdrawalRequests) com filtro de status e ação
+  // 5. Cronograma de Pagamentos de Comissões Solicitadas (WithdrawalRequests) com filtro de data, status e ciclo correto
   const { withdrawalScheduleRows, pendingWithdrawalByCycle, scheduleStatusTotals } = useMemo(() => {
     const userMap = new Map(users.map(u => [u.id, u]));
+    const start = dateStart ? new Date(`${dateStart}T00:00:00`) : null;
+    const end = dateEnd ? new Date(`${dateEnd}T23:59:59.999`) : null;
+
+    const cycle1Start = Number(rules?.CYCLE_1_START || 1);
+    const cycle1End = Number(rules?.CYCLE_1_END || 15);
+    const isInCycle1 = (day: number) =>
+      cycle1Start > cycle1End ? (day >= cycle1Start || day <= cycle1End) : (day >= cycle1Start && day <= cycle1End);
+
     const seenKeys = new Set<string>();
     const deduped = (withdrawalRequests || []).filter(r => {
-      const key = (r.pixKey && r.pixKey.startsWith('PAGAMENTO_PEDIDO_')) ? r.pixKey : r.id;
-      if (seenKeys.has(key)) return false;
-      seenKeys.add(key);
+      // Ignora débitos automáticos internos de saldo usado em compra na loja
+      if (r.pixKey && r.pixKey.startsWith('PAGAMENTO_PEDIDO_')) return false;
+      if (seenKeys.has(r.id)) return false;
+      seenKeys.add(r.id);
+
+      if (start || end) {
+        const refDate = new Date(r.billingDueDate ? `${r.billingDueDate}T12:00:00` : r.createdAt);
+        if (!Number.isNaN(refDate.getTime())) {
+          if (start && refDate < start) return false;
+          if (end && refDate > end) return false;
+        }
+      }
       return true;
     });
 
@@ -301,8 +387,9 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
         totalPending += amt;
         const dt = new Date(r.createdAt);
         const day = Number.isNaN(dt.getTime()) ? 1 : dt.getDate();
-        if (day <= 15) pendingDay15 += amt;
-        else pendingDay30 += amt;
+        // Alinhado com AdminWithdrawals: Ciclo 1 (dias 1..15) paga no Dia 30; Ciclo 2 (dias 16..31) paga no Dia 15
+        if (isInCycle1(day)) pendingDay30 += amt;
+        else pendingDay15 += amt;
       } else if (r.status === 'APPROVED') {
         totalApproved += amt;
       } else if (r.status === 'REJECTED') {
@@ -314,9 +401,12 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
       .filter(r => scheduleStatusFilter === 'ALL' || r.status === scheduleStatusFilter)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .map(r => {
-        const dt = new Date(r.createdAt);
-        const day = Number.isNaN(dt.getTime()) ? 1 : dt.getDate();
-        const cycle: 'DIA 15' | 'DIA 30' = day <= 15 ? 'DIA 15' : 'DIA 30';
+        const dt = new Date(r.billingDueDate ? `${r.billingDueDate}T12:00:00` : r.createdAt);
+        const createdDt = new Date(r.createdAt);
+        const day = Number.isNaN(createdDt.getTime()) ? 1 : createdDt.getDate();
+        const cycle: 'DIA 15' | 'DIA 30' | 'PLATAFORMA' = r.isPlatformBilling
+          ? 'PLATAFORMA'
+          : isInCycle1(day) ? 'DIA 30' : 'DIA 15';
         const dateDisplay = Number.isNaN(dt.getTime())
           ? '-'
           : `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()}`;
@@ -325,7 +415,9 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
           id: r.id,
           dateDisplay,
           cycle,
-          partnerName: partner?.name || partner?.email || 'Parceiro',
+          partnerName: r.isPlatformBilling
+            ? `Cobrança Plataforma (${r.billingBreakdown?.beneficiaryName || 'SB2B'})`
+            : partner?.name || partner?.email || 'Parceiro',
           amount: Number(r.amount || 0),
           status: r.status
         };
@@ -336,7 +428,7 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
       pendingWithdrawalByCycle: { day15: pendingDay15, day30: pendingDay30 },
       scheduleStatusTotals: { pending: totalPending, approved: totalApproved, rejected: totalRejected }
     };
-  }, [withdrawalRequests, users, scheduleStatusFilter]);
+  }, [withdrawalRequests, users, scheduleStatusFilter, dateStart, dateEnd, rules]);
 
   return (
     <div className="space-y-1.5">
@@ -436,7 +528,7 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
 
         <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200/80 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[8px] font-black uppercase tracking-widest text-slate-400">Plataforma Pendente Saque</span>
+            <span className="text-[8px] font-black uppercase tracking-widest text-slate-400">Plataforma a Pagar</span>
             <div className="w-6 h-6 rounded-lg bg-slate-100 text-[#002b5c] flex items-center justify-center">
               <Landmark size={12} />
             </div>
@@ -444,6 +536,11 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
           <p className="text-lg font-black text-[#002b5c] tabular-nums leading-tight mt-1">
             R$ {formatCurrency(platformStats.pendingWithdrawal)}
           </p>
+          {platformStats.pending7d > 0 && (
+            <p className="text-[9px] text-amber-700 mt-0.5 tabular-nums">
+              + R$ {formatCurrency(platformStats.pending7d)} (≤7d CDC)
+            </p>
+          )}
         </div>
       </div>
 
@@ -601,9 +698,11 @@ export const ReportsFinanceTab: React.FC<ReportsFinanceTabProps> = ({
                     <td className="py-1.5 px-2 font-bold text-slate-900 tabular-nums">{row.dateDisplay}</td>
                     <td className="py-1.5 px-2">
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${row.cycle === 'DIA 15'
-                            ? 'bg-sky-50 text-sky-700 border-sky-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${row.cycle === 'PLATAFORMA'
+                            ? 'bg-[#1d1d1f] text-white border-slate-800'
+                            : row.cycle === 'DIA 15'
+                              ? 'bg-sky-50 text-sky-700 border-sky-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}
                       >
                         {row.cycle}

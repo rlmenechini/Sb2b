@@ -995,9 +995,9 @@ const AdminView: React.FC<AdminViewProps> = ({
     setTempBling(blingConfig);
   }, [blingConfig]);
 
-  // Carregar usuários quando a aba Usuários ou Saque Plataforma for aberta
+  // Carregar usuários quando a aba Usuários, Saque Plataforma ou Relatórios for aberta
   React.useEffect(() => {
-    if ((activeTab === 'users' || activeTab === 'finance') && onLoadUsers) {
+    if (['users', 'finance', 'reports', 'reports-products', 'reports-finance'].includes(activeTab) && onLoadUsers) {
       onLoadUsers();
     }
   }, [activeTab, onLoadUsers]);
@@ -1011,7 +1011,11 @@ const AdminView: React.FC<AdminViewProps> = ({
   }, [activeTab, onLoadAllOrders]);
 
   const adminUserIds = useMemo(() => {
-    const ids = new Set((users || []).filter(u => u.role === UserRole.ADMIN || u.role === 'ADMIN').map(u => u.id));
+    const ids = new Set(
+      (users || [])
+        .filter(u => u.role === UserRole.ADMIN || u.role === 'ADMIN' || u.role === UserRole.SUPER_ADMIN || u.role === 'SUPER_ADMIN')
+        .map(u => u.id)
+    );
     if (currentUser?.id) ids.add(currentUser.id);
     return ids;
   }, [users, currentUser]);
@@ -1061,6 +1065,25 @@ const AdminView: React.FC<AdminViewProps> = ({
   const [generatingPlatformBilling, setGeneratingPlatformBilling] = useState(false);
   const [platformBillingError, setPlatformBillingError] = useState<string | null>(null);
   const [platformBillingSuccess, setPlatformBillingSuccess] = useState<string | null>(null);
+  const [platformPaymentAlert, setPlatformPaymentAlert] = useState<any | null>(null);
+  const [copiedAlertPix, setCopiedAlertPix] = useState(false);
+
+  const loadPlatformPaymentAlert = React.useCallback(async () => {
+    try {
+      const { data, error } = await supabase.rpc('get_tenant_platform_payment_alert', {
+        p_tenant_id: tenantId || null,
+      });
+      if (!error && data) {
+        setPlatformPaymentAlert(data);
+      }
+    } catch (err) {
+      console.warn('[PlatformAlert] Falha ao verificar alerta de vencimento:', err);
+    }
+  }, [tenantId]);
+
+  React.useEffect(() => {
+    loadPlatformPaymentAlert();
+  }, [loadPlatformPaymentAlert, activeTab]);
 
   const loadPlatformBillingSummary = React.useCallback(async () => {
     setLoadingPlatformBilling(true);
@@ -1680,13 +1703,127 @@ const AdminView: React.FC<AdminViewProps> = ({
               <Menu size={24} />
             </button>
             <div>
-              <h1 className="text-xl sm:text-2xl font-black text-[#002b5c] italic tracking-tight uppercase">GCV - Gestão Central de Vendas</h1>
+              <h1 className="text-xl sm:text-2xl font-black text-[#002b5c] tracking-tight">GCV - Gestão Central de Vendas</h1>
             </div>
           </div>
           <div className="flex items-center gap-4">
             {/* Cards removidos do header global */}
           </div>
         </header>
+
+        {/* Banner fixo de alerta de vencimento e risco de desativação da plataforma */}
+        {platformPaymentAlert?.showAlert && (() => {
+          const al = platformPaymentAlert;
+          const isDeactivationRisk = al.stage === 'DEACTIVATION_RISK';
+          const isOverdue = al.stage === 'OVERDUE';
+          const isCritical = isDeactivationRisk || isOverdue;
+
+          const containerStyle = isDeactivationRisk
+            ? 'bg-red-950 border-red-700 text-white'
+            : isOverdue
+              ? 'bg-red-50 border-red-300 text-red-950'
+              : 'bg-amber-50 border-amber-300 text-amber-950';
+
+          const badgeStyle = isDeactivationRisk
+            ? 'bg-red-600 text-white'
+            : isOverdue
+              ? 'bg-red-600 text-white'
+              : 'bg-amber-600 text-white';
+
+          const subTextStyle = isDeactivationRisk
+            ? 'text-red-100'
+            : isOverdue
+              ? 'text-red-900'
+              : 'text-amber-900';
+
+          return (
+            <div className={`rounded-2xl border-2 p-4 shadow-sm transition-all ${containerStyle}`}>
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${badgeStyle}`}>
+                    <AlertTriangle size={20} />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${badgeStyle}`}>
+                        {isDeactivationRisk
+                          ? 'Risco Iminente de Desativação'
+                          : isOverdue
+                            ? 'Pagamento em Atraso'
+                            : al.stage === 'DUE_TODAY'
+                              ? 'Vence Hoje'
+                              : 'Vencimento Próximo'}
+                      </span>
+                      <h4 className="text-sm font-black tracking-tight leading-snug">
+                        {al.title}
+                      </h4>
+                    </div>
+
+                    <p className={`text-xs font-semibold leading-relaxed ${subTextStyle}`}>
+                      {al.message}{' '}
+                      <strong className="underline underline-offset-2">{al.deactivationNotice}</strong>
+                    </p>
+
+                    {al.pixKey && (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                        <span className={`font-bold ${isDeactivationRisk ? 'text-red-200' : 'text-slate-600'}`}>
+                          PIX ({al.bankName || 'Plataforma'}):
+                        </span>
+                        <code className={`px-2 py-0.5 rounded font-mono font-bold ${isDeactivationRisk ? 'bg-black/40 text-amber-300' : 'bg-white border border-slate-200 text-black'}`}>
+                          {al.pixKey}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(al.pixKey);
+                            setCopiedAlertPix(true);
+                            setTimeout(() => setCopiedAlertPix(false), 2000);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase transition-colors ${
+                            isDeactivationRisk
+                              ? 'bg-white/15 hover:bg-white/25 text-white'
+                              : 'bg-white hover:bg-slate-100 border border-slate-300 text-black'
+                          }`}
+                        >
+                          {copiedAlertPix ? <><Check size={11} /> Copiado</> : <><Copy size={11} /> Copiar PIX</>}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('finance')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                      isDeactivationRisk
+                        ? 'bg-white text-red-950 hover:bg-red-50'
+                        : isCritical
+                          ? 'bg-red-700 text-white hover:bg-red-800'
+                          : 'bg-[#1d1d1f] text-white hover:bg-black'
+                    }`}
+                  >
+                    <DollarSign size={14} /> Ver Saque Plataforma
+                  </button>
+                  {al.hasOpenWithdrawal && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('withdrawals')}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all ${
+                        isDeactivationRisk
+                          ? 'bg-red-900/60 border-red-400/40 text-white hover:bg-red-800'
+                          : 'bg-white border-slate-300 text-black hover:bg-slate-50'
+                      }`}
+                    >
+                      <Wallet size={14} /> Saques Parceiros
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <div className="animate-in slide-in-from-bottom-4 duration-500">
 
@@ -5611,6 +5748,7 @@ const AdminView: React.FC<AdminViewProps> = ({
                 commissions={commissions}
                 withdrawalRequests={withdrawalRequests}
                 currentUserId={currentUser?.id}
+                rules={rules}
                 initialReport={activeTab === 'reports-products' ? 'products' : activeTab === 'reports-finance' ? 'finance' : 'dashboard'}
               />
             </Suspense>

@@ -82,10 +82,70 @@
 
     body {
       color: #000000;
+      font-weight: 400;
     }
 
-    h1, h2, h3, h4 {
-      letter-spacing: -0.02em;
+    /* Hierarquia tipográfica limpa (estilo Apple):
+       textos comuns em regular (400) / médio (500); negrito (600-700) apenas em destaques importantes */
+    .font-semibold,
+    .font-bold {
+      font-weight: 400 !important;
+    }
+
+    .font-extrabold,
+    .font-black {
+      font-weight: 500 !important;
+    }
+
+    input,
+    select,
+    textarea {
+      font-weight: 400 !important;
+    }
+
+    h1,
+    h2 {
+      font-weight: 700 !important;
+      letter-spacing: -0.025em;
+    }
+
+    h3,
+    h4 {
+      font-weight: 600 !important;
+      letter-spacing: -0.015em;
+    }
+
+    strong,
+    b {
+      font-weight: 600 !important;
+    }
+
+    /* Valores importantes em destaque (KPIs, totais e preços principais) */
+    .text-lg.font-bold,
+    .text-lg.font-extrabold,
+    .text-lg.font-black,
+    .text-xl.font-bold,
+    .text-xl.font-extrabold,
+    .text-xl.font-black,
+    .text-2xl.font-bold,
+    .text-2xl.font-extrabold,
+    .text-2xl.font-black,
+    .text-3xl.font-bold,
+    .text-3xl.font-extrabold,
+    .text-3xl.font-black,
+    .text-4xl.font-bold,
+    .text-4xl.font-extrabold,
+    .text-4xl.font-black,
+    .text-5xl.font-bold,
+    .text-5xl.font-extrabold,
+    .text-5xl.font-black {
+      font-weight: 700 !important;
+    }
+
+    /* Item ativo no menu superior */
+    nav a.border-black,
+    nav button.border-black {
+      font-weight: 600 !important;
     }
 
     /* Padronização global de textos escuros para Preto (#000000) */
